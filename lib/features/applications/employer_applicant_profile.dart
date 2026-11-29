@@ -388,8 +388,14 @@ class _ApplicantProfileDialogState extends State<_ApplicantProfileDialog> {
         .join()
         .toUpperCase();
     final applied = applicant.appliedAt.toLocal();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
+    return Container(
+      margin: const EdgeInsets.only(bottom: JobMateTheme.space16),
+      padding: const EdgeInsets.all(JobMateTheme.space12),
+      decoration: BoxDecoration(
+        color: JobMateTheme.teal50,
+        borderRadius: BorderRadius.circular(JobMateTheme.cardRadius),
+        border: Border.all(color: JobMateTheme.teal200),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -411,7 +417,7 @@ class _ApplicantProfileDialogState extends State<_ApplicantProfileDialog> {
                   children: [
                     Text(
                       applicant.name,
-                      style: Theme.of(context).textTheme.titleMedium
+                      style: Theme.of(context).textTheme.titleLarge
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     if (widget.jobTitle?.isNotEmpty == true)
@@ -544,7 +550,6 @@ class _ApplicantProfileDialogState extends State<_ApplicantProfileDialog> {
                     ], ''),
                     const SizedBox(height: 8),
                   ],
-                  _content(),
                   if (applicant?.resumeId != null) ...[
                     const SizedBox(height: 10),
                     const Text(
@@ -562,7 +567,9 @@ class _ApplicantProfileDialogState extends State<_ApplicantProfileDialog> {
                       applicant: applicant,
                       opener: widget.resumeOpener,
                     ),
+                    const SizedBox(height: JobMateTheme.space16),
                   ],
+                  _content(),
                 ],
               ],
             ),

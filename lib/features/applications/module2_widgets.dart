@@ -118,10 +118,17 @@ class ModuleState extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(message),
+        Text(
+          message,
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: JobMateTheme.secondary),
+        ),
         if (action != null) ...[
           const SizedBox(height: 16),
-          OutlinedButton(onPressed: action, child: Text(actionLabel)),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton(onPressed: action, child: Text(actionLabel)),
+          ),
         ],
       ],
     ),
@@ -135,27 +142,15 @@ class StageBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (stage) {
-      ApplicationStage.rejected => Colors.red.shade800,
-      ApplicationStage.withdrawn => Colors.blueGrey.shade700,
-      ApplicationStage.offered => const Color(0xFF7E22CE),
-      ApplicationStage.applied => const Color(0xFF1D4ED8),
-      ApplicationStage.shortlisted => const Color(0xFFB45309),
-      ApplicationStage.interview => JobMateTheme.teal,
-      ApplicationStage.hired => const Color(0xFF15803D),
+      ApplicationStage.rejected => JobMateTheme.error,
+      ApplicationStage.withdrawn => JobMateTheme.secondary,
+      ApplicationStage.offered => JobMateTheme.primary,
+      ApplicationStage.applied ||
+      ApplicationStage.interview => JobMateTheme.information,
+      ApplicationStage.shortlisted => JobMateTheme.warning,
+      ApplicationStage.hired => JobMateTheme.success,
     };
-    return Chip(
-      label: Text(
-        label ?? stage.label,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      side: BorderSide(color: color.withValues(alpha: .15)),
-      visualDensity: VisualDensity.compact,
-      backgroundColor: color.withValues(alpha: .07),
-    );
+    return WorkspaceStatusLabel(label: label ?? stage.label, color: color);
   }
 }
 
@@ -214,21 +209,33 @@ Future<T?> moduleModal<T>(
   Widget child, {
   double maxWidth = 448,
   double heightFraction = .85,
+  bool barrierDismissible = false,
+  bool enableDrag = false,
 }) {
   if (ResponsiveLayout.isCompact(context)) {
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      isDismissible: false,
-      enableDrag: false,
-      builder: (_) => FractionallySizedBox(heightFactor: .94, child: child),
+      isDismissible: barrierDismissible,
+      enableDrag: enableDrag,
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .94,
+        ),
+        child: child,
+      ),
     );
   }
   return showDialog<T>(
     context: context,
-    barrierDismissible: false,
+    barrierDismissible: barrierDismissible,
     builder: (_) => Dialog(
+      clipBehavior: Clip.antiAlias,
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: JobMateTheme.space24,
+        vertical: JobMateTheme.space16,
+      ),
       child: SizedBox(
         width: maxWidth,
         child: ConstrainedBox(
@@ -248,26 +255,99 @@ class ModalBody extends StatelessWidget {
     required this.title,
     required this.children,
     required this.actions,
+    this.onClose,
+    this.closeEnabled = true,
   });
   final String title;
   final List<Widget> children, actions;
+
+  /// Caller owns dirty-input confirmation and busy-state protection.
+  final VoidCallback? onClose;
+  final bool closeEnabled;
   @override
   Widget build(BuildContext context) => SafeArea(
     child: Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 20),
-            ...children,
-            const SizedBox(height: 24),
-            Wrap(spacing: 12, runSpacing: 12, children: actions),
-          ],
-        ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final header = Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: Theme.of(context).textTheme.headlineMedium,
+                    ),
+                  ),
+                ),
+                if (onClose != null) ...[
+                  const SizedBox(width: JobMateTheme.space8),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: closeEnabled ? onClose : null,
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ],
+            ),
+          );
+          final body = Padding(
+            padding: const EdgeInsets.all(JobMateTheme.space16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          );
+          final footer = Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: JobMateTheme.space16,
+              vertical: JobMateTheme.space12,
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: JobMateTheme.actionGap,
+              runSpacing: JobMateTheme.actionGap,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: actions,
+            ),
+          );
+          // At very short heights or large text, let the whole panel scroll.
+          // Pinning chrome here would leave no usable room for its content.
+          if (!constraints.hasBoundedHeight ||
+              constraints.maxHeight < 320 * textScale) {
+            return SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  const Divider(height: 1),
+                  body,
+                  if (actions.isNotEmpty) ...[const Divider(height: 1), footer],
+                ],
+              ),
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              const Divider(height: 1),
+              Flexible(
+                fit: constraints.hasTightHeight ? FlexFit.tight : FlexFit.loose,
+                child: SingleChildScrollView(child: body),
+              ),
+              if (actions.isNotEmpty) ...[const Divider(height: 1), footer],
+            ],
+          );
+        },
       ),
     ),
   );

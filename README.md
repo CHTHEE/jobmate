@@ -877,7 +877,42 @@ Check unsaved-change handling before changing back navigation. The job form conf
 
 ### Phase 1 UI foundation
 
-`lib/shared/theme/jobmate_theme.dart` owns the shared teal/neutral palette and
+The professional redesign uses navy workspace navigation, emerald primary
+actions, a cool neutral canvas and white content surfaces. `JobMateTheme` owns
+the palette, semantic foreground colors, input outlines, focus and disabled
+states. Outfit remains the workspace typeface. The public landing uses bundled
+DM Serif Display, and selected operational metrics use bundled DM Mono.
+
+At compact widths and larger text scales, search and Filters stack, short edit
+sheets size to their content, and native tabs use shorter visible labels when
+needed. The Applications tab keeps its full tooltip. Web continues to use a
+drawer below 840 logical pixels and a persistent sidebar at and above 840.
+Catalogue and operational pages use the space inside the shell. Focused forms
+and details use their own width limits.
+
+Run `flutter test --no-pub test/product_design_test.dart
+test/product_design_visual_test.dart` for design checks and offline PNGs under
+`build/product-design/current/`. The PNGs use synthetic records and supplement
+the existing profile and workspace visual suites. This redesign requires no
+Supabase Dashboard or deployment step.
+
+`android/settings.gradle.kts` pins Android Gradle Plugin 9.1.1, the minimum
+accepted by the project's Flutter 3.50.1 toolchain.
+
+The startup screen leaves the incoming URL available for GoRouter when
+configuration finishes. This preserves direct URLs on Web during cold start
+and refresh.
+
+Administrative queues use aligned records on wide layouts and stack status
+with each record at compact widths or large text sizes. The Users directory
+keeps the selection inline on compact screens. The Companies directory opens
+a focused company record on compact screens and retains the split view when
+space permits. Case and restriction history label the actor, reason and recorded
+status separately where supplied. The offline
+`test/final_polish_acceptance_test.dart` suite renders the refined screens
+under `build/final-polish/current/` and checks selected compact workflows.
+
+`lib/shared/theme/jobmate_theme.dart` owns the shared palette and
 Material input, button, card and dialog defaults. `AuthStyle` layers the existing
 authentication typography and full-width primary actions over these defaults;
 `AppWorkspace` reuses that layer and the existing responsive padding helper.

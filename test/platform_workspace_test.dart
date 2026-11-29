@@ -130,7 +130,16 @@ void main() {
               find.byKey(const ValueKey('workspace-account-menu')),
               kIsWeb ? findsOneWidget : findsNothing,
             );
-            if (!kIsWeb) expect(find.text('Account'), findsOneWidget);
+            if (!kIsWeb) {
+              expect(
+                find.byWidgetPredicate(
+                  (widget) =>
+                      widget is NavigationDestination &&
+                      widget.tooltip == 'Account',
+                ),
+                findsOneWidget,
+              );
+            }
             if (kIsWeb) {
               final home = find.widgetWithText(ListTile, 'Dashboard');
               await tester.scrollUntilVisible(

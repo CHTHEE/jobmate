@@ -123,6 +123,47 @@ void main() {
         ],
     ]);
   });
+
+  test('versioned Offer refuses the direct legacy acceptance RPC', () async {
+    final requests = <String>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      requests.add(request.uri.path);
+      expect(
+        request.uri.path,
+        '/rest/v1/rpc/get_my_current_application_compensation_offer_v1',
+      );
+      expect(request.method, 'POST');
+      expect(jsonDecode(await utf8.decoder.bind(request).join()), {
+        'p_application_id': 'test-application',
+      });
+      request.response.headers.contentType = ContentType.json;
+      request.response.write(
+        jsonEncode({
+          'offer_id': '00000000-0000-4000-8000-000000000001',
+          'application_id': 'test-application',
+          'offer_version': 1,
+        }),
+      );
+      await request.response.close();
+    });
+    final client = SupabaseClient(
+      'http://127.0.0.1:${server.port}',
+      'test-key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    addTearDown(client.dispose);
+    final source = SupabaseMyApplicationsSource(client);
+
+    await expectLater(
+      source.respond('test-application', 'accept_offer'),
+      throwsStateError,
+    );
+    expect(requests, [
+      '/rest/v1/rpc/get_my_current_application_compensation_offer_v1',
+    ]);
+  });
   late TestMyApplicationsSource source;
   late MyApplicationDetailsRepository repo;
   setUp(() {

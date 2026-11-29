@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
@@ -214,38 +215,34 @@ class _JobModerationPageState extends State<JobModerationPage> {
             padding: EdgeInsets.all(24),
             child: Center(child: Text('No jobs match this moderation filter.')),
           ),
-        for (final row in _jobs)
+        if (_jobs.isNotEmpty)
           Card.outlined(
-            child: ListTile(
-              title: Text((row['title'] ?? 'Job posting').toString()),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    Chip(
-                      label: Text(
-                        (row['company_name'] ?? 'Company').toString(),
-                      ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, row) in _jobs.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  OperationalRow(
+                    title: (row['title'] ?? 'Job posting').toString(),
+                    summary: [
+                      (row['company_name'] ?? 'Company').toString(),
+                      'Posting: ${_label(row['job_status'])}',
+                      if (row['employment_type'] != null)
+                        _label(row['employment_type']),
+                    ].join(' · '),
+                    status: OperationalStatus(
+                      'Review: ${_label(row['moderation_status'])}',
+                      row['moderation_status'],
                     ),
-                    Chip(label: Text('Posting: ${_label(row['job_status'])}')),
-                    Chip(
-                      label: Text(
-                        'Review: ${_label(row['moderation_status'])}',
-                      ),
-                    ),
-                    if (row['employment_type'] != null)
-                      Chip(label: Text(_label(row['employment_type']))),
-                  ],
-                ),
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: row['job_id'] is String
-                  ? () => context.push(
-                      '${AppRoutes.adminJobModeration}/${row['job_id']}',
-                    )
-                  : null,
+                    onOpen: row['job_id'] is String
+                        ? () => context.push(
+                            '${AppRoutes.adminJobModeration}/${row['job_id']}',
+                          )
+                        : null,
+                  ),
+                ],
+              ],
             ),
           ),
         if (_loading)
@@ -295,12 +292,14 @@ class _JobModerationPageState extends State<JobModerationPage> {
               label: const Text('Job Moderation directory'),
             ),
           ),
-          _integrationNotice(),
           PageHeading(
             title: (item['title'] ?? 'Job posting').toString(),
             description:
-                '${item['company_name'] ?? 'Company'} · Posting: ${_label(item['job_status'])} · Moderation: ${_label(status)}',
+                '${item['company_name'] ?? 'Company'} · Posting: ${_label(item['job_status'])}',
+            actions: [OperationalStatus(_label(status), status)],
           ),
+          _integrationNotice(),
+          const SizedBox(height: 16),
           if (_error != null) _errorPanel(),
           WorkspaceCard(
             title: 'Job details',
@@ -352,17 +351,17 @@ class _JobModerationPageState extends State<JobModerationPage> {
           const SizedBox(height: 8),
           if (_history.isEmpty) const Text('No moderation actions recorded.'),
           for (final event in _history)
-            Card.outlined(
-              child: ListTile(
-                title: Text(
+            OperationalHistoryItem(
+              title:
                   '${_label(event['action'])} · ${_label(event['created_at'])}',
+              fields: [
+                (
+                  'Status',
+                  '${_label(event['previous_status'])} → ${_label(event['new_status'])}',
                 ),
-                subtitle: Text(
-                  'Status: ${_label(event['previous_status'])} → ${_label(event['new_status'])}\n'
-                  'Reason: ${event['reason'] ?? ''}\nAdmin: ${event['actor_name'] ?? 'Admin'}',
-                ),
-                isThreeLine: true,
-              ),
+                ('Reason', (event['reason'] ?? '').toString()),
+                ('Administrator', (event['actor_name'] ?? 'Admin').toString()),
+              ],
             ),
         ],
       ),
@@ -480,6 +479,7 @@ class _ModerationReasonDialogState extends State<_ModerationReasonDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: Text(_title),
+    scrollable: true,
     content: TextField(
       key: const ValueKey('job-moderation-reason'),
       controller: _controller,

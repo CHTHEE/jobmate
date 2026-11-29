@@ -63,12 +63,16 @@ class EvaluationRadarChart extends StatelessWidget {
     this.presentation = RadarChartPresentation.regular,
     this.emptyMessage = 'Not enough comparable ratings for a radar chart.',
     this.height,
+    this.showLegend = true,
   });
 
   final List<RadarChartCriterion> criteria;
   final RadarChartPresentation presentation;
   final String emptyMessage;
   final double? height;
+
+  /// Disable only when the caller supplies the numbered numeric breakdown.
+  final bool showLegend;
 
   @override
   Widget build(BuildContext context) {
@@ -93,25 +97,63 @@ class EvaluationRadarChart extends StatelessWidget {
         })
         .join(', ');
     return Semantics(
+      container: true,
+      explicitChildNodes: true,
       label: 'Soft skill radar chart',
       value: semantics,
       readOnly: true,
-      child: RepaintBoundary(
-        child: SizedBox(
-          key: ValueKey('radar-chart-${criteria.length}-${presentation.name}'),
-          height: height ?? (compact ? 180 : 250),
-          width: double.infinity,
-          child: ExcludeSemantics(
-            child: CustomPaint(
-              painter: _RadarChartPainter(
-                criteria: criteria,
-                compact: compact,
-                textStyle: Theme.of(context).textTheme.bodySmall,
-                textScale: MediaQuery.textScalerOf(context).scale(10) / 10,
-              ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
+          final legend = compact || box.maxWidth < 420 * scale;
+          return RepaintBoundary(
+            key: ValueKey(
+              'radar-chart-${criteria.length}-${presentation.name}',
             ),
-          ),
-        ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: height ?? (compact ? 164 : 240),
+                  width: double.infinity,
+                  child: ExcludeSemantics(
+                    child: CustomPaint(
+                      painter: _RadarChartPainter(
+                        criteria: criteria,
+                        compact: compact,
+                        numberedLabels: legend,
+                        textStyle: Theme.of(context).textTheme.bodySmall,
+                        textScale: scale,
+                      ),
+                    ),
+                  ),
+                ),
+                if (legend && showLegend)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (index, criterion) in criteria.indexed)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Text(
+                              '${index + 1}. ${criterion.label} · ${criterion.notObserved
+                                  ? 'Not Observed'
+                                  : criterion.score == null
+                                  ? 'Not rated'
+                                  : '${criterion.score!.toStringAsFixed(2)} / 5'}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -121,30 +163,32 @@ class _RadarChartPainter extends CustomPainter {
   const _RadarChartPainter({
     required this.criteria,
     required this.compact,
+    required this.numberedLabels,
     required this.textStyle,
     required this.textScale,
   });
 
   final List<RadarChartCriterion> criteria;
   final bool compact;
+  final bool numberedLabels;
   final TextStyle? textStyle;
   final double textScale;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final effectiveTextScale = textScale.clamp(1.0, compact ? 1.25 : 1.5);
+    final effectiveTextScale = textScale;
     final labelWidth = math.min(
-      compact ? 92.0 : 132.0,
+      numberedLabels ? 32.0 * effectiveTextScale : 132.0 * effectiveTextScale,
       size.width * (compact ? .42 : .44),
     );
     final horizontalReserve = math.min(
       labelWidth * (compact ? .68 : .7),
       size.width * .3,
     );
-    final verticalReserve =
-        (compact ? 24.0 : 34.0) +
-        (compact ? 10.0 : 12.0) * effectiveTextScale * 1.5;
+    final verticalReserve = numberedLabels
+        ? 12 + 14 * effectiveTextScale
+        : 24 + 18 * effectiveTextScale;
     final radius = math.max(
       22.0,
       math.min(
@@ -257,52 +301,21 @@ class _RadarChartPainter extends CustomPainter {
     final labelRadius = radius + (compact ? 18 : 26);
     final labelStyle = (textStyle ?? const TextStyle(fontSize: 12)).copyWith(
       color: JobMateTheme.heading,
-      fontSize: (compact ? 10.0 : 12.0) * effectiveTextScale,
+      fontSize: 12 * effectiveTextScale,
       height: 1.1,
     );
     for (var index = 0; index < criteria.length; index++) {
       final angle = -math.pi / 2 + (2 * math.pi * index / criteria.length);
       final direction = Offset(math.cos(angle), math.sin(angle));
       final anchor = center + direction * labelRadius;
-      final label = compact
-          ? compactRadarLabel(criteria[index])
+      final label = numberedLabels
+          ? '${index + 1}'
           : criteria[index].label.trim();
-      final words = label.split(RegExp(r'\s+'));
-      var fittedStyle = labelStyle;
-      final longestWord = words.reduce(
-        (left, right) => left.length >= right.length ? left : right,
-      );
-      final wordMeasure = TextPainter(
-        text: TextSpan(text: longestWord, style: fittedStyle),
-        textDirection: TextDirection.ltr,
-        textScaler: TextScaler.noScaling,
-      )..layout();
-      if (wordMeasure.width > labelWidth) {
-        final fit = (labelWidth / wordMeasure.width).clamp(.75, 1.0);
-        fittedStyle = fittedStyle.copyWith(
-          fontSize: (fittedStyle.fontSize ?? 12) * fit,
-        );
-      }
-      final criterion = criteria[index];
-      final missing = criterion.notObserved
-          ? 'Not Observed'
-          : criterion.score == null
-          ? 'Not rated'
-          : null;
+      final fittedStyle = labelStyle;
       final painter = TextPainter(
         text: TextSpan(
           style: fittedStyle,
-          children: [
-            TextSpan(text: label),
-            if (missing != null)
-              TextSpan(
-                text: '\n$missing',
-                style: TextStyle(
-                  color: JobMateTheme.body,
-                  fontSize: fittedStyle.fontSize! * .9,
-                ),
-              ),
-          ],
+          children: [TextSpan(text: label)],
         ),
         textAlign: direction.dx.abs() < .2
             ? TextAlign.center
@@ -311,10 +324,7 @@ class _RadarChartPainter extends CustomPainter {
             : TextAlign.right,
         textDirection: TextDirection.ltr,
         textScaler: TextScaler.noScaling,
-        maxLines:
-            (words.length == 1 ? 1 : (compact ? 2 : 3)) +
-            (missing == null ? 0 : 1),
-        ellipsis: '…',
+        maxLines: 3,
       )..layout(maxWidth: labelWidth);
       var left = direction.dx.abs() < .2
           ? anchor.dx - painter.width / 2
@@ -330,7 +340,8 @@ class _RadarChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RadarChartPainter oldDelegate) {
-    if (oldDelegate.compact != compact ||
+    if (oldDelegate.numberedLabels != numberedLabels ||
+        oldDelegate.compact != compact ||
         oldDelegate.textStyle != textStyle ||
         oldDelegate.textScale != textScale ||
         oldDelegate.criteria.length != criteria.length) {

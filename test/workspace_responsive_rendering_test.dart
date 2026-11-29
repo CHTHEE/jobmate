@@ -99,7 +99,7 @@ void main() {
             path: '/',
             role: screen == 'seeker-home' ? 'job_seeker' : 'employer',
             child: WorkspaceContent(
-              maxWidth: screen == 'employer-home' ? 768 : 672,
+              maxWidth: double.infinity,
               child: DashboardContent(
                 profile: {
                   'role': screen == 'seeker-home' ? 'job_seeker' : 'employer',
@@ -121,6 +121,7 @@ void main() {
                 onProfile: () {},
                 onCompany: () {},
                 onVerification: () {},
+                onRetry: () {},
               ),
             ),
           ),
@@ -148,12 +149,10 @@ void main() {
         final content = tester.widget<WorkspaceContent>(
           find.byType(WorkspaceContent),
         );
-        expect(content.maxWidth, switch (screen) {
-          'jobs' => double.infinity,
-          'create' => 880,
-          'employer-home' => 768,
-          _ => 672,
-        });
+        expect(
+          content.widthPolicy?.maxWidth ?? content.maxWidth,
+          screen == 'create' ? 880 : double.infinity,
+        );
         if (!kIsWeb || width >= 840) {
           expect(find.byType(Drawer), findsNothing);
         } else {
@@ -197,21 +196,24 @@ void main() {
           expect(find.text('Job posting statistics'), findsOneWidget);
           final grid = find
               .ancestor(
-                of: find.text('Total Jobs'),
+                of: find.text('Total jobs'),
                 matching: find.byType(ResponsiveGrid),
               )
               .first;
-          for (final (label, count) in [
-            ('Total Jobs', 6),
-            ('Published', 3),
-            ('Draft', 2),
-            ('Closed', 1),
+          for (final (status, label, count) in [
+            ('', 'Total jobs', 6),
+            ('published', 'Published', 3),
+            ('draft', 'Draft', 2),
+            ('closed', 'Closed', 1),
           ]) {
-            final card = find.ancestor(
-              of: find.descendant(of: grid, matching: find.text(label)),
-              matching: find.byType(Card),
+            final card = find.byKey(
+              ValueKey('dashboard-posting-metric-$status'),
             );
             expect(card, findsOneWidget);
+            expect(
+              find.descendant(of: grid, matching: find.text(label)),
+              findsOneWidget,
+            );
             expect(
               find.descendant(of: card, matching: find.text('$count')),
               findsOneWidget,

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../profile/resume_repository.dart';
 import 'job_application_repository.dart';
 import 'module2_repository.dart';
@@ -181,6 +182,7 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
       if (!didPop) close();
     },
     child: ModalBody(
+      onClose: busy ? null : close,
       title: invalidSession
           ? 'Session changed'
           : applicationId != null
@@ -204,7 +206,10 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
                 busy || loading || resumeError != null || unavailable != null
                 ? null
                 : submit,
-            child: Text(busy ? 'Submitting…' : 'Submit application'),
+            child: ActionButtonLabel(
+              label: busy ? 'Submitting…' : 'Submit application',
+              loading: busy,
+            ),
           ),
       ],
       children: [

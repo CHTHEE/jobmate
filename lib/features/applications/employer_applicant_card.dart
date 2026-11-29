@@ -57,7 +57,7 @@ class EmployerApplicantCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -85,7 +85,7 @@ class EmployerApplicantCard extends StatelessWidget {
                               Text(
                                 applicant.name,
                                 style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                               if (jobTitle.isNotEmpty)
@@ -294,7 +294,7 @@ class ApplicantSummaryFilters extends StatelessWidget {
                               onTap: () => onSelected(labels[i]),
                               child: Padding(
                                 key: ValueKey('applicant-summary-${labels[i]}'),
-                                padding: const EdgeInsets.all(14),
+                                padding: const EdgeInsets.all(16),
                                 child: Row(
                                   children: [
                                     Expanded(
@@ -310,7 +310,7 @@ class ApplicantSummaryFilters extends StatelessWidget {
                                       '${counts[labels[i]]}',
                                       style: const TextStyle(
                                         fontSize: 22,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w600,
                                         color: JobMateTheme.darkTeal,
                                       ),
                                     ),

@@ -95,6 +95,38 @@ void main() {
   );
 
   test(
+    'versioned Offers never fall back to membership legacy acceptance',
+    () async {
+      legacy.offer = {
+        'offer_id': '00000000-0000-4000-8000-000000000001',
+        'application_id': 'offer',
+        'offer_version': 1,
+      };
+      await expectLater(
+        source.respond('offer', 'accept_offer'),
+        throwsStateError,
+      );
+      expect(legacy.offerReads, ['offer']);
+      expect(gateway.calls, isEmpty);
+      expect(legacy.responses, isEmpty);
+    },
+  );
+
+  test(
+    'Offer reader failure never dispatches membership legacy acceptance',
+    () async {
+      legacy.fetchOffer = (_) async => throw StateError('reader unavailable');
+      await expectLater(
+        source.respond('offer', 'accept_offer'),
+        throwsStateError,
+      );
+      expect(legacy.offerReads, ['offer']);
+      expect(gateway.calls, isEmpty);
+      expect(legacy.responses, isEmpty);
+    },
+  );
+
+  test(
     'text acknowledgement alone never establishes Hired or enrollment',
     () async {
       await details.load();
@@ -164,7 +196,7 @@ void main() {
       };
       final operation = source.respond('offer', 'accept_offer');
       final assertion = expectLater(operation, throwsStateError);
-      await dispatched.future;
+      await dispatched.future.timeout(const Duration(seconds: 5));
       legacy.switchAccount('other-worker');
       legacy.switchAccount('seeker-a');
       pending.complete('accepted');

@@ -236,7 +236,7 @@ class _WorkCompletionReportPageState extends State<WorkCompletionReportPage> {
           focused: true,
           leading: MobileBackAction(fallback: widget.fallback),
           child: ColoredBox(
-            color: const Color(0xFFE2E8F0),
+            color: JobMateTheme.divider,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final margin = constraints.maxWidth >= 840 ? 32.0 : 12.0;
@@ -335,7 +335,7 @@ class _WorkCompletionReportPageState extends State<WorkCompletionReportPage> {
           ),
           const Text(
             'Report preview',
-            style: TextStyle(color: Color(0xFF475569)),
+            style: TextStyle(color: JobMateTheme.secondary),
           ),
         ],
       );

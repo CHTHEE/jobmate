@@ -604,7 +604,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
               Text(
                 job.title,
                 style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               Text(

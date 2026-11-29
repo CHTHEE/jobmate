@@ -137,6 +137,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Logo changes'));
         await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(find.text('View Details'), 160);
         await tester.ensureVisible(find.text('View Details'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('View Details'));
@@ -260,7 +261,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(data.offsets, [0, 20]);
     expect(find.text('Company 20'), findsOneWidget);
-    await tester.tap(find.text('Refresh'));
+    await tester.tap(find.byTooltip('Refresh verification queue'));
     await tester.pumpAndSettle();
     expect(data.offsets.last, 20);
     await tester.ensureVisible(find.text('Previous'));

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:jobmate/features/applications/browse_jobs_page.dart';
 import 'package:jobmate/features/applications/job_details_page.dart';
@@ -34,6 +35,24 @@ import 'fixtures/payment_simulation_gateway_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/shared_preferences'),
+          (call) async => call.method == 'getAll' ? <String, Object>{} : true,
+        );
+    await Supabase.initialize(
+      url: 'http://127.0.0.1:1',
+      publishableKey: 'fixture-key',
+      authOptions: const FlutterAuthClientOptions(
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUri: false,
+        localStorage: EmptyLocalStorage(),
+      ),
+    );
+  });
+  tearDownAll(() => Supabase.instance.dispose());
   setUpAll(() async {
     // Load the same bundled font families as the application.
     for (final entry in {

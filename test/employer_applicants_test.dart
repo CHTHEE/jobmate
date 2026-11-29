@@ -1,3 +1,5 @@
+import 'support/workspace_navigation_test_helper.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -224,8 +226,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Alex Thee'), findsNothing);
     expect(find.text('Other applicant'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('workspace-filters-toggle')));
-    await tester.pumpAndSettle();
+    await toggleWorkspaceFilters(tester);
     await tester.ensureVisible(find.text('Clear filters'));
     await tester.tap(find.text('Clear filters'));
     await tester.pumpAndSettle();
@@ -321,5 +322,13 @@ void main() {
     await tester.tap(find.text('Edit Job'));
     await tester.pumpAndSettle();
     expect(find.text('Edit real-job-id'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+    final back = find.text('Back to My Job Postings');
+    await tester.ensureVisible(back);
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+    expect(find.byType(JobPostingsPage), findsOneWidget);
+    expect(find.byType(ApplicationsPage), findsNothing);
   });
 }

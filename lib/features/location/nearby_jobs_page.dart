@@ -7,6 +7,7 @@ import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/responsive_layout.dart';
 import '../applications/browse_job_card.dart';
 import '../applications/job_discovery_place_search.dart';
 import '../applications/module2_repository.dart';
@@ -303,7 +304,8 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
         onSelectionChanged: (selection) =>
             setState(() => _showMap = selection.single),
       );
-      if (constraints.maxWidth < 480) {
+      if (constraints.maxWidth <
+          480 * MediaQuery.textScalerOf(context).scale(14) / 14) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -351,7 +353,7 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
         path: AppRoutes.nearbyJobs,
         role: 'job_seeker',
         child: WorkspaceContent(
-          maxWidth: 880,
+          widthPolicy: ContentWidth.fluid,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -435,7 +437,11 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
                     message: 'Try a larger radius or another location or employment type.',
                   ),
                 if (!_showMap)
-                  for (final result in results) _card(result),
+                  ResponsiveGrid(
+                    minItemWidth: 430,
+                    maxColumns: 2,
+                    children: [for (final result in results) _card(result)],
+                  ),
               ],
             ],
           ),

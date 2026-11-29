@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/jobmate_theme.dart';
 import 'responsive_layout.dart';
 
 class AppStartupException implements Exception {
@@ -41,11 +42,9 @@ class _AppStartupState extends State<AppStartup> {
       final error = snapshot.error;
       return MaterialApp(
         title: 'JobMate',
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0D9488)),
-        ),
-        home: Scaffold(
-          backgroundColor: const Color(0xFFF8FAFC),
+        theme: JobMateTheme.light(),
+        // Let the real router consume the platform's initial URL after startup.
+        builder: (context, _) => Scaffold(
           body: SafeArea(
             child: Center(
               child: SingleChildScrollView(
@@ -57,7 +56,7 @@ class _AppStartupState extends State<AppStartup> {
                     children: [
                       const Icon(
                         Icons.work_outline,
-                        color: Color(0xFF0D9488),
+                        color: JobMateTheme.primary,
                         size: 40,
                       ),
                       const SizedBox(height: 16),

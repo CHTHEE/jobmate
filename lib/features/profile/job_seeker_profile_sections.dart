@@ -1,6 +1,13 @@
 import 'dart:typed_data';
 
+import '../applications/module2_widgets.dart';
+import 'profile_editor_dialog.dart';
+import '../../shared/widgets/app_workspace.dart';
+
 import 'package:file_selector/file_selector.dart';
+
+import '../../shared/theme/jobmate_theme.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -548,6 +555,7 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     final result = await _showEditor(
       title: row == null ? 'Add skill' : 'Edit skill',
       controllers: [name],
+      extraDirty: () => level != row?['proficiency'],
       fields: [
         _textField(name, 'Skill name', max: 100),
         DropdownButtonFormField<String?>(
@@ -589,6 +597,7 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     final result = await _showEditor(
       title: row == null ? 'Add language' : 'Edit language',
       controllers: [name],
+      extraDirty: () => level != (row?['proficiency'] ?? 'intermediate'),
       fields: [
         _textField(name, 'Language', max: 100),
         DropdownButtonFormField<String>(
@@ -640,6 +649,10 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     final result = await _showEditor(
       title: row == null ? 'Add education' : 'Edit education',
       controllers: [institution, qualification, field, description],
+      extraDirty: () =>
+          started != _date(row?['started_on']) ||
+          completed != _date(row?['completed_on']) ||
+          studying != (row?['is_current'] ?? false),
       fields: [
         _textField(institution, 'Institution', max: 200),
         _textField(qualification, 'Qualification', max: 160),
@@ -708,6 +721,10 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     final result = await _showEditor(
       title: row == null ? 'Add work experience' : 'Edit work experience',
       controllers: [company, title, location, description],
+      extraDirty: () =>
+          started != _date(row?['started_on']) ||
+          ended != _date(row?['ended_on']) ||
+          current != (row?['is_current'] ?? false),
       fields: [
         _textField(company, 'Company', max: 200),
         _textField(title, 'Job title', max: 160),
@@ -771,6 +788,11 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     final result = await _showEditor(
       title: row == null ? 'Add certificate' : 'Edit certificate',
       controllers: [name, issuer],
+      extraDirty: () =>
+          issued != _date(row?['issued_on']) ||
+          expires != _date(row?['expires_on']) ||
+          stagedFile != null ||
+          path != row?['document_storage_path'],
       fields: [
         _textField(name, 'Certificate name', max: 200),
         _textField(issuer, 'Issuing organization', max: 200),
@@ -834,7 +856,7 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
               const SizedBox(height: 8),
               const Text(
                 'Self-declared • not independently verified. To replace an attached file, remove this record and add it again.',
-                style: TextStyle(color: Color(0xFF64748B)),
+                style: TextStyle(color: JobMateTheme.body),
               ),
             ],
           ),
@@ -893,6 +915,13 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
         _time(row?['end_time']) ?? const TimeOfDay(hour: 17, minute: 0);
     final result = await _showEditor(
       title: row == null ? 'Add availability' : 'Edit availability',
+      extraDirty: () =>
+          day != (row?['iso_weekday'] ?? 1) ||
+          start !=
+              (_time(row?['start_time']) ??
+                  const TimeOfDay(hour: 9, minute: 0)) ||
+          end !=
+              (_time(row?['end_time']) ?? const TimeOfDay(hour: 17, minute: 0)),
       fields: [
         DropdownButtonFormField<int>(
           initialValue: day,
@@ -974,14 +1003,18 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     required List<Widget> fields,
     required Future<bool> Function() save,
     List<TextEditingController> controllers = const [],
-  }) => showDialog<bool>(
-    context: context,
-    builder: (_) => _ProfileEditorDialog(
+    bool Function()? extraDirty,
+  }) => moduleModal<bool>(
+    context,
+    ProfileEditorDialog(
       title: title,
       fields: fields,
       save: save,
       controllers: controllers,
+      isDirty: extraDirty,
+      disposeControllers: true,
     ),
+    maxWidth: 560,
   );
 
   Widget _textField(
@@ -1122,10 +1155,10 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     }
   }
 
-  Widget _section(String key, String title, String subtitle) => Card(
-    margin: EdgeInsets.zero,
+  Widget _section(String key, String title, String subtitle) => WorkspaceCard(
+    padding: EdgeInsets.zero,
     child: Padding(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1135,8 +1168,8 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 3),
+                    Text(title, style: Theme.of(context).textTheme.titleMedium),
+                    const SizedBox(height: 4),
                     Text(
                       subtitle,
                       style: Theme.of(context).textTheme.bodySmall,
@@ -1154,7 +1187,7 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
                 ),
             ],
           ),
-          const Divider(height: 24),
+          const SizedBox(height: 16),
           if (key == 'about')
             _aboutContent()
           else if (_rows(key).isEmpty)
@@ -1281,7 +1314,7 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     if (_loadError != null && _data.isEmpty) {
       return Card(
         child: Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1394,74 +1427,4 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
 
   String _timeString(TimeOfDay value) =>
       '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}:00';
-}
-
-class _ProfileEditorDialog extends StatefulWidget {
-  const _ProfileEditorDialog({
-    required this.title,
-    required this.fields,
-    required this.save,
-    required this.controllers,
-  });
-
-  final String title;
-  final List<Widget> fields;
-  final Future<bool> Function() save;
-  final List<TextEditingController> controllers;
-
-  @override
-  State<_ProfileEditorDialog> createState() => _ProfileEditorDialogState();
-}
-
-class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
-  bool _saving = false;
-
-  @override
-  void dispose() {
-    for (final controller in widget.controllers) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: SizedBox(
-      width: 480,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final field in widget.fields)
-              Padding(padding: const EdgeInsets.only(bottom: 12), child: field),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: _saving ? null : () => Navigator.pop(context, false),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _saving
-            ? null
-            : () async {
-                final dialogNavigator = Navigator.of(context);
-                setState(() => _saving = true);
-                final saved = await widget.save();
-                if (saved && mounted) dialogNavigator.pop(true);
-                if (!saved && mounted) setState(() => _saving = false);
-              },
-        child: _saving
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Text('Save'),
-      ),
-    ],
-  );
 }

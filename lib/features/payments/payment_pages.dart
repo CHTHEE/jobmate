@@ -525,6 +525,7 @@ class SandboxPaymentsPageState extends State<SandboxPaymentsPage> {
         onNavigate: _navigate,
         child: WorkspaceContent(
           maxWidth: 1120,
+          centered: true,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -538,9 +539,11 @@ class SandboxPaymentsPageState extends State<SandboxPaymentsPage> {
                 ),
               PageHeading(
                 title: _detailRoute ? 'Assignment payment' : 'Sandbox payments',
-                description: _role == 'employer'
-                    ? 'Pay for completed and verified assignments, then track provider-confirmed results.'
-                    : 'Review employer sandbox payment attempts and their confirmed status.',
+                description: switch (_role) {
+                  'employer' => 'Pay for completed and verified assignments, then track provider-confirmed results.',
+                  'administrator' => 'Review recorded Sandbox payment attempts and provider confirmations.',
+                  _ => 'Review employer sandbox payment attempts and their confirmed status.',
+                },
               ),
               _notice(),
               const SizedBox(height: 20),

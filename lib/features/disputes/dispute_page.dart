@@ -11,6 +11,7 @@ import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
+import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'dispute_gateway.dart';
 import 'dispute_presentation.dart';
@@ -977,7 +978,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         return 'You are not authorized to view every case in this Related Group.';
       }
       if (error.code == 'PGRST202') {
-        return 'The Related Cases read RPC is unavailable. Verify the deployed backend contract.';
+        return 'Related cases are temporarily unavailable. Try again or contact support.';
       }
     }
     if (error is FormatException) {
@@ -1360,7 +1361,8 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                   ],
                 );
                 final badge = DisputeStatusBadge(row['status'] as String?);
-                if (constraints.maxWidth < 430) {
+                if (constraints.maxWidth <
+                    430 * MediaQuery.textScalerOf(context).scale(14) / 14) {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [identity, const SizedBox(height: 8), badge],
@@ -1376,7 +1378,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                 );
               },
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Row(
               children: [
                 const Icon(Icons.schedule_outlined, size: 18),
@@ -1450,6 +1452,11 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
               : ListView(
                   children: [
                     if (widget.disputeId == null) ...[
+                      if (widget.admin)
+                        const PageHeading(
+                          title: 'Dispute queue',
+                          description: 'Review submitted cases, requests for information and supporting evidence.',
+                        ),
                       if (!widget.admin)
                         PageHeading(
                           title: 'My Disputes',
@@ -1480,7 +1487,6 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                         ResponsiveGrid(
                           minItemWidth: 420,
                           maxColumns: 2,
-                          equalRowHeight: true,
                           children: [for (final row in rows) _disputeCard(row)],
                         ),
                       if (widget.admin && widget.groupedList && rows.isNotEmpty)
@@ -1514,28 +1520,11 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                         ],
                       ),
                     ] else ...[
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  disputeCategoryLabel(detail?['category']),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  'Submitted ${disputeDateTime(detail?['created_at'])}',
-                                ),
-                              ],
-                            ),
-                          ),
-                          DisputeStatusBadge(status),
-                        ],
+                      PageHeading(
+                        title: disputeCategoryLabel(detail?['category']),
+                        description:
+                            'Submitted ${disputeDateTime(detail?['created_at'])}',
+                        actions: [DisputeStatusBadge(status)],
                       ),
                       if (!widget.embedded)
                         Align(
@@ -1582,6 +1571,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                       ],
                       Wrap(
                         spacing: 8,
+                        runSpacing: 8,
                         children: [
                           if (widget.admin && status == 'open')
                             FilledButton(
@@ -1633,24 +1623,17 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                             if (evidence.isEmpty)
                               const Text('No evidence submitted.'),
                             for (final item in evidence)
-                              ListTile(
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
+                              OperationalRow(
                                 leading: Icon(
                                   item['mime_type'] == 'application/pdf'
                                       ? Icons.picture_as_pdf_outlined
                                       : Icons.image_outlined,
                                   size: 20,
                                 ),
-                                title: Text('${item['original_name']}'),
-                                subtitle: Text(
-                                  '${_evidenceType(item['mime_type'])} · ${item['size_bytes']} bytes · ${disputeDateTime(item['submitted_at'])}',
-                                ),
-                                trailing: const Icon(
-                                  Icons.open_in_new,
-                                  size: 20,
-                                ),
-                                onTap: () => _openEvidence(
+                                title: '${item['original_name']}',
+                                summary:
+                                    '${_evidenceType(item['mime_type'])} · ${item['size_bytes']} bytes · ${disputeDateTime(item['submitted_at'])}',
+                                onOpen: () => _openEvidence(
                                   item['storage_path'] as String,
                                 ),
                               ),

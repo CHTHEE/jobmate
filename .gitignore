@@ -68,30 +68,13 @@ supabase/diagnostics/*
 supabase/patches/*
 !supabase/patches/profile_schema_extension_local.sql
 
-*_test.dart
-*test*
-!test/
-!test/browse_job_card_test.dart
-!test/job_marketplace_refinement_test.dart
-!test/employer_job_postings_refinement_test.dart
-!test/employer_job_form_refinement_test.dart
-!test/employer_applicant_overview_refinement_test.dart
-!test/employer_profile_recruitment_dialog_test.dart
-!test/module4_ui_polish_test.dart
-!test/job_seeker_profile_sections_test.dart
-!test/employer_profile_sections_test.dart
-!test/employer_profile_repository_test.dart
-!test/recommendations_test.dart
-!test/supabase_recommendation_explanation_source_test.dart
-!supabase/functions/explain-job-recommendations/handler.test.mjs
-!supabase/diagnostics/profile_schema_extension_test.sql
-!supabase/patches/profile_job_seeker_certification_delete_local_delta.sql
+# Local review output and backup sources. Flutter test sources and fixtures can be tracked.
 .local*
-
-# Keep automated suites visible without opening backend SQL or local artifacts.
-!/test/**/*_test.dart
-!/integration_test/
-!/integration_test/**/
-!/integration_test/**/*_test.dart
+*.bak
+/android/build/
+/android/.kotlin/
+/supabase/tests/**/*.sql
+/supabase/tests/work_assignment_workplace_coordinates_static.ps1
+/docs/work_shift_schedule_isolated_test_scenarios.md
 !/supabase/functions/**/*.test.mjs
 !/supabase/functions/**/*_test.ts

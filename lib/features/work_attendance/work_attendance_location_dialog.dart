@@ -87,7 +87,7 @@ class _WorkAttendanceLocationDialogState
             ] else if (granted) ...[
               const Text(
                 'Location captured successfully.',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                style: TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               SelectableText(
@@ -103,7 +103,7 @@ class _WorkAttendanceLocationDialogState
                 location.status == 'denied'
                     ? 'Location permission was denied.'
                     : 'Your device location is unavailable.',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               const Text(

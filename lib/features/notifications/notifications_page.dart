@@ -128,7 +128,7 @@ class _NotificationsPageState extends State<NotificationsPage>
                       'Notifications',
                       style: TextStyle(
                         fontSize: 22,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),

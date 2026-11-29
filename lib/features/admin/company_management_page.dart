@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
@@ -431,199 +433,195 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
       ? value.toString()
       : 'Not provided';
 
-  Widget _companyListRow(Map<String, dynamic> item) {
-    final selected = item['company_id']?.toString() == _selectedCompanyId;
-    return Card.outlined(
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        minVerticalPadding: 18,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-        selected: selected,
-        selectedTileColor: const Color(0xFFE8F8F5),
-        leading: const CircleAvatar(
-          radius: 25,
-          backgroundColor: Color(0xFF9AF3E4),
-          foregroundColor: Color(0xFF075E58),
-          child: Icon(Icons.business_outlined),
-        ),
-        title: Text(_value(item['company_name'])),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            '${_status(item['verification_status'])} / '
-            '${_status(item['restriction_status'])} / '
-            '${_value(item['member_count'])} members',
-          ),
-        ),
-        trailing: Icon(
-          Icons.chevron_right,
-          color: selected ? const Color(0xFF087F75) : null,
-        ),
-        onTap: () => _selectCompany(item),
+  Widget _companyListRow(Map<String, dynamic> item, {required bool split}) {
+    final id = item['company_id']?.toString();
+    final count = item['member_count'];
+    final memberSummary = count == null
+        ? 'Member count unavailable'
+        : '$count ${count.toString() == '1' ? 'member' : 'members'}';
+    return OperationalRow(
+      title: _value(item['company_name']),
+      summary: '${_status(item['verification_status'])} · $memberSummary',
+      status: OperationalStatus(
+        _status(item['restriction_status']),
+        item['restriction_status'],
       ),
+      selected: split && id == _selectedCompanyId,
+      onOpen: id == null || id.isEmpty
+          ? null
+          : () {
+              if (split) {
+                _selectCompany(item);
+              } else {
+                context.push<void>(
+                  '${AppRoutes.adminCompanies}/${Uri.encodeComponent(id)}',
+                );
+              }
+            },
     );
   }
 
   Widget _directory() => LayoutBuilder(
     builder: (context, constraints) => ResponsiveContent(
       maxWidth: double.infinity,
-      child: SizedBox(
-        height: constraints.maxHeight,
-        child: Padding(
-          padding: ResponsiveLayout.pagePadding(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const PageHeading(
-                title: 'Company management',
-                description:
-                    'Browse company profiles and administrative status.',
-              ),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, panes) {
-                    final list = Card.outlined(
-                      child: ListView(
-                        key: const ValueKey('admin-company-list'),
-                        controller: _listController,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Companies (${_companies.length})',
+      child: SingleChildScrollView(
+        child: SizedBox(
+          height: constraints.maxHeight.clamp(610.0, double.infinity),
+          child: Padding(
+            padding: ResponsiveLayout.pagePadding(context),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const PageHeading(
+                  title: 'Company management',
+                  description:
+                      'Browse company profiles and administrative status.',
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, panes) {
+                      final scale =
+                          MediaQuery.textScalerOf(context).scale(14) / 14;
+                      final split = panes.maxWidth >= 760 * scale;
+                      final list = Card.outlined(
+                        child: ListView(
+                          key: const ValueKey('admin-company-list'),
+                          controller: _listController,
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Companies (${_companies.length})',
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Refresh companies',
+                                    onPressed: _loading ? null : _load,
+                                    icon: const Icon(Icons.refresh),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                              child: ExpandableFilterBar(
+                                search: TextField(
+                                  controller: _searchController,
+                                  onChanged: _onSearchChanged,
+                                  decoration: const InputDecoration(
+                                    prefixIcon: Icon(Icons.search),
+                                    hintText: 'Search company name',
+                                    border: OutlineInputBorder(),
+                                    isDense: true,
                                   ),
                                 ),
-                                IconButton(
-                                  tooltip: 'Refresh companies',
-                                  onPressed: _loading ? null : _load,
-                                  icon: const Icon(Icons.refresh),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                            child: ExpandableFilterBar(
-                              search: TextField(
-                                controller: _searchController,
-                                onChanged: _onSearchChanged,
-                                decoration: const InputDecoration(
-                                  prefixIcon: Icon(Icons.search),
-                                  hintText: 'Search company name',
-                                  border: OutlineInputBorder(),
-                                  isDense: true,
-                                ),
+                                activeCount: [
+                                  _verificationStatus,
+                                  _restrictionStatus,
+                                ].where((value) => value != null).length,
+                                onClear: () => _applyFilters(null, null),
+                                filters: [
+                                  _CompanyDirectoryFilters(
+                                    key: ValueKey(_filterRevision),
+                                    verificationStatus: _verificationStatus,
+                                    restrictionStatus: _restrictionStatus,
+                                    onApply: _applyFilters,
+                                  ),
+                                ],
                               ),
-                              activeCount: [
-                                _verificationStatus,
-                                _restrictionStatus,
-                              ].where((value) => value != null).length,
-                              onClear: () => _applyFilters(null, null),
-                              filters: [
-                                _CompanyDirectoryFilters(
-                                  key: ValueKey(_filterRevision),
-                                  verificationStatus: _verificationStatus,
-                                  restrictionStatus: _restrictionStatus,
-                                  onApply: _applyFilters,
-                                ),
-                              ],
                             ),
-                          ),
-                          const Divider(height: 1),
-                          if (_companies.isEmpty && _loading)
-                            const Padding(
-                              padding: EdgeInsets.all(16),
-                              child: Center(child: CircularProgressIndicator()),
-                            )
-                          else if (_companies.isEmpty && _error == null)
-                            const Padding(
-                              padding: EdgeInsets.all(16),
-                              child: Center(child: Text('No companies found.')),
-                            )
-                          else ...[
-                            for (final item in _companies)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                child: _companyListRow(item),
-                              ),
-                            if (_error != null)
-                              Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                  children: [
-                                    Text(_error!, textAlign: TextAlign.center),
-                                    TextButton(
-                                      onPressed: _loadingMore
-                                          ? null
-                                          : _loadMore,
-                                      child: const Text('Retry'),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else if (_loadingMore)
+                            const Divider(height: 1),
+                            if (_companies.isEmpty && _loading)
                               const Padding(
                                 padding: EdgeInsets.all(16),
                                 child: Center(
-                                  child: SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                                  child: CircularProgressIndicator(),
+                                ),
+                              )
+                            else if (_companies.isEmpty && _error == null)
+                              const Padding(
+                                padding: EdgeInsets.all(16),
+                                child: Center(
+                                  child: Text('No companies found.'),
+                                ),
+                              )
+                            else ...[
+                              for (final item in _companies) ...[
+                                _companyListRow(item, split: split),
+                                const Divider(height: 1),
+                              ],
+                              if (_error != null)
+                                Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    children: [
+                                      Text(
+                                        _error!,
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      TextButton(
+                                        onPressed: _loadingMore
+                                            ? null
+                                            : _loadMore,
+                                        child: const Text('Retry'),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else if (_loadingMore)
+                                const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: Center(
+                                    child: SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
+                            ],
                           ],
-                        ],
-                      ),
-                    );
-                    final detail = Card.outlined(
-                      child: Column(
+                        ),
+                      );
+                      final detail = Card.outlined(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
+                              child: Text('Company details'),
+                            ),
+                            const Divider(height: 1),
+                            Expanded(
+                              child: _detailsLoading
+                                  ? const Center(
+                                      child: CircularProgressIndicator(),
+                                    )
+                                  : _details(),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (!split) return list;
+                      return Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
-                            child: Text('Company details'),
-                          ),
-                          const Divider(height: 1),
-                          Expanded(
-                            child: _detailsLoading
-                                ? const Center(
-                                    child: CircularProgressIndicator(),
-                                  )
-                                : _details(),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (panes.maxWidth < 760) {
-                      return Column(
-                        children: [
                           Expanded(flex: 5, child: list),
-                          const SizedBox(height: 10),
-                          Expanded(flex: 4, child: detail),
+                          const SizedBox(width: 12),
+                          Expanded(flex: 6, child: detail),
                         ],
                       );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(flex: 5, child: list),
-                        const SizedBox(width: 12),
-                        Expanded(flex: 6, child: detail),
-                      ],
-                    );
-                  },
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -765,19 +763,13 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
           if (_history.isEmpty)
             const Text('No restriction actions have been recorded.'),
           for (final row in _history)
-            Card.outlined(
-              child: ListTile(
-                leading: Icon(
-                  row['action'] == 'restricted' ? Icons.block : Icons.lock_open,
-                ),
-                title: Text(
+            OperationalHistoryItem(
+              title:
                   '${_status(row['action'])} · ${_date(row['performed_at'])}',
-                ),
-                subtitle: Text(
-                  'Reason: ${_value(row['reason'])}\nAdmin: ${_value(row['actor_name'])}',
-                ),
-                isThreeLine: true,
-              ),
+              fields: [
+                ('Reason', _value(row['reason'])),
+                ('Administrator', _value(row['actor_name'])),
+              ],
             ),
         ],
         if (_detailsError != null) _errorPanel(details: true),
@@ -830,22 +822,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     );
   }
 
-  Widget _info(String label, String value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 180,
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        Expanded(child: SelectableText(value)),
-      ],
-    ),
-  );
+  Widget _info(String label, String value) => WorkspaceInfo(label, value);
 
   String _status(Object? value) {
     if (value == null || value.toString().isEmpty) return 'Not provided';
@@ -911,7 +888,31 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     role: 'administrator',
     focused: widget.companyId != null,
     backFallback: AppRoutes.adminCompanies,
-    child: _directory(),
+    child: widget.companyId == null
+        ? _directory()
+        : ResponsiveContent(
+            maxWidth: 960,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => context.canPop()
+                        ? context.pop()
+                        : context.go(AppRoutes.adminCompanies),
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('Company directory'),
+                  ),
+                ),
+                Expanded(
+                  child: _detailsLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _details(),
+                ),
+              ],
+            ),
+          ),
   );
 }
 
@@ -952,6 +953,7 @@ class _RestrictionReasonDialogState extends State<_RestrictionReasonDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: Text(
       widget.action == 'restrict' ? 'Restrict company' : 'Restore company',
     ),

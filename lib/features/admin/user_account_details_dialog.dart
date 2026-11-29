@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/operational_records.dart';
+import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/responsive_layout.dart';
 import 'admin_scoring_gateway.dart';
 import 'user_management_gateway.dart';
 
@@ -375,15 +378,22 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              'Account information',
-                              style: Theme.of(context).textTheme.titleMedium,
+                              _value(account['name']),
+                              style: Theme.of(context).textTheme.titleLarge,
                             ),
                             const SizedBox(height: 8),
+                            OperationalStatus(
+                              workspaceLabel(_value(account['account_status'])),
+                              account['account_status'],
+                            ),
                             for (final field in <(String, Object?)>[
-                              ('Name', account['name']),
-                              ('Role', account['role']),
-                              ('Account status', account['account_status']),
-                              ('Verification', account['verification_status']),
+                              ('Role', workspaceLabel(_value(account['role']))),
+                              (
+                                'Verification',
+                                workspaceLabel(
+                                  _value(account['verification_status']),
+                                ),
+                              ),
                               ('Joined', _displayDate(account['created_at'])),
                             ])
                               Padding(
@@ -459,38 +469,36 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
                               if (_history.isEmpty)
                                 const Text('No recorded actions.'),
                               for (final item in _history)
-                                ListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: Text(
-                                    _value(item['action']).replaceAll('_', ' '),
-                                  ),
-                                  subtitle: Text(
-                                    '${_value(item['performed_at'])} • ${_value(item['actor_name'])}'
-                                    '${item['reason'] == null ? '' : '\nReason: ${item['reason']}'}',
-                                  ),
+                                OperationalHistoryItem(
+                                  title: _value(item['action'])
+                                      .replaceAll('_', ' '),
+                                  fields: [
+                                    (
+                                      'Recorded',
+                                      _displayDate(item['performed_at']),
+                                    ),
+                                    (
+                                      'Administrator',
+                                      _value(item['actor_name']),
+                                    ),
+                                    if (item['reason'] != null)
+                                      ('Reason', _value(item['reason'])),
+                                  ],
                                 ),
-                              Row(
-                                children: [
-                                  TextButton(
-                                    onPressed: _saving || _offset == 0
-                                        ? null
-                                        : () {
-                                            _offset -= 20;
-                                            _load();
-                                          },
-                                    child: const Text('Previous'),
-                                  ),
-                                  Text('Page ${_offset ~/ 20 + 1}'),
-                                  TextButton(
-                                    onPressed: _saving || !_more
-                                        ? null
-                                        : () {
-                                            _offset += 20;
-                                            _load();
-                                          },
-                                    child: const Text('Next'),
-                                  ),
-                                ],
+                              ResponsivePagination(
+                                page: _offset ~/ 20 + 1,
+                                onPrevious: _saving || _offset == 0
+                                    ? null
+                                    : () {
+                                        _offset -= 20;
+                                        _load();
+                                      },
+                                onNext: _saving || !_more
+                                    ? null
+                                    : () {
+                                        _offset += 20;
+                                        _load();
+                                      },
                               ),
                             ],
                           ],
@@ -574,6 +582,7 @@ class _AccountRestrictionDialogState extends State<AccountRestrictionDialog> {
       },
       child: AlertDialog(
         title: Text(suspending ? 'Suspend account?' : 'Reactivate account?'),
+        scrollable: true,
         content: Form(
           key: _form,
           child: TextFormField(

@@ -309,6 +309,9 @@ class AppWorkspace extends StatelessWidget {
             path == settingsPath ||
             (role == 'employer' && path == AppRoutes.employerReputation);
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final tabWidth =
+            constraints.maxWidth / (primary.length + (showAccountMenu ? 2 : 1));
+        final tabSpace = tabWidth / textScale;
         return Scaffold(
           drawer: kIsWeb && !sidebar
               ? Drawer(
@@ -349,7 +352,8 @@ class AppWorkspace extends StatelessWidget {
                               ? Icons.work_outline
                               : item.$3,
                         ),
-                        label: _primaryLabel(item.$1),
+                        label: _primaryLabel(item.$1, tabSpace),
+                        tooltip: _primaryLabel(item.$1),
                       ),
                     if (showAccountMenu)
                       NavigationDestination(
@@ -357,7 +361,8 @@ class AppWorkspace extends StatelessWidget {
                           name: accountName,
                           avatarUrl: accountAvatarUrl,
                         ),
-                        label: 'Account',
+                        label: tabSpace < 46 ? 'Me' : 'Account',
+                        tooltip: 'Account',
                       ),
                     const NavigationDestination(
                       icon: Icon(Icons.more_horiz),
@@ -592,16 +597,20 @@ class _AdminNavigationPermissionsState
   );
 }
 
-String _primaryLabel(String path) => switch (path) {
-  AppRoutes.home => 'Home',
-  AppRoutes.browseJobs => 'Jobs',
-  AppRoutes.jobPostings => 'Posts',
-  AppRoutes.applications => 'Applications',
-  AppRoutes.workVerification => 'Work',
-  AppRoutes.adminUsers => 'Users',
-  AppRoutes.adminPayments => 'Payments',
-  _ => 'Profile',
-};
+String _primaryLabel(String path, [double space = double.infinity]) =>
+    switch (path) {
+      AppRoutes.home => 'Home',
+      AppRoutes.browseJobs => 'Jobs',
+      AppRoutes.jobPostings => 'Posts',
+      AppRoutes.applications when space < 43 => 'Sent',
+      AppRoutes.applications when space < 78 => 'Applied',
+      AppRoutes.applications => 'Applications',
+      AppRoutes.workVerification => 'Work',
+      AppRoutes.adminUsers => 'Users',
+      AppRoutes.adminPayments when space < 55 => 'Pay',
+      AppRoutes.adminPayments => 'Payments',
+      _ => 'Profile',
+    };
 
 /// One grouped menu shared by wide Web, narrow Web and the native More sheet.
 class _WorkspaceMenu extends StatefulWidget {
@@ -662,9 +671,13 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
   }) => ListTile(
     minTileHeight: 48,
     selected: widget.selected == item.$1,
-    selectedTileColor: JobMateTheme.teal50,
-    selectedColor: JobMateTheme.darkTeal,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    selectedTileColor: JobMateTheme.highlight,
+    selectedColor: JobMateTheme.navigation,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+    ),
+    textColor: JobMateTheme.onNavigation,
+    iconColor: JobMateTheme.navigationMuted,
     leading:
         item.$1 == AppRoutes.messages || item.$1 == AppRoutes.employerMessages
         ? ChatUnreadIcon(icon: item.$3)
@@ -712,58 +725,87 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
   );
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    child: SafeArea(
-      child: ListView(
-        key: const ValueKey('workspace-navigation'),
-        scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
-        padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
-        children: [
-          if (widget.showMoreHeading)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(12, 8, 12, 20),
-              child: Text(
-                'More',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-              ),
-            ),
-          if (widget.locked)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text(
-                'Finish or cancel your current changes before navigating.',
-              ),
-            ),
-          for (final group in widget.groups.values)
-            for (final item in group.where((item) => item.$1 == AppRoutes.home))
-              destination(item),
-          for (final group in widget.groups.entries)
-            if (group.value.any((item) => item.$1 != AppRoutes.home))
-              if (!widget.collapsible)
-                for (final item in group.value.where(
-                  (item) => item.$1 != AppRoutes.home,
-                ))
-                  destination(item)
-              else
-                ExpansionTile(
-                  key: ValueKey((group.key, widget.selected)),
-                  title: Text(group.key),
-                  maintainState: true,
-                  enabled: !widget.locked,
-                  initiallyExpanded:
-                      _expanded[group.key] ??
-                      group.value.any((item) => item.$1 == widget.selected),
-                  onExpansionChanged: (value) => _expanded[group.key] = value,
-                  children: [
-                    for (final item in group.value.where(
-                      (item) => item.$1 != AppRoutes.home,
-                    ))
-                      destination(item),
-                  ],
+  Widget build(BuildContext context) => Theme(
+    data: Theme.of(context).copyWith(
+      colorScheme: Theme.of(context).colorScheme.copyWith(
+        onSurface: JobMateTheme.onNavigation,
+        onSurfaceVariant: JobMateTheme.navigationMuted,
+      ),
+      listTileTheme: const ListTileThemeData(
+        textColor: JobMateTheme.onNavigation,
+        iconColor: JobMateTheme.navigationMuted,
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: JobMateTheme.onNavigation),
+      ),
+      textTheme: Theme.of(context).textTheme.apply(
+        bodyColor: JobMateTheme.onNavigation,
+        displayColor: JobMateTheme.onNavigation,
+      ),
+      dividerColor: Colors.transparent,
+      iconTheme: const IconThemeData(color: JobMateTheme.navigationMuted),
+      expansionTileTheme: const ExpansionTileThemeData(
+        textColor: JobMateTheme.onNavigation,
+        collapsedTextColor: JobMateTheme.onNavigation,
+        iconColor: JobMateTheme.navigationMuted,
+        collapsedIconColor: JobMateTheme.navigationMuted,
+      ),
+    ),
+    child: Material(
+      color: JobMateTheme.navigation,
+      child: SafeArea(
+        child: ListView(
+          key: const ValueKey('workspace-navigation'),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+          children: [
+            if (widget.showMoreHeading)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(12, 8, 12, 20),
+                child: Text(
+                  'More',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                 ),
-          ?widget.accountActions,
-        ],
+              ),
+            if (widget.locked)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text(
+                  'Finish or cancel your current changes before navigating.',
+                ),
+              ),
+            for (final group in widget.groups.values)
+              for (final item in group.where(
+                (item) => item.$1 == AppRoutes.home,
+              ))
+                destination(item),
+            for (final group in widget.groups.entries)
+              if (group.value.any((item) => item.$1 != AppRoutes.home))
+                if (!widget.collapsible)
+                  for (final item in group.value.where(
+                    (item) => item.$1 != AppRoutes.home,
+                  ))
+                    destination(item)
+                else
+                  ExpansionTile(
+                    key: ValueKey((group.key, widget.selected)),
+                    title: Text(group.key),
+                    maintainState: true,
+                    enabled: !widget.locked,
+                    initiallyExpanded:
+                        _expanded[group.key] ??
+                        group.value.any((item) => item.$1 == widget.selected),
+                    onExpansionChanged: (value) => _expanded[group.key] = value,
+                    children: [
+                      for (final item in group.value.where(
+                        (item) => item.$1 != AppRoutes.home,
+                      ))
+                        destination(item),
+                    ],
+                  ),
+            ?widget.accountActions,
+          ],
+        ),
       ),
     ),
   );
@@ -836,11 +878,13 @@ class WorkspaceContent extends StatelessWidget {
     super.key,
     required this.child,
     this.maxWidth = 672,
+    this.widthPolicy,
     this.title,
     this.centered = false,
   });
   final Widget child;
   final double maxWidth;
+  final ContentWidth? widthPolicy;
   final String? title;
   final bool centered;
   @override
@@ -849,6 +893,7 @@ class WorkspaceContent extends StatelessWidget {
       padding: ResponsiveLayout.pagePaddingForWidth(constraints.maxWidth),
       child: ResponsiveContent(
         maxWidth: maxWidth,
+        widthPolicy: widthPolicy,
         alignment: centered
             ? Alignment.topCenter
             : AlignmentDirectional.topStart.resolve(Directionality.of(context)),
@@ -859,7 +904,7 @@ class WorkspaceContent extends StatelessWidget {
                 children: [
                   Text(
                     title!,
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    style: Theme.of(context).textTheme.headlineLarge,
                   ),
                   const SizedBox(height: 16),
                   child,
@@ -870,50 +915,95 @@ class WorkspaceContent extends StatelessWidget {
   );
 }
 
+enum WorkspaceCardVariant { summary, listing, form, detail }
+
 class WorkspaceCard extends StatelessWidget {
   const WorkspaceCard({
     super.key,
-    required this.title,
+    this.title = '',
     required this.child,
     this.subtitle,
     this.leading,
+    this.footer,
+    this.variant = WorkspaceCardVariant.detail,
+    this.padding = const EdgeInsets.all(JobMateTheme.space16),
   });
   final String title;
   final String? subtitle;
   final Widget? leading;
+  final Widget? footer;
+  final WorkspaceCardVariant variant;
+  final EdgeInsetsGeometry padding;
   final Widget child;
   @override
   Widget build(BuildContext context) => Card(
     margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(JobMateTheme.space16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              if (leading != null) ...[leading!, const SizedBox(width: 8)],
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AuthStyle.heading,
-                  ),
-                ),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisAlignment: variant == WorkspaceCardVariant.listing
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.start,
+      children: [
+        if (variant == WorkspaceCardVariant.form && title.isNotEmpty)
+          DecoratedBox(
+            decoration: const BoxDecoration(
+              color: JobMateTheme.background,
+              border: Border(bottom: BorderSide(color: JobMateTheme.divider)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: JobMateTheme.space16,
+                vertical: JobMateTheme.space12,
               ),
+              child: _heading(context),
+            ),
+          ),
+        Padding(
+          padding: padding,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (variant != WorkspaceCardVariant.form && title.isNotEmpty) ...[
+                _heading(context),
+                const SizedBox(height: JobMateTheme.space12),
+              ],
+              if (subtitle != null) ...[
+                Text(
+                  subtitle!,
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: JobMateTheme.secondary),
+                ),
+                const SizedBox(height: JobMateTheme.space12),
+              ],
+              child,
             ],
           ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 8),
-            Text(subtitle!, style: const TextStyle(height: 1.5)),
-          ],
-          const SizedBox(height: 20),
-          child,
+        ),
+        if (footer != null) ...[
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: JobMateTheme.space16,
+              vertical: JobMateTheme.space8,
+            ),
+            child: footer,
+          ),
         ],
-      ),
+      ],
     ),
+  );
+
+  Widget _heading(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      if (leading != null) ...[leading!, const SizedBox(width: 8)],
+      Expanded(
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      ),
+    ],
   );
 }
 
@@ -923,25 +1013,43 @@ class WorkspaceStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (value) {
-      'verified' || 'active' || 'published' => AuthStyle.darkTeal,
-      'pending' => const Color(0xFF92400E),
-      'rejected' || 'suspended' || 'deactivated' => AuthStyle.error,
-      _ => AuthStyle.body,
+      'verified' || 'active' || 'published' => JobMateTheme.success,
+      'pending' => JobMateTheme.warning,
+      'rejected' || 'suspended' || 'deactivated' => JobMateTheme.error,
+      _ => JobMateTheme.body,
     };
-    return Chip(
-      backgroundColor: color.withValues(alpha: .07),
-      side: BorderSide(color: color.withValues(alpha: .15)),
-      avatar: Icon(
-        value == 'verified' ? Icons.verified_outlined : Icons.circle,
-        color: color,
-        size: 14,
-      ),
-      label: Text(
-        workspaceLabel(value),
-        style: TextStyle(color: color, fontSize: 12),
-      ),
+    return WorkspaceStatusLabel(
+      label: workspaceLabel(value),
+      color: color,
+      icon: value == 'verified' ? Icons.verified_outlined : Icons.circle,
     );
   }
+}
+
+/// Shared badge geometry; callers retain their own labels and status meanings.
+class WorkspaceStatusLabel extends StatelessWidget {
+  const WorkspaceStatusLabel({
+    super.key,
+    required this.label,
+    required this.color,
+    this.icon,
+  });
+  final String label;
+  final Color color;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => Chip(
+    backgroundColor: color.withValues(alpha: .07),
+    side: BorderSide(color: color.withValues(alpha: .2)),
+    padding: const EdgeInsets.symmetric(horizontal: JobMateTheme.space4),
+    visualDensity: VisualDensity.compact,
+    avatar: icon == null ? null : Icon(icon, color: color, size: 14),
+    label: Text(
+      label,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(color: color),
+    ),
+  );
 }
 
 String workspaceLabel(String value) =>
@@ -966,22 +1074,19 @@ class WorkspaceInfo extends StatelessWidget {
   final String value;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 10),
+    padding: const EdgeInsets.symmetric(vertical: JobMateTheme.space8),
     child: LayoutBuilder(
       builder: (context, box) {
         final heading = Text(
           label,
-          style: const TextStyle(fontSize: 12, color: AuthStyle.body),
+          style: Theme.of(context).textTheme.bodySmall,
         );
         final content = SelectableText(
           value.isEmpty ? 'Not provided' : value,
-          style: const TextStyle(
-            color: AuthStyle.heading,
-            fontWeight: FontWeight.w500,
-            height: 1.5,
-          ),
+          style: Theme.of(context).textTheme.bodyMedium,
         );
-        return box.maxWidth >= 500
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        return box.maxWidth >= 500 * scale
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

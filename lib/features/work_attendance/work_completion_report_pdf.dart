@@ -97,12 +97,12 @@ class _ReportPdf {
   static const margin = 18 * PdfPageFormat.mm;
   static final _width = PdfPageFormat.a4.width - 2 * margin;
   static const _size = 10.0;
-  static const _navy = PdfColor.fromInt(0xFF0F172A);
+  static const _navy = PdfColor.fromInt(0xFF19232D);
   static const _slate = PdfColor.fromInt(0xFF475569);
-  static const _teal = PdfColor.fromInt(0xFF0F766E);
-  static const _border = PdfColor.fromInt(0xFFE2E8F0);
-  static const _panel = PdfColor.fromInt(0xFFF8FAFC);
-  static const _blue = PdfColor.fromInt(0xFF1E40AF);
+  static const _teal = PdfColor.fromInt(0xFF176B55);
+  static const _border = PdfColor.fromInt(0xFFDCE3EA);
+  static const _panel = PdfColor.fromInt(0xFFF4F6F8);
+  static const _blue = PdfColor.fromInt(0xFF285983);
 
   pw.Widget _text(
     String value, {

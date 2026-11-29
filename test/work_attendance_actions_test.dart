@@ -4,6 +4,11 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jobmate/features/disputes/dispute_gateway.dart';
+import 'package:jobmate/features/disputes/dispute_page.dart';
+import 'package:jobmate/features/disputes/dispute_presentation.dart';
+import 'package:jobmate/features/disputes/dispute_submission_context.dart';
+import 'package:jobmate/features/disputes/dispute_submit_dialog.dart';
 import 'package:jobmate/features/work_attendance/work_attendance_pages.dart';
 import 'package:jobmate/features/work_attendance/work_attendance_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -17,6 +22,159 @@ import 'work_attendance_repository_test.dart'
 class _LocalHttpOverrides extends HttpOverrides {}
 
 void main() {
+  group('contextual work dispute presentation', () {
+    testWidgets('mobile details refresh to the recorded rejected outcome', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final gateway = _DisputeSubmitGateway();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDisputeDetailsModal(
+                  context,
+                  disputeId: id,
+                  gateway: gateway,
+                  role: 'employer',
+                ),
+                child: const Text('View case'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('View case'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('dispute-progress-submitted-current')),
+        findsOneWidget,
+      );
+      expect(find.text('No evidence submitted.'), findsOneWidget);
+      gateway.attachments = [
+        {
+          'original_name': 'attendance.pdf',
+          'mime_type': 'application/pdf',
+          'size_bytes': 100,
+          'storage_path': 'private/internal-path',
+          'submitted_at': '2026-11-26T10:35:00Z',
+        },
+      ];
+      gateway.caseHistory = [
+        {
+          'action': 'reject',
+          'new_status': 'rejected',
+          'note': 'Reviewed the attendance record.',
+          'created_at': '2026-11-26T10:35:00Z',
+        },
+      ];
+      gateway.status = 'rejected';
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('dispute-progress-rejected-rejected')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('dispute-progress-under-review-pending')),
+        findsOneWidget,
+      );
+      expect(find.text('attendance.pdf'), findsOneWidget);
+      expect(find.textContaining('private/internal-path'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Dispute rejected'), 200);
+      expect(find.text('Reviewed the attendance record.'), findsOneWidget);
+      expect(find.text('Dispute rejected - Rejected'), findsNothing);
+      await tester.tap(find.byTooltip('Close dispute details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Case progress'), findsNothing);
+    });
+
+    test('formats server timestamps in Malaysia time', () {
+      expect(
+        disputeDateTime('2026-11-26T10:35:00Z'),
+        '26 Nov 2026, 6:35 PM MYT',
+      );
+    });
+
+    testWidgets('partial progress does not invent an under-review event', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: DisputeProgress(
+              status: 'resolved',
+              history: [
+                {'action': 'submitted'},
+                {'action': 'resolve'},
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Submitted'), findsOneWidget);
+      expect(find.text('Under review'), findsOneWidget);
+      expect(find.text('Resolved'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('dispute-progress-under-review-pending')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('context is fixed and repeated submit taps send once', (
+      tester,
+    ) async {
+      final gateway = _DisputeSubmitGateway();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => FilledButton(
+                onPressed: () => showDisputeSubmitDialog(
+                  context,
+                  gateway: gateway,
+                  submissionContext: const DisputeSubmissionContext(
+                    category: 'work',
+                    relatedId: id,
+                    jobTitle: 'Cafe assistant',
+                    companyName: 'JobMate Cafe',
+                    recordLabel: '26 Nov 2026, 6:35 PM MYT',
+                  ),
+                ),
+                child: const Text('Report'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cafe assistant'), findsOneWidget);
+      expect(find.text('JobMate Cafe'), findsOneWidget);
+      expect(find.text('Dispute type'), findsNothing);
+      expect(find.text('Work assignment'), findsNothing);
+      await tester.enterText(
+        find.byType(TextField),
+        'The recorded attendance does not match this shift.',
+      );
+      final submit = find.widgetWithText(FilledButton, 'Submit dispute');
+      await tester.tap(submit);
+      await tester.tap(submit, warnIfMissed: false);
+      await tester.pump();
+      expect(gateway.submitCalls, 1);
+      expect(gateway.eligibleCalls, 0);
+      expect(gateway.category, 'work');
+      expect(gateway.relatedId, id);
+      gateway.pending.complete('dispute-id');
+      await tester.pumpAndSettle();
+      expect(find.text('Submit dispute'), findsNothing);
+    });
+  });
+
   test(
     'RPC contract uses unavailable and explicit null coordinates; timestamp must be server UTC',
     () => HttpOverrides.runWithHttpOverrides(() async {
@@ -497,4 +655,58 @@ void main() {
       expect(find.textContaining('recorded by the server'), findsNothing);
     });
   });
+}
+
+class _DisputeSubmitGateway implements DisputeGateway {
+  final pending = Completer<String>();
+  int submitCalls = 0;
+  int eligibleCalls = 0;
+  String? category, relatedId;
+  String status = 'open';
+  List<Map<String, dynamic>> attachments = [];
+  List<Map<String, dynamic>> caseHistory = [];
+
+  @override
+  Future<Map<String, dynamic>> details(String id, bool admin) async => {
+    'dispute_id': id,
+    'category': 'work',
+    'status': status,
+    'description': 'Attendance dispute.',
+    'created_at': '2026-11-26T10:35:00Z',
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> history(String id, bool admin) async =>
+      caseHistory;
+
+  @override
+  Future<List<Map<String, dynamic>>> evidence(String id, bool admin) async =>
+      attachments;
+
+  @override
+  Future<List<Map<String, dynamic>>> evidenceHistory(
+    String id,
+    bool admin,
+  ) async => [];
+
+  @override
+  Future<List<Map<String, dynamic>>> eligible(
+    String category, {
+    required int limit,
+    required int offset,
+  }) async {
+    eligibleCalls++;
+    return const [];
+  }
+
+  @override
+  Future<String> submit(String category, String relatedId, String description) {
+    submitCalls++;
+    this.category = category;
+    this.relatedId = relatedId;
+    return pending.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -188,6 +188,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
       else ...[
         DropdownButtonFormField<String>(
           initialValue: category,
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Dispute type'),
           items: const [
             DropdownMenuItem(

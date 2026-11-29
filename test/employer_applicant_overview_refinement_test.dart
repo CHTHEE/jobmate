@@ -1,5 +1,8 @@
+import 'support/workspace_navigation_test_helper.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jobmate/features/applications/compensation_offer.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/applications/employer_applicant_card.dart';
 import 'package:jobmate/features/applications/employer_applicants_page.dart';
@@ -30,6 +33,7 @@ void main() {
           widget is DropdownButtonFormField<String> &&
           widget.decoration.labelText == field,
     );
+    if (dropdown.evaluate().isEmpty) await toggleWorkspaceFilters(tester);
     await tap(
       tester,
       find.descendant(
@@ -327,7 +331,7 @@ void main() {
         MyApplicationStatus.rejected,
         MyApplicationStatus.offered,
         MyApplicationStatus.rejected,
-        MyApplicationStatus.offered,
+        if (p03CompensationOffersEnabled) MyApplicationStatus.offered,
       ]);
     },
   );

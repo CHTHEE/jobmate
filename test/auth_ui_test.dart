@@ -14,8 +14,12 @@ void main() {
       await tester.pumpWidget(const MaterialApp(home: LoginPage()));
       expect(find.byType(AuthWordmark), findsOneWidget);
       expect(
-        find.text('Your next chapter\nstarts here.'),
+        find.text('From opportunity to a job well done'),
         width >= 1024 ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text('Good work starts\nwith the right people.'),
+        findsOneWidget,
       );
       await tester.ensureVisible(find.text('Sign In'));
       await tester.tap(find.text('Sign In'));

@@ -8,6 +8,7 @@ import 'package:jobmate/features/work_attendance/work_assignment_creation_dialog
 import 'package:jobmate/features/work_attendance/work_verification_pages.dart';
 import 'package:jobmate/features/work_attendance/work_attendance_repository.dart';
 import 'package:jobmate/features/work_attendance/engagement_closure_controls.dart';
+import 'package:jobmate/features/jobs/job_postings_repository.dart';
 import 'package:jobmate/shared/navigation/app_routes.dart';
 import 'package:jobmate/shared/widgets/app_workspace.dart';
 
@@ -81,6 +82,8 @@ void main() {
   late WorkAttendanceRepository repository;
   late List<Map<String, dynamic>> rows;
   late _ShiftGpsSource gps;
+  late FakeEngagementClosureGateway defaultClosureGateway;
+  Future<JobAccess> loadAccess() => candidates.access();
   setUp(() {
     candidates = CandidateSource();
     source = FakeSource()..userId = candidates.userId;
@@ -89,6 +92,7 @@ void main() {
     source.companyRead = (_) async => rows;
     candidates.assignments = (_) async => complete(rows);
     gps = _ShiftGpsSource();
+    defaultClosureGateway = FakeEngagementClosureGateway();
   });
   tearDown(() async {
     repository.dispose();
@@ -97,26 +101,75 @@ void main() {
     await gps.changes.close();
   });
 
-  Widget page({bool eligible = true, String? jobId}) => WorkVerificationPage(
-    repository: repository,
-    companyId: candidates.company,
-    jobId: jobId,
-    loadAccess: () => candidates.access(),
-    loadWorkerName: (_, _) async => 'Synthetic worker',
-    gpsSource: gps,
-    closureGateway: FakeEngagementClosureGateway(eligible: eligible),
-    createAssignmentRepository: () => WorkAssignmentCreationRepository(
-      candidates,
-      ledger: WorkAssignmentCreationLedger(),
-      now: () => DateTime.utc(2026, 11, 1),
-    ),
-  );
+  Widget page({bool eligible = true, bool overview = false, String? jobId}) =>
+      WorkVerificationPage(
+        repository: repository,
+        companyId: candidates.company,
+        loadAccess: loadAccess,
+        loadWorkerName: (_, _) async => 'Synthetic worker',
+        gpsSource: gps,
+        closureGateway: eligible
+            ? defaultClosureGateway
+            : FakeEngagementClosureGateway(eligible: false),
+        overview: overview,
+        jobId: jobId,
+        createAssignmentRepository: () => WorkAssignmentCreationRepository(
+          candidates,
+          ledger: WorkAssignmentCreationLedger(),
+          now: () => DateTime.utc(2026, 11, 1),
+        ),
+      );
 
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'overview groups by job identity and keeps duplicate titles separate',
+    (tester) async {
+      rows = [shift(10), shift(11, application: 6)..['job_id'] = uid(7)];
+      await tester.pumpWidget(MaterialApp(home: page(overview: true)));
+      await tester.pumpAndSettle();
+      expect(find.text('QA Assistant'), findsNWidgets(2));
+      expect(find.text('Manage Work Assignments'), findsNWidgets(2));
+      expect(find.text('1 worker'), findsNWidgets(2));
+      expect(find.text('1 shift'), findsNWidgets(2));
+      expect(find.text('Show application shifts'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('overview navigation preserves authoritative job context', (
+    tester,
+  ) async {
+    rows = [shift(10), shift(11, application: 6)..['job_id'] = uid(7)];
+    final router = GoRouter(
+      initialLocation: '/work-verification',
+      routes: [
+        GoRoute(
+          path: '/work-verification',
+          builder: (_, state) {
+            final jobId = state.uri.queryParameters['job'];
+            return page(overview: jobId == null, jobId: jobId);
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+
+    await tap(tester, find.byKey(ValueKey('manage-work-${uid(3)}')));
+    expect(router.state.uri.queryParameters['job'], uid(3));
+    expect(find.text('Back to Work Management'), findsOneWidget);
+    expect(find.text('Show application shifts'), findsOneWidget);
+
+    await tap(tester, find.text('Back to Work Management'));
+    expect(router.state.uri.queryParameters['job'], isNull);
+    expect(find.text('Manage Work Assignments'), findsNWidgets(2));
+  });
 
   Future<void> expandApplications(WidgetTester tester) async {
     final show = find.text('Show application shifts');

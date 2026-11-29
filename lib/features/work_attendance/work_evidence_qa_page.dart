@@ -353,7 +353,7 @@ class _WorkEvidenceQaPageState extends State<WorkEvidenceQaPage> {
         children: [
           const Text(
             'SUPERVISED QA — REAL BACKEND',
-            style: TextStyle(fontWeight: FontWeight.bold),
+            style: TextStyle(fontWeight: FontWeight.w600),
           ),
           const Text(
             'Approved QA assignment only. Use one browser tab/device. Browser refresh/restart loses client-side locks. If any outcome is uncertain, STOP and obtain manual investigation. Do not reopen, re-upload or resubmit to retry. This is not restart-safe idempotency.',

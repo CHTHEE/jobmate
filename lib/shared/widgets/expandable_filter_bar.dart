@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/jobmate_theme.dart';
+
 /// Keeps the toolbar visible while revealing the page's independent filters.
 /// Criteria live in the parent so closing the panel never clears a selection.
 class ExpandableFilterBar extends StatefulWidget {
@@ -49,22 +51,26 @@ class _ExpandableFilterBarState extends State<ExpandableFilterBar>
             final icon = Icon(_expanded ? Icons.expand_less : Icons.tune);
             final button = Semantics(
               expanded: _expanded,
-              child: compact
-                  ? IconButton.outlined(
-                      key: const ValueKey('workspace-filters-toggle'),
-                      tooltip: label,
-                      onPressed: toggle,
-                      icon: count == 0
-                          ? icon
-                          : Badge(label: Text('$count'), child: icon),
-                    )
-                  : OutlinedButton.icon(
-                      key: const ValueKey('workspace-filters-toggle'),
-                      onPressed: toggle,
-                      label: Text(label),
-                      icon: icon,
-                    ),
+              child: OutlinedButton.icon(
+                key: const ValueKey('workspace-filters-toggle'),
+                onPressed: toggle,
+                label: Text(label),
+                icon: icon,
+              ),
             );
+            if (compact) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  widget.search!,
+                  const SizedBox(height: JobMateTheme.space8),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: button,
+                  ),
+                ],
+              );
+            }
             return Row(
               children: [
                 if (widget.search case final search?) ...[

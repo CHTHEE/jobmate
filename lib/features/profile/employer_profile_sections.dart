@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/app_workspace.dart';
+import '../applications/module2_widgets.dart';
+import 'profile_editor_dialog.dart';
 
 @immutable
 class EmployerProfileData {
@@ -209,30 +211,41 @@ class _EmployerProfileSectionsState extends State<EmployerProfileSections> {
   }
 
   Future<void> _edit() async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) =>
-          _EmployerProfileEditorDialog(initial: _profile, onSave: _save),
+    await moduleModal<bool>(
+      context,
+      _EmployerProfileEditorDialog(initial: _profile, onSave: _save),
+      maxWidth: 560,
     );
   }
 
   Widget _valueRow(String label, String value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 190,
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        Expanded(
-          child: SelectableText(value.trim().isEmpty ? 'Not provided' : value),
-        ),
-      ],
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final title = Text(
+          label,
+          style: Theme.of(context).textTheme.labelLarge
+              ?.copyWith(color: Theme.of(context).colorScheme.onSurface),
+        );
+        final content = SelectableText(
+          value.trim().isEmpty ? 'Not provided' : value,
+        );
+        if (box.maxWidth <
+            520 * MediaQuery.textScalerOf(context).scale(14) / 14) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [title, const SizedBox(height: 4), content],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(width: 190, child: title),
+            const SizedBox(width: 16),
+            Expanded(child: content),
+          ],
+        );
+      },
     ),
   );
 
@@ -320,24 +333,14 @@ class _EmployerProfileEditorDialog extends StatefulWidget {
 class _EmployerProfileEditorDialogState
     extends State<_EmployerProfileEditorDialog> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _bio;
-  late final TextEditingController _title;
-  late final TextEditingController _department;
-  late final TextEditingController _experience;
-  bool _saving = false;
-  bool _allowPop = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _bio = TextEditingController(text: widget.initial.bio);
-    _title = TextEditingController(text: widget.initial.jobTitle);
-    _department = TextEditingController(text: widget.initial.department);
-    _experience = TextEditingController(
-      text: widget.initial.professionalExperience,
-    );
-  }
-
+  late final _bio = TextEditingController(text: widget.initial.bio);
+  late final _title = TextEditingController(text: widget.initial.jobTitle);
+  late final _department = TextEditingController(
+    text: widget.initial.department,
+  );
+  late final _experience = TextEditingController(
+    text: widget.initial.professionalExperience,
+  );
   @override
   void dispose() {
     _bio.dispose();
@@ -347,134 +350,49 @@ class _EmployerProfileEditorDialogState
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    if (_saving || !(_formKey.currentState?.validate() ?? false)) return;
-    setState(() => _saving = true);
-    final saved = await widget.onSave(
-      EmployerProfileData(
-        bio: _bio.text,
-        jobTitle: _title.text,
-        department: _department.text,
-        professionalExperience: _experience.text,
-      ),
-    );
-    if (!mounted) return;
-    if (saved) {
-      _popAfterGuard();
-    } else {
-      setState(() => _saving = false);
-    }
-  }
-
-  bool get _hasUnsavedChanges =>
-      _bio.text != widget.initial.bio ||
-      _title.text != widget.initial.jobTitle ||
-      _department.text != widget.initial.department ||
-      _experience.text != widget.initial.professionalExperience;
-
-  Future<void> _requestClose() async {
-    if (_saving) return;
-    if (!_hasUnsavedChanges) {
-      _popAfterGuard();
-      return;
-    }
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Discard profile changes?'),
-        content: const Text(
-          'Your unsaved professional profile edits will be lost.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep editing'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Discard'),
-          ),
-        ],
-      ),
-    );
-    if (discard == true && mounted) _popAfterGuard();
-  }
-
-  void _popAfterGuard() {
-    setState(() => _allowPop = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.pop(context);
-    });
-  }
-
   Widget _input(
     TextEditingController controller,
-    String label, {
-    required int maxLength,
-    int maxLines = 1,
+    String label,
+    int max, {
+    int lines = 1,
   }) => TextFormField(
     controller: controller,
-    maxLength: maxLength,
-    maxLines: maxLines,
-    decoration: InputDecoration(
-      labelText: label,
-      border: const OutlineInputBorder(),
-    ),
-    validator: (value) => (value?.runes.length ?? 0) > maxLength
-        ? '$label must be $maxLength characters or fewer.'
+    maxLength: max,
+    maxLines: lines,
+    decoration: InputDecoration(labelText: label),
+    validator: (value) => (value?.runes.length ?? 0) > max
+        ? '$label must be $max characters or fewer.'
         : null,
   );
-
   @override
-  Widget build(BuildContext context) => PopScope<void>(
-    canPop: _allowPop,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop && !_saving) _requestClose();
-    },
-    child: AlertDialog(
-      title: const Text('Edit professional profile'),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _input(_bio, 'Bio', maxLength: 4000, maxLines: 5),
-                const SizedBox(height: 14),
-                _input(_title, 'Job title', maxLength: 120),
-                const SizedBox(height: 14),
-                _input(_department, 'Department', maxLength: 120),
-                const SizedBox(height: 14),
-                _input(
-                  _experience,
-                  'Professional experience',
-                  maxLength: 4000,
-                  maxLines: 5,
-                ),
-              ],
-            ),
-          ),
+  Widget build(BuildContext context) => ProfileEditorDialog(
+    title: 'Edit professional profile',
+    controllers: [_bio, _title, _department, _experience],
+    fields: [
+      Form(
+        key: _formKey,
+        child: Column(
+          children: [
+            _input(_bio, 'Bio', 4000, lines: 5),
+            const SizedBox(height: 16),
+            _input(_title, 'Job title', 120),
+            const SizedBox(height: 16),
+            _input(_department, 'Department', 120),
+            const SizedBox(height: 16),
+            _input(_experience, 'Professional experience', 4000, lines: 5),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving ? null : _requestClose,
-          child: const Text('Cancel'),
+    ],
+    save: () async =>
+        (_formKey.currentState?.validate() ?? false) &&
+        await widget.onSave(
+          EmployerProfileData(
+            bio: _bio.text,
+            jobTitle: _title.text,
+            department: _department.text,
+            professionalExperience: _experience.text,
+          ),
         ),
-        FilledButton.icon(
-          onPressed: _saving ? null : _submit,
-          icon: _saving
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.save_outlined),
-          label: const Text('Save'),
-        ),
-      ],
-    ),
   );
 }

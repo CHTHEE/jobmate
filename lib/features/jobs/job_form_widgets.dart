@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/theme/jobmate_theme.dart';
+import '../../shared/widgets/app_workspace.dart';
 
 class JobFormSection extends StatelessWidget {
   const JobFormSection({
@@ -17,42 +18,14 @@ class JobFormSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
-    child: Material(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        side: const BorderSide(color: JobMateTheme.divider),
-        borderRadius: BorderRadius.circular(14),
+    child: WorkspaceCard(
+      title: title,
+      leading: Icon(icon, color: JobMateTheme.darkTeal, size: 20),
+      variant: WorkspaceCardVariant.form,
+      padding: EdgeInsets.all(
+        compact ? JobMateTheme.space12 : JobMateTheme.space16,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: EdgeInsets.symmetric(
-              horizontal: compact ? 12 : 18,
-              vertical: compact ? 6 : 12,
-            ),
-            decoration: const BoxDecoration(
-              color: JobMateTheme.background,
-              border: Border(bottom: BorderSide(color: JobMateTheme.divider)),
-            ),
-            child: Row(
-              children: [
-                Icon(icon, color: JobMateTheme.darkTeal, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(padding: EdgeInsets.all(compact ? 12 : 18), child: child),
-        ],
-      ),
+      child: child,
     ),
   );
 }

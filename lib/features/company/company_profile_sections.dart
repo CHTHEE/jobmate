@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../shared/widgets/app_workspace.dart';
+import '../applications/module2_widgets.dart';
 import '../phase4/cross_party_reputation_content.dart';
 import '../phase4/reputation_gateway.dart';
 
@@ -868,13 +869,16 @@ class PublicCompanyProfileButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TextButton.icon(
     key: const ValueKey('view-public-company-profile'),
-    onPressed: () => showDialog<void>(
-      context: context,
-      builder: (_) => _PublicCompanyDialog(
+    onPressed: () => moduleModal<void>(
+      context,
+      _PublicCompanyDialog(
         companyId: companyId,
         repository: repository,
         reputationGateway: reputationGateway,
       ),
+      maxWidth: 800,
+      barrierDismissible: true,
+      enableDrag: true,
     ),
     icon: const Icon(Icons.business_outlined),
     label: const Text('View Company profile'),
@@ -931,75 +935,73 @@ class _PublicCompanyDialogState extends State<_PublicCompanyDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(profile?['company_name'] as String? ?? 'Company profile'),
-    content: SizedBox(
-      width: 480,
-      child: SingleChildScrollView(
-        child: error != null
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(error!),
-                  TextButton(onPressed: _load, child: const Text('Retry')),
-                ],
-              )
-            : profile == null
-            ? const Center(child: CircularProgressIndicator())
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (logo != null)
-                    Center(
-                      child: Image.network(
-                        logo!,
-                        height: 100,
-                        errorBuilder: (_, _, _) =>
-                            const Icon(Icons.business_outlined, size: 64),
-                      ),
-                    ),
-                  Text(
-                    profile!['company_description'] as String? ??
-                        'Description not provided.',
-                  ),
-                  if ((profile!['industry'] as String? ?? '').isNotEmpty)
-                    Text('Industry: ${profile!['industry']}'),
-                  if ((profile!['location'] as String? ?? '').isNotEmpty)
-                    Text('Location: ${profile!['location']}'),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Specialties',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  for (final item
-                      in (profile!['specialties'] as List? ?? [])
-                          .whereType<String>())
-                    Text('• $item'),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Certifications',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  for (final item
-                      in (profile!['certifications'] as List? ?? [])
-                          .whereType<Map>())
-                    Text(
-                      '${item['certification_name']}${item['issuer'] == null ? '' : ' · ${item['issuer']}'}${item['independently_verified'] == true ? '' : ' · Self-submitted, unverified'}',
-                    ),
-                  const SizedBox(height: 16),
-                  CrossPartyReputationContent.company(
-                    companyId: widget.companyId,
-                    gateway: widget.reputationGateway,
-                  ),
-                ],
-              ),
-      ),
-    ),
+  Widget build(BuildContext context) => ModalBody(
+    title: profile?['company_name'] as String? ?? 'Company profile',
+    onClose: () => Navigator.pop(context),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Close'),
       ),
+    ],
+    children: [
+      error != null
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(error!),
+                TextButton(onPressed: _load, child: const Text('Retry')),
+              ],
+            )
+          : profile == null
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (logo != null)
+                  Center(
+                    child: Image.network(
+                      logo!,
+                      height: 100,
+                      errorBuilder: (_, _, _) =>
+                          const Icon(Icons.business_outlined, size: 64),
+                    ),
+                  ),
+                Text(
+                  profile!['company_description'] as String? ??
+                      'Description not provided.',
+                ),
+                if ((profile!['industry'] as String? ?? '').isNotEmpty)
+                  Text('Industry: ${profile!['industry']}'),
+                if ((profile!['location'] as String? ?? '').isNotEmpty)
+                  Text('Location: ${profile!['location']}'),
+                const SizedBox(height: 12),
+                const Text(
+                  'Specialties',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                for (final item
+                    in (profile!['specialties'] as List? ?? [])
+                        .whereType<String>())
+                  Text('• $item'),
+                const SizedBox(height: 12),
+                const Text(
+                  'Certifications',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                for (final item
+                    in (profile!['certifications'] as List? ?? [])
+                        .whereType<Map>())
+                  Text(
+                    '${item['certification_name']}${item['issuer'] == null ? '' : ' · ${item['issuer']}'}${item['independently_verified'] == true ? '' : ' · Self-submitted, unverified'}',
+                  ),
+                const SizedBox(height: 16),
+                CrossPartyReputationContent.company(
+                  companyId: widget.companyId,
+                  gateway: widget.reputationGateway,
+                ),
+              ],
+            ),
     ],
   );
 }

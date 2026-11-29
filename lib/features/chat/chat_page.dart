@@ -443,7 +443,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       foregroundColor: JobMateTheme.darkTeal,
       child: Text(
         initials,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -499,7 +499,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 'Select a conversation',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               ConstrainedBox(
@@ -531,7 +531,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Text(
-            'Messages',
+            'Conversations',
             style: Theme.of(context).textTheme.titleLarge,
           ),
         ),
@@ -571,8 +571,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     for (final row in rows) ...[
                       Material(
                         color: row.id == _chat.selectedId
-                            ? JobMateTheme.teal50
-                            : Colors.white,
+                            ? JobMateTheme.teal100
+                            : JobMateTheme.surface,
                         child: InkWell(
                           onTap: row.id == widget.conversationId
                               ? null
@@ -600,7 +600,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
+                                                fontWeight: FontWeight.w600,
                                               ),
                                             ),
                                           ),
@@ -698,7 +698,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     if (row != null) ...[
                       Text(
@@ -834,16 +834,18 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                     vertical: 3,
                                   ),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                    side: mine
-                                        ? BorderSide.none
-                                        : const BorderSide(
-                                            color: JobMateTheme.divider,
-                                          ),
+                                    borderRadius: BorderRadius.circular(
+                                      JobMateTheme.cardRadius,
+                                    ),
+                                    side: BorderSide(
+                                      color: mine
+                                          ? JobMateTheme.teal200
+                                          : JobMateTheme.divider,
+                                    ),
                                   ),
                                   color: mine
-                                      ? JobMateTheme.darkTeal
-                                      : Colors.white,
+                                      ? JobMateTheme.teal50
+                                      : JobMateTheme.surface,
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 10,
@@ -858,10 +860,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                             _files == null)
                                           SelectableText(
                                             message.body,
-                                            style: TextStyle(
-                                              color: mine
-                                                  ? Colors.white
-                                                  : JobMateTheme.heading,
+                                            style: const TextStyle(
+                                              color: JobMateTheme.heading,
                                             ),
                                             textWidthBasis:
                                                 TextWidthBasis.longestLine,
@@ -871,10 +871,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                               null)
                                             SelectableText(
                                               message.attachment!.caption!,
-                                              style: TextStyle(
-                                                color: mine
-                                                    ? Colors.white
-                                                    : JobMateTheme.heading,
+                                              style: const TextStyle(
+                                                color: JobMateTheme.heading,
                                               ),
                                               textWidthBasis:
                                                   TextWidthBasis.longestLine,
@@ -885,9 +883,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                             ),
                                             attachment: message.attachment!,
                                             gateway: _files!.gateway,
-                                            foregroundColor: mine
-                                                ? Colors.white
-                                                : JobMateTheme.body,
+                                            foregroundColor: JobMateTheme.body,
                                             onImageDisplayed: () {
                                               _displayedImages.add(
                                                 message.attachment!.id,
@@ -907,9 +903,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                               .textTheme
                                               .labelSmall
                                               ?.copyWith(
-                                                color: mine
-                                                    ? Colors.white
-                                                    : JobMateTheme.body,
+                                                color: JobMateTheme.body,
                                               ),
                                         ),
                                       ],
@@ -1191,7 +1185,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ],
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final split = constraints.maxWidth >= 840;
+          final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final split = constraints.maxWidth >= 840 * textScale;
           final inboxWidth = (constraints.maxWidth * .28).clamp(280.0, 400.0);
           final panel = Padding(
             padding: const EdgeInsets.all(12),

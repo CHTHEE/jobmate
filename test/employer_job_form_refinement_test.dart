@@ -51,6 +51,42 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Finder employmentDropdown() => find.descendant(
+    of: find.ancestor(
+      of: find.textContaining('Employment type', findRichText: true),
+      matching: find.byType(JobLabeledField),
+    ),
+    matching: find.byType(DropdownButtonFormField<String>),
+  );
+
+  testWidgets('Employment type dropdown restores and saves the selected enum', (
+    tester,
+  ) async {
+    final repo = TestJobs()
+      ..records = [
+        {
+          ...completeJob(),
+          'job_id': 'draft',
+          'status': 'draft',
+          'employment_type': 'temporary',
+        },
+      ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: JobFormPage(repository: repo, jobId: 'draft'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final dropdown = employmentDropdown();
+    expect(tester.state<FormFieldState<String>>(dropdown).value, 'temporary');
+    await tap(tester, dropdown);
+    expect(find.text('Full-time').hitTestable(), findsOneWidget);
+    await tap(tester, find.text('Part-time').hitTestable());
+    await tap(tester, find.widgetWithText(OutlinedButton, 'Save Draft'));
+    expect(repo.saved?['employment_type'], 'part_time');
+    expect(tester.takeException(), isNull);
+  });
+
   Finder input(String label) => find.byWidgetPredicate(
     (widget) => widget is TextField && inputLabel(widget) == label,
   );

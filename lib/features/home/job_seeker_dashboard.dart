@@ -187,17 +187,14 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
       );
     }
     return ResponsiveContent(
-      maxWidth: 1200,
+      widthPolicy: ContentWidth.fluid,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.name.trim().isNotEmpty) const Text('Welcome back,'),
           PageHeading(
-            title: widget.name.trim().isEmpty
-                ? 'Welcome back'
-                : widget.name.trim(),
-            description: 'Your next opportunity starts here.',
-            fontSize: 24,
+            eyebrow: widget.name.trim().isEmpty ? null : widget.name.trim(),
+            title: 'Your working day',
+            description: 'Track your applications and upcoming work.',
           ),
           _profileCompletion(context),
           if (data != null)
@@ -306,19 +303,9 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
       const SizedBox(height: 24),
       _applicationStats(context, data.applications),
       const SizedBox(height: 24),
-      _recommendationBanner(context),
-      const SizedBox(height: 24),
       _heading(
         context,
-        'Recommended for You',
-        'See all',
-        () => _open(AppRoutes.recommendations, onReturn: _loadApplications),
-      ),
-      _recommendations(context, data),
-      const SizedBox(height: 24),
-      _heading(
-        context,
-        'Recent Applications',
+        'Recent applications',
         'View all',
         () => _open(AppRoutes.applications, onReturn: _loadApplications),
       ),
@@ -334,7 +321,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
             children: [
               _heading(
                 context,
-                'My Work',
+                'My work',
                 'View all',
                 () => _open(AppRoutes.workAttendance, onReturn: _loadWork),
               ),
@@ -346,7 +333,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
             children: [
               _heading(
                 context,
-                'My Reputation',
+                'My reputation',
                 'View details',
                 () => _open(
                   AppRoutes.profileReputation,
@@ -358,6 +345,15 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
           ),
         ],
       ),
+      const SizedBox(height: JobMateTheme.space24),
+      _recommendationBanner(context),
+      const SizedBox(height: JobMateTheme.space16),
+      Text(
+        'Recommended for you',
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
+      const SizedBox(height: JobMateTheme.space8),
+      _recommendations(context, data),
     ],
   );
 
@@ -390,10 +386,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
     final action = OutlinedButton.icon(
       onPressed: () =>
           _open(AppRoutes.recommendations, onReturn: _loadApplications),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
-        side: const BorderSide(color: JobMateTheme.teal100),
-      ),
+      style: OutlinedButton.styleFrom(foregroundColor: JobMateTheme.primary),
       iconAlignment: IconAlignment.end,
       icon: const Icon(Icons.chevron_right, size: 18),
       label: const Text('View all matches'),
@@ -403,21 +396,21 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
       children: [
         Text(
           'Discover jobs matched to you',
-          style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(color: Colors.white),
+          style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 4),
         const Text(
           'Explore opportunities based on your skills, experience and preferences.',
-          style: TextStyle(color: JobMateTheme.teal100),
+          style: TextStyle(color: JobMateTheme.secondary),
         ),
       ],
     );
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: JobMateTheme.darkTeal,
-        borderRadius: BorderRadius.circular(16),
+        color: JobMateTheme.teal50,
+        border: Border.all(color: JobMateTheme.teal200),
+        borderRadius: BorderRadius.circular(JobMateTheme.cardRadius),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -430,9 +423,9 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
                 : CrossAxisAlignment.start,
             children: [
               const _DashboardIcon(
-                Icons.auto_awesome_outlined,
-                background: Color(0xFF115E59),
-                color: JobMateTheme.teal100,
+                Icons.explore_outlined,
+                background: JobMateTheme.teal100,
+                color: JobMateTheme.primary,
               ),
               const SizedBox(width: 12),
               Expanded(child: message),
@@ -474,43 +467,29 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
           minItemWidth: 145,
           maxColumns: 3,
           children: [
-            for (final (status, tone, icon) in [
-              (
-                MyApplicationStatus.submitted,
-                Colors.blue.shade800,
-                Icons.description_outlined,
-              ),
-              (
-                MyApplicationStatus.shortlisted,
-                Colors.purple.shade700,
-                Icons.bookmark_added_outlined,
-              ),
-              (
-                MyApplicationStatus.interview,
-                Colors.green.shade800,
-                Icons.event_available_outlined,
-              ),
+            for (final status in [
+              MyApplicationStatus.submitted,
+              MyApplicationStatus.shortlisted,
+              MyApplicationStatus.interview,
             ])
               Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Color.alphaBlend(
-                    tone.withValues(alpha: .08),
-                    Theme.of(context).colorScheme.surface,
-                  ),
-                  border: Border.all(color: tone.withValues(alpha: .20)),
-                  borderRadius: BorderRadius.circular(12),
+                padding: const EdgeInsets.all(20),
+                decoration: const BoxDecoration(
+                  border: Border(left: BorderSide(color: JobMateTheme.divider)),
                 ),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(icon, size: 21, color: tone),
-                    const SizedBox(height: 4),
+                    Text(
+                      status.label,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: JobMateTheme.secondary),
+                    ),
+                    const SizedBox(height: 8),
                     Text(
                       '${applications.applications.where((row) => row.status == status).length}',
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(color: tone, fontWeight: FontWeight.w700),
+                      style: JobMateTheme.numberText.copyWith(fontSize: 32),
                     ),
-                    Text(status.label, textAlign: TextAlign.center),
                   ],
                 ),
               ),

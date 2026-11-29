@@ -347,7 +347,7 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
     path: _isEmployer ? '/employer-payments' : '/payments',
     role: widget.role,
     child: WorkspaceContent(
-      maxWidth: double.infinity,
+      maxWidth: widget.applicationId == null ? double.infinity : 1040,
       child: AnimatedBuilder(
         animation: _repository,
         builder: (context, _) => widget.applicationId == null
@@ -558,7 +558,7 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -639,7 +639,7 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
   Widget _settlementDetails(ApplicationPaymentSummary row) => Card(
     margin: EdgeInsets.zero,
     child: Padding(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -647,6 +647,49 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (row.confirmedBaseSen != null ||
+                  row.proposedBaseSen != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: JobMateTheme.navigation,
+                    borderRadius: BorderRadius.circular(
+                      JobMateTheme.cardRadius,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        row.confirmedBaseSen != null
+                            ? 'Confirmed base salary'
+                            : 'Salary proposal',
+                        style: JobMateTheme.controlText.copyWith(
+                          color: JobMateTheme.navigationMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        formatPaymentMinor(
+                          row.confirmedBaseSen ?? row.proposedBaseSen!,
+                        ),
+                        style: JobMateTheme.numberText.copyWith(
+                          fontSize: 32,
+                          color: JobMateTheme.onNavigation,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        row.jobTitle,
+                        style: JobMateTheme.bodyText.copyWith(
+                          color: JobMateTheme.onNavigation,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+              ],
               Text(
                 'Job and engagement',
                 style: Theme.of(context).textTheme.titleLarge,
@@ -872,7 +915,7 @@ class _PaymentStat extends StatelessWidget {
   Widget build(BuildContext context) => Card(
     margin: EdgeInsets.zero,
     child: Padding(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       child: Row(
         children: [
           Icon(icon, size: 22),
@@ -1040,7 +1083,7 @@ class _PaymentStepMarker extends StatelessWidget {
                 '${index + 1}',
                 style: TextStyle(
                   color: current ? JobMateTheme.teal : JobMateTheme.body,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
       ),

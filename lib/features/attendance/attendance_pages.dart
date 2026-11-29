@@ -573,7 +573,7 @@ class AttendanceDetailPage extends StatelessWidget {
               if (report)
                 const Text(
                   'JobMate • RPT-01 • DEMO REPORT',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
                 ),
               WorkspaceCard(
                 title: report ? 'Work completion summary' : r.job,

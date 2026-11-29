@@ -347,7 +347,7 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
             _status!['closure_status'] != 'closure_requested') ...[
           const Text(
             'Eligible for closure',
-            style: TextStyle(fontWeight: FontWeight.bold),
+            style: TextStyle(fontWeight: FontWeight.w600),
           ),
           if (widget.shiftSummary != null) Text(widget.shiftSummary!),
           Text(

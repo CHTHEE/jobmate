@@ -1,7 +1,39 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/jobmate_theme.dart';
+import 'app_workspace.dart';
 import 'responsive_layout.dart';
+
+/// Visual loading feedback only; the caller still owns submission locking.
+class ActionButtonLabel extends StatelessWidget {
+  const ActionButtonLabel({
+    super.key,
+    required this.label,
+    this.loading = false,
+  });
+  final String label;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: loading,
+    child: Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: JobMateTheme.space8,
+      children: [
+        if (loading)
+          const ExcludeSemantics(
+            child: SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        Text(label),
+      ],
+    ),
+  );
+}
 
 /// A visual summary only: callers own the score, provenance and explanation.
 class ScoreRing extends StatelessWidget {
@@ -61,7 +93,7 @@ class PageHeading extends StatelessWidget {
     required this.description,
     this.eyebrow,
     this.actions = const [],
-    this.fontSize = 20,
+    this.fontSize = 24,
   });
   final String title, description;
   final String? eyebrow;
@@ -77,26 +109,23 @@ class PageHeading extends StatelessWidget {
           children: [
             if (eyebrow != null) ...[
               Text(
-                eyebrow!.toUpperCase(),
-                style: const TextStyle(
-                  color: JobMateTheme.darkTeal,
-                  fontSize: 11,
-                  letterSpacing: 1.6,
-                  fontWeight: FontWeight.w700,
-                ),
+                eyebrow!,
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: JobMateTheme.secondary),
               ),
               const SizedBox(height: 8),
             ],
             Text(
               title,
-              style: Theme.of(context).textTheme.headlineMedium
-                  ?.copyWith(fontSize: fontSize, height: 1.4),
+              style: Theme.of(context).textTheme.headlineLarge
+                  ?.copyWith(fontSize: fontSize),
             ),
             if (description.isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
                 description,
-                style: const TextStyle(color: JobMateTheme.body, height: 1.6),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: JobMateTheme.secondary),
               ),
             ],
           ],
@@ -151,61 +180,36 @@ class StatTile extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final compact = box.maxWidth < 220;
-      return Container(
-        padding: EdgeInsets.all(compact ? 16 : 20),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: JobMateTheme.divider),
-        ),
+      return WorkspaceCard(
+        variant: WorkspaceCardVariant.summary,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                if (!compact)
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: .08),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(icon, color: color, size: 20),
-                  ),
-                if (!compact) const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     label,
-                    style: const TextStyle(
-                      color: JobMateTheme.body,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                    ),
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: JobMateTheme.secondary),
                   ),
                 ),
-                if (compact) ...[
-                  const SizedBox(width: 6),
-                  Icon(icon, color: color, size: 18),
-                ],
+                const SizedBox(width: JobMateTheme.space8),
+                Icon(
+                  icon,
+                  color: JobMateTheme.secondary,
+                  size: compact ? 18 : 20,
+                ),
               ],
             ),
-            SizedBox(height: compact ? 10 : 16),
+            const SizedBox(height: JobMateTheme.space8),
             Text(
               value,
-              style: TextStyle(
-                fontFamily: 'DM Mono',
-                fontFamilyFallback: const ['Consolas', 'monospace'],
-                fontSize: valueSize,
-                fontWeight: FontWeight.w600,
-                color: JobMateTheme.heading,
-              ),
+              style: JobMateTheme.numberText.copyWith(fontSize: valueSize),
             ),
             if (note != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                note!,
-                style: const TextStyle(color: JobMateTheme.body, fontSize: 12),
-              ),
+              const SizedBox(height: JobMateTheme.space4),
+              Text(note!, style: Theme.of(context).textTheme.bodySmall),
             ],
           ],
         ),
@@ -241,51 +245,24 @@ class BrandPanel extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(24),
     decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [Color(0xFF134E4A), Color(0xFF0F766E)],
-      ),
-      borderRadius: BorderRadius.circular(16),
+      color: JobMateTheme.navigation,
+      borderRadius: BorderRadius.circular(JobMateTheme.cardRadius),
     ),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: const Color(0xFF5EEAD4)),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontFamily: 'DM Serif Display',
-                      fontFamilyFallback: ['Georgia', 'serif'],
-                      fontSize: 20,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    description,
-                    style: const TextStyle(
-                      color: Color(0xFFCCFBF1),
-                      height: 1.6,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        Text(
+          title,
+          style: JobMateTheme.sectionHeading.copyWith(
+            color: JobMateTheme.onNavigation,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          description,
+          style: JobMateTheme.bodyText.copyWith(
+            color: JobMateTheme.navigationMuted,
+          ),
         ),
         if (child != null) ...[
           const SizedBox(height: 20),
@@ -293,8 +270,8 @@ class BrandPanel extends StatelessWidget {
             data: Theme.of(context).copyWith(
               outlinedButtonTheme: OutlinedButtonThemeData(
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFF5EEAD4)),
+                  foregroundColor: JobMateTheme.onNavigation,
+                  side: const BorderSide(color: JobMateTheme.navigationMuted),
                 ),
               ),
             ),
@@ -357,8 +334,8 @@ class ProfileHeading extends StatelessWidget {
   final Widget? avatar;
   @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: 24),
-    padding: const EdgeInsets.all(24),
+    margin: const EdgeInsets.only(bottom: JobMateTheme.space16),
+    padding: const EdgeInsets.all(JobMateTheme.space16),
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(12),
@@ -371,7 +348,7 @@ class ProfileHeading extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(JobMateTheme.space8),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
@@ -384,17 +361,12 @@ class ProfileHeading extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
+                  Text(title, style: Theme.of(context).textTheme.headlineLarge),
                   const SizedBox(height: 8),
                   Text(
                     description,
-                    style: const TextStyle(
-                      color: JobMateTheme.body,
-                      height: 1.5,
-                    ),
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: JobMateTheme.secondary),
                   ),
                 ],
               ),

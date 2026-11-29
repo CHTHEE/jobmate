@@ -24,7 +24,6 @@ import 'package:jobmate/shared/navigation/app_routes.dart';
 import 'package:jobmate/shared/navigation/workspace_destinations.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
 import 'package:jobmate/shared/widgets/app_workspace.dart';
-import 'package:jobmate/shared/widgets/responsive_layout.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'support/workspace_navigation_test_helper.dart';
@@ -123,8 +122,8 @@ void _myAccountSectionTests() {
           );
           await tester.pumpAndSettle();
 
-          final dropdown = find.byKey(
-            const ValueKey('my-account-mobile-section-navigation'),
+          final dropdown = find.byType(
+            DropdownButtonFormField<MyAccountSection>,
           );
           final hasPayment =
               accountRole == 'job_seeker' && paymentRecipientSimulationEnabled;
@@ -228,28 +227,77 @@ void main() {
     expect(paths, contains(AppRoutes.employerPayments));
   });
 
-  test('Admin destinations follow assigned permissions and hide unavailable modules', () {
+  test(
+    'ordinary Admin gets Administrator Management but no invitation route',
+    () {
+      final groups = adminWorkspaceDestinations({
+        'can_manage_user_accounts': true,
+        'can_manage_company_restrictions': false,
+        'can_manage_user_reports': true,
+        'can_manage_job_moderation': false,
+        'can_manage_disputes': false,
+        'can_review_companies': false,
+        'can_invite_admins': true,
+        'can_manage_admin_permissions': false,
+      });
+      final paths = groups.values
+          .expand((items) => items)
+          .map((item) => item.$1);
+
+      expect(paths, contains(AppRoutes.adminUsers));
+      expect(paths, contains(AppRoutes.adminReports));
+      expect(paths, isNot(contains(AppRoutes.inviteAdmin)));
+      expect(paths, contains(AppRoutes.adminCompanies));
+      expect(paths, isNot(contains(AppRoutes.adminJobModeration)));
+      expect(paths, isNot(contains(AppRoutes.adminDisputes)));
+      expect(paths, isNot(contains(AppRoutes.companyReviews)));
+      expect(paths, contains(AppRoutes.adminPermissions));
+      final management = groups['Admin tools']!.single;
+      expect(management.$2, 'Administrator Management');
+    },
+  );
+
+  test('Superadmin also gets Administrator Management without invitation navigation', () {
     final groups = adminWorkspaceDestinations({
-      'can_manage_user_accounts': true,
-      'can_manage_company_restrictions': false,
-      'can_manage_user_reports': true,
-      'can_manage_job_moderation': false,
-      'can_manage_disputes': false,
-      'can_review_companies': false,
-      'can_invite_admins': true,
-      'can_manage_admin_permissions': false,
+      'can_invite_admins': false,
+      'can_manage_admin_permissions': true,
     });
     final paths = groups.values.expand((items) => items).map((item) => item.$1);
 
-    expect(paths, contains(AppRoutes.adminUsers));
-    expect(paths, contains(AppRoutes.adminReports));
     expect(paths, isNot(contains(AppRoutes.inviteAdmin)));
-    expect(paths, contains(AppRoutes.adminCompanies));
-    expect(paths, isNot(contains(AppRoutes.adminJobModeration)));
-    expect(paths, isNot(contains(AppRoutes.adminDisputes)));
-    expect(paths, isNot(contains(AppRoutes.companyReviews)));
     expect(paths, contains(AppRoutes.adminPermissions));
   });
+
+  test('effective Superadmin capabilities expose every Admin destination', () {
+    final paths = adminWorkspaceDestinations({
+      'can_manage_admin_permissions': true,
+      'can_invite_admins': true,
+      'can_review_companies': true,
+      'can_manage_user_accounts': true,
+      'can_manage_disputes': true,
+      'can_manage_company_restrictions': true,
+      'can_manage_user_reports': true,
+      'can_manage_job_moderation': true,
+    }).values.expand((items) => items).map((item) => item.$1);
+
+    expect(paths, contains(AppRoutes.companyReviews));
+    expect(paths, contains(AppRoutes.adminReports));
+    expect(paths, contains(AppRoutes.adminJobModeration));
+    expect(paths, contains(AppRoutes.adminDisputes));
+    expect(paths, contains(AppRoutes.adminPermissions));
+  });
+
+  test(
+    'unavailable Admin access hides Administrator Management navigation',
+    () {
+      final paths = adminWorkspaceDestinations(null).values
+          .expand((items) => items)
+          .map((item) => item.$1);
+
+      expect(paths, isNot(contains(AppRoutes.inviteAdmin)));
+      expect(paths, isNot(contains(AppRoutes.adminPermissions)));
+    },
+  );
 
   test('Superadmin gets the User Management destination by role', () {
     final groups = adminWorkspaceDestinations({
@@ -410,7 +458,7 @@ void main() {
     });
   }
 
-  for (final role in ['job_seeker', 'employer']) {
+  for (final role in ['job_seeker', 'employer', 'administrator']) {
     for (final width in [320.0, 1440.0]) {
       testWidgets('$role account menu routes correctly at $width', (
         tester,
@@ -908,7 +956,7 @@ void _employerDashboardTests() {
   };
 
   testWidgets(
-    'Employer dashboard uses independently loaded postings and work, real routes and centered layout',
+    'Employer dashboard uses independently loaded postings and work, real routes and available width',
     (tester) async {
       const longTitle = 'Customer operations and community support coordinator';
       const longLocation =
@@ -1040,14 +1088,10 @@ void _employerDashboardTests() {
       expect(find.text('Verified'), findsOneWidget);
       final rect = tester.getRect(find.byWidget(dashboard));
       final section = tester.getRect(
-        find
-            .ancestor(
-              of: find.text('Total Jobs'),
-              matching: find.byType(ResponsiveGrid),
-            )
-            .first,
+        find.byKey(const ValueKey('posting-metrics-band')),
       );
-      expect(section.width, closeTo(1200, 1));
+      // The operational dashboard uses the available workspace width.
+      expect(section.width, closeTo(rect.width, 1));
       expect(section.left - rect.left, closeTo(rect.right - section.right, 1));
       expect(
         tester.getTopLeft(find.text('First posting')).dx,

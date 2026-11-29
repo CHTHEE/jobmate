@@ -325,7 +325,7 @@ class _VerifyPasswordPageState extends State<VerifyPasswordPage> {
                 widget.isForgorPassword
                     ? 'Reset your password'
                     : 'Verify before changing your password',
-                style: TextStyle(fontSize: 24),
+                style: AuthStyle.title,
               ),
               const SizedBox(height: 16),
 

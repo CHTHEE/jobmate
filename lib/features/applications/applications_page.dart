@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/responsive_layout.dart';
 import 'module2_repository.dart';
 import 'module2_widgets.dart';
 import 'my_applications_page.dart';
@@ -54,16 +56,21 @@ class ApplicationDetailsPage extends StatelessWidget {
       path: AppRoutes.applicants,
       role: 'employer',
       child: WorkspaceContent(
+        widthPolicy: ContentWidth.detail,
+        centered: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextButton(
-              onPressed: () => moduleBack(context, AppRoutes.applicants),
-              child: const Text('Back to Applicants'),
+            const PageHeading(
+              title: 'Applicant Details',
+              description:
+                  'Review applications from the job they were submitted for.',
             ),
-            const ModuleState(
+            ModuleState(
               title: 'Applicant details are not available yet',
               message: 'Open View Applicants from My Job Postings to review applications.',
+              action: () => moduleBack(context, AppRoutes.applicants),
+              actionLabel: 'Back to Applicants',
             ),
           ],
         ),

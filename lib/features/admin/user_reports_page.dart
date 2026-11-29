@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'user_reports_gateway.dart';
@@ -457,19 +458,36 @@ class _UserReportsPageState extends State<UserReportsPage> {
             padding: EdgeInsets.all(24),
             child: Center(child: Text('No reports found.')),
           ),
-        for (final item in _rows)
+        if (_rows.isNotEmpty)
           Card.outlined(
-            child: ListTile(
-              title: Text((item['subject'] ?? 'Report').toString()),
-              subtitle: Text(
-                '${_label(item['category'])} • ${_label(item['status'])} • ${item['target_user_name'] ?? item['target_company_name'] ?? 'Target unavailable'}${widget.admin && item['reporter_name'] != null ? ' • ${item['reporter_name']}' : ''}',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: item['report_id'] is String
-                  ? () => context.push(
-                      '${widget.admin ? AppRoutes.adminReports : AppRoutes.userReports}/${item['report_id']}',
-                    )
-                  : null,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, item) in _rows.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  OperationalRow(
+                    title: (item['subject'] ?? 'Report').toString(),
+                    summary: [
+                      _label(item['category']),
+                      item['target_user_name'] ??
+                          item['target_company_name'] ??
+                          'Target unavailable',
+                      if (widget.admin && item['reporter_name'] != null)
+                        'Submitted by ${item['reporter_name']}',
+                    ].join(' · '),
+                    status: OperationalStatus(
+                      _label(item['status']),
+                      item['status'],
+                    ),
+                    onOpen: item['report_id'] is String
+                        ? () => context.push(
+                            '${widget.admin ? AppRoutes.adminReports : AppRoutes.userReports}/${item['report_id']}',
+                          )
+                        : null,
+                  ),
+                ],
+              ],
             ),
           ),
         if (_loading)
@@ -532,7 +550,8 @@ class _UserReportsPageState extends State<UserReportsPage> {
           ),
           PageHeading(
             title: (report['subject'] ?? 'Report').toString(),
-            description: '${_label(report['category'])} • ${_label(status)}',
+            description: _label(report['category']),
+            actions: [OperationalStatus(_label(status), status)],
           ),
           if (widget.admin && report['reporter_name'] != null)
             WorkspaceInfo('Submitted by', report['reporter_name'].toString()),
@@ -547,10 +566,11 @@ class _UserReportsPageState extends State<UserReportsPage> {
               report['target_company_name'].toString(),
               key: const ValueKey('user-report-company-detail'),
             ),
-          WorkspaceInfo(
-            'Description',
-            (report['description'] ?? '').toString(),
+          WorkspaceCard(
+            title: 'Description',
+            child: SelectableText((report['description'] ?? '').toString()),
           ),
+          const SizedBox(height: 12),
           if (status == 'information_requested' && !widget.admin)
             OutlinedButton.icon(
               onPressed: _busy ? null : () => _act('respond_information'),
@@ -575,6 +595,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
               ].contains(status))
             Wrap(
               spacing: 12,
+              runSpacing: 8,
               children: [
                 FilledButton(
                   onPressed: _busy ? null : () => _act('resolve'),
@@ -594,16 +615,13 @@ class _UserReportsPageState extends State<UserReportsPage> {
           ),
           if (_history.isEmpty) const Text('No history available.'),
           for (final event in _history)
-            Card.outlined(
-              child: ListTile(
-                title: Text(
-                  '${_label(event['action'])} • ${_label(event['new_status'])}',
-                ),
-                subtitle: Text(
-                  '${event['actor_name'] ?? 'Account'}: ${event['reason'] ?? ''}',
-                ),
-                isThreeLine: true,
-              ),
+            OperationalHistoryItem(
+              title:
+                  '${_label(event['action'])} · ${_label(event['new_status'])}',
+              fields: [
+                ('Recorded by', (event['actor_name'] ?? 'Account').toString()),
+                ('Reason', (event['reason'] ?? '').toString()),
+              ],
             ),
         ],
       ),
@@ -661,6 +679,7 @@ class _ReportReasonDialogState extends State<_ReportReasonDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: Text(switch (widget.action) {
       'investigate' => 'Start investigation',
       'request_information' => 'Request information',

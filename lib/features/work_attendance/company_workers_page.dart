@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../applications/module2_widgets.dart';
@@ -107,18 +108,14 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'Company Workers',
-                style: Theme.of(context).textTheme.headlineMedium,
+              const PageHeading(
+                title: 'Company Workers',
+                description: 'Review your hired workers, their jobs and verified shifts.',
               ),
-              const SizedBox(height: 8),
-              const Text('Your hired team, their jobs and verified work.'),
-              const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 4,
                 children: [
-                  const Chip(label: Text('Workers')),
                   TextButton.icon(
                     onPressed: () => context.go(AppRoutes.workVerification),
                     icon: const Icon(Icons.fact_check_outlined),
@@ -291,7 +288,7 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
                           'Try another worker name or job, or clear filters.',
                     ),
                   ResponsiveGrid(
-                    minItemWidth: 320,
+                    minItemWidth: 380,
                     equalRowHeight: true,
                     reserveEmptyColumns: true,
                     children: [
@@ -540,10 +537,14 @@ class _WorkerProfileCardState extends State<_WorkerProfileCard> {
               ),
             ],
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: widget.onViewAssignments,
-              icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
-              label: const Text('View Work Assignments'),
+            const Divider(),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                onPressed: widget.onViewAssignments,
+                icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
+                label: const Text('View Work Assignments'),
+              ),
             ),
           ],
         ),

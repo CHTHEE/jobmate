@@ -218,7 +218,7 @@ class _AcceptAdminInvitationPageState extends State<AcceptAdminInvitationPage> {
                         'Complete your account',
                         style: TextStyle(
                           fontSize: 24,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: 12),

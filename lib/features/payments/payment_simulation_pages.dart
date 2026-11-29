@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'application_payment_repository.dart';
 import 'payment_models.dart';
+import '../../shared/theme/jobmate_theme.dart';
 import 'payment_simulation_gateway.dart';
 
 const paymentSimulationDuration = Duration(seconds: 30);
@@ -134,9 +135,7 @@ class _SimulationCheckoutState extends State<SimulationCheckout> {
                     : 'Total: ${formatPaymentMinor(widget.row.confirmedBaseSen! + _bonus!)}',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
-              const Text(
-                'JobMate records this payment for the project. No money will be transferred.',
-              ),
+              const Text('Payment simulation. No money will be transferred.'),
             ],
           ),
         ),
@@ -360,12 +359,12 @@ class _SimulatedPaymentProcessingPageState
                     Text(
                       formatPaymentMinor(widget.attempt.total),
                       textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineMedium,
+                      style: JobMateTheme.numberText.copyWith(fontSize: 32),
                     ),
                     const SizedBox(height: 20),
                     if (_error == null) ...[
                       const Center(child: CircularProgressIndicator()),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 20),
                       LinearProgressIndicator(value: fraction),
                       Text(
                         status,

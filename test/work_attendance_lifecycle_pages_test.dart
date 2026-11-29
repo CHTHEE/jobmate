@@ -1,3 +1,5 @@
+import 'support/workspace_navigation_test_helper.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -331,16 +333,18 @@ void main() {
       expect(find.text('Check out'), findsNothing);
       expect(find.text('Request engagement closure'), findsNothing);
       expect(find.text('Submit Evidence'), findsNothing);
-      final recordedCard = find.byKey(const ValueKey(other));
-      final width = tester.getSize(recordedCard).width;
-      await tap(tester, find.byKey(const ValueKey('workspace-filters-toggle')));
+      await toggleWorkspaceFilters(tester);
       await tap(tester, find.widgetWithText(ChoiceChip, 'Issues'));
       expect(find.byKey(const ValueKey(id)), findsOneWidget);
       expect(find.byKey(const ValueKey(other)), findsNothing);
       await tap(tester, find.widgetWithText(ChoiceChip, 'Recorded'));
       expect(find.byKey(const ValueKey(id)), findsNothing);
       expect(find.byKey(const ValueKey(other)), findsOneWidget);
-      expect(tester.getSize(recordedCard).width, greaterThan(width));
+      final recordedCard = find.byKey(const ValueKey(other));
+      expect(
+        tester.getSize(recordedCard).width,
+        greaterThan(ResponsiveLayout.compactBreakpoint),
+      );
       await tap(tester, find.text('Details'));
       expect(find.text('Authorized details $other'), findsOneWidget);
       expect(source.checkIns, 0);
@@ -657,7 +661,7 @@ void main() {
             w is DropdownButtonFormField<String> &&
             w.decoration.labelText == 'Shift status',
       );
-      await tap(tester, find.byKey(const ValueKey('workspace-filters-toggle')));
+      await toggleWorkspaceFilters(tester);
       await tap(tester, dropdown);
       await tap(tester, find.text('Attendance Issues').last);
       await tap(tester, find.text('Show application shifts'));

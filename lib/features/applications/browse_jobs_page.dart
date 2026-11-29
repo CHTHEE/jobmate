@@ -105,20 +105,21 @@ class _BrowseJobsPageState extends State<BrowseJobsPage> {
           ),
         ],
         child: WorkspaceContent(
-          maxWidth: double.infinity,
+          widthPolicy: ContentWidth.fluid,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const PageHeading(
-                title: 'Find your next opportunity',
-                description: 'Explore published jobs and find your next role.',
+                title: 'Find your next role',
+                description: 'Search current openings and compare pay, location and work arrangements.',
               ),
               ExpandableFilterBar(
                 search: TextField(
                   controller: search,
                   onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
-                    labelText: 'Search title, company or keywords',
+                    labelText: 'Search jobs',
+                    hintText: 'Job title, company or keyword',
                     prefixIcon: Icon(Icons.search),
                   ),
                 ),
@@ -223,7 +224,10 @@ class _BrowseJobsPageState extends State<BrowseJobsPage> {
                   spacing: 16,
                   runSpacing: 12,
                   children: [
-                    Text('${jobs.length} results'),
+                    Text(
+                      '${jobs.length} results',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
                     Semantics(
                       label: 'Sort jobs',
                       child: DropdownButton<String>(
@@ -256,6 +260,7 @@ class _BrowseJobsPageState extends State<BrowseJobsPage> {
               ResponsiveGrid(
                 equalRowHeight: true,
                 minItemWidth: 360,
+                maxColumns: jobs.length == 4 ? 2 : 3,
                 children: [
                   for (final job in jobs)
                     BrowseJobCard(

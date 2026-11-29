@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/auth_layout.dart';
+import '../../shared/widgets/auth_style.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import '../../shared/widgets/loading_overlay.dart';
 import '../../shared/navigation/app_routes.dart';
@@ -66,11 +67,11 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Check Your Email', style: TextStyle(fontSize: 24)),
+              const Text('Check Your Email', style: AuthStyle.title),
               const SizedBox(height: 16),
               Text(
-                'Enter the confirmation code for ${widget.email}.'
-                'You can request a new code below if you did not receive the email.',
+                'Enter the confirmation code sent to ${widget.email}. '
+                'If the email hasn’t arrived, request another code below.',
               ),
               const SizedBox(height: 24),
               TextField(
@@ -135,7 +136,7 @@ class _VerifyEmailPageState extends State<VerifyEmailPage> {
       if (!mounted) return;
 
       if (response.session == null) {
-        _showMessage('No session returned. Plases try logging in.');
+        _showMessage('Please sign in to continue.');
         return;
       }
 

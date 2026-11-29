@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_page.dart';
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/widgets/app_workspace.dart';
 import '../applications/module2_widgets.dart';
 import 'application_payment_page.dart';
 import 'payment_handling_demo_page.dart';
@@ -140,37 +141,23 @@ class _PaymentUnavailable extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Payment Handling')),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.info_outline, size: 40),
-              const SizedBox(height: 16),
-              Text(
-                role != null && paymentHandlingEnabled
-                    ? 'This legacy checkout is unavailable. Open Payment Overview to manage salary proposals and payment records.'
-                    : 'Payment Handling is unavailable here.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              FilledButton(
-                onPressed: () => context.go(
-                  role != null && paymentHandlingEnabled
-                      ? sandboxPaymentsRoot(role!)
-                      : AppRoutes.home,
-                ),
-                child: Text(
-                  role != null && paymentHandlingEnabled
-                      ? 'Go to Payment Overview'
-                      : 'Go to Home',
-                ),
-              ),
-            ],
+    body: SafeArea(
+      child: WorkspaceContent(
+        maxWidth: 520,
+        centered: true,
+        child: ModuleState(
+          title: 'Payment Handling',
+          message: role != null && paymentHandlingEnabled
+              ? 'This legacy checkout is unavailable. Open Payment Overview to manage salary proposals and payment records.'
+              : 'Payment Handling is unavailable here.',
+          action: () => context.go(
+            role != null && paymentHandlingEnabled
+                ? sandboxPaymentsRoot(role!)
+                : AppRoutes.home,
           ),
+          actionLabel: role != null && paymentHandlingEnabled
+              ? 'Go to Payment Overview'
+              : 'Go to Home',
         ),
       ),
     ),
