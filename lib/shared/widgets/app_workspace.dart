@@ -982,16 +982,21 @@ class WorkspaceCard extends StatelessWidget {
             ],
           ),
         ),
-        if (footer != null) ...[
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: JobMateTheme.space16,
-              vertical: JobMateTheme.space8,
-            ),
-            child: footer,
+        if (footer != null)
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: JobMateTheme.space16,
+                  vertical: JobMateTheme.space8,
+                ),
+                child: footer,
+              ),
+            ],
           ),
-        ],
       ],
     ),
   );

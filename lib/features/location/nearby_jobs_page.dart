@@ -10,12 +10,15 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../applications/browse_job_card.dart';
 import '../applications/job_discovery_place_search.dart';
+import '../applications/job_details_page.dart';
+import '../applications/job_marketplace_format.dart';
 import '../applications/module2_repository.dart';
 import '../applications/module2_widgets.dart';
 import '../applications/published_company_logo.dart';
 import '../jobs/job_display.dart';
 import 'nearby_job_results.dart';
 import 'nearby_jobs_map.dart';
+import 'nearby_map_geometry.dart';
 
 List<GoRoute> nearbyJobsRoutes({
   NearbyJobsListPage page = const NearbyJobsListPage(),
@@ -84,6 +87,7 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
   String _employmentType = '';
   DiscoveryPlace? _place;
   bool _showMap = false;
+  bool _mapOpened = false;
   String? _selectedJobId;
 
   PublishedJobsRepository get _repo => widget.repository;
@@ -118,25 +122,191 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
       ),
     );
     if (!mounted || source.userId != actor || place == null) return;
-    setState(() => _place = place);
+    setState(() {
+      _place = place;
+      _selectedJobId = null;
+    });
   }
 
-  Widget _card(NearbyJobResult result) => Padding(
-    padding: const EdgeInsets.only(bottom: JobMateTheme.space12),
-    child: BrowseJobCard(
-      key: ValueKey(result.job.id),
-      job: result.job,
-      distanceKm: result.distanceKm,
-      logo: PublishedCompanyLogo(job: result.job, repository: _repo, size: 32),
-      saved: _repo.saved(result.job.id),
-      onSave: () => _repo.toggleSave(result.job.id),
-      onDetails: () => context.push(
-        '${AppRoutes.browseJobs}/${Uri.encodeComponent(result.job.id)}',
-      ),
-    ),
+  void _details(NearbyJobResult result) => context.push(
+    '${AppRoutes.browseJobs}/${Uri.encodeComponent(result.job.id)}',
+    extra: JobDetailsPage.nearbyJobsIntent,
   );
 
-  Widget _map(DiscoveryPlace place, List<NearbyJobResult> results) {
+  Widget _save(NearbyJobResult result) {
+    final saved = _repo.saved(result.job.id);
+    return IconButton(
+      tooltip: saved ? 'Unsave job (this session)' : 'Save job (this session)',
+      onPressed: () => _repo.toggleSave(result.job.id),
+      icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border),
+    );
+  }
+
+  Widget _card(NearbyJobResult result) => BrowseJobCard(
+    key: ValueKey(result.job.id),
+    job: result.job,
+    distanceKm: result.distanceKm,
+    separateFooter: true,
+    logo: PublishedCompanyLogo(job: result.job, repository: _repo, size: 32),
+    saved: _repo.saved(result.job.id),
+    onSave: () => _repo.toggleSave(result.job.id),
+    onDetails: () => _details(result),
+  );
+
+  Widget _preview(NearbyJobResult selected, List<NearbyJobResult> overlapping) {
+    final job = selected.job;
+    final theme = Theme.of(context);
+    final details = TextButton.icon(
+      onPressed: () => _details(selected),
+      label: const Text('View Details'),
+      iconAlignment: IconAlignment.end,
+      icon: const Icon(Icons.chevron_right),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final inline =
+            box.maxWidth >=
+            720 * MediaQuery.textScalerOf(context).scale(14) / 14;
+        final compactHeight = !inline && box.maxHeight < 420;
+        final dismiss = IconButton(
+          tooltip: 'Dismiss job preview',
+          onPressed: () => setState(() => _selectedJobId = null),
+          icon: const Icon(Icons.close),
+        );
+        final title = Semantics(
+          liveRegion: true,
+          child: Tooltip(
+            message: job.title,
+            excludeFromSemantics: true,
+            child: Text(
+              job.title,
+              maxLines: compactHeight ? null : 2,
+              overflow: compactHeight ? null : TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+        );
+        return Material(
+          color: theme.colorScheme.surface,
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: JobMateTheme.divider)),
+            ),
+            child: ConstrainedBox(
+              key: ValueKey('nearby-preview-${job.id}'),
+              constraints: BoxConstraints(
+                maxHeight: (box.maxHeight * .52)
+                    .clamp(150.0, double.infinity)
+                    .clamp(0, box.maxHeight)
+                    .toDouble(),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!compactHeight)
+                      Row(
+                        children: [
+                          Expanded(child: title),
+                          if (inline) details,
+                          _save(selected),
+                          dismiss,
+                        ],
+                      ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 6,
+                          children: [
+                            if (compactHeight) title,
+                            Text(
+                              job.company,
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (job.text('employment_type').isNotEmpty)
+                                  EmploymentTypeBadge(
+                                    job.text('employment_type'),
+                                  ),
+                                Text(
+                                  '${selected.distanceKm.toStringAsFixed(1)} km straight-line',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                                Text(
+                                  marketplaceSalary(job),
+                                  style: theme.textTheme.labelLarge,
+                                ),
+                              ],
+                            ),
+                            if (overlapping.length > 1) ...[
+                              Text(
+                                'Jobs at this marker',
+                                style: theme.textTheme.labelLarge,
+                              ),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  for (final result in overlapping)
+                                    ChoiceChip(
+                                      key: ValueKey(
+                                        'nearby-marker-job-${result.job.id}',
+                                      ),
+                                      label: Text(
+                                        '${result.job.title} · ${result.job.company}',
+                                      ),
+                                      selected: result.job.id == job.id,
+                                      onSelected: (_) => setState(
+                                        () => _selectedJobId = result.job.id,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (compactHeight)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          _save(selected),
+                          dismiss,
+                          Flexible(child: details),
+                        ],
+                      )
+                    else if (!inline)
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: details,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _map(
+    DiscoveryPlace place,
+    List<NearbyJobResult> results,
+    String? selectedId,
+  ) {
     void select(String id) => setState(() => _selectedJobId = id);
     void showList() => setState(() => _showMap = false);
     final builder = widget.mapBuilder;
@@ -145,6 +315,7 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
             origin: place.coordinates,
             radiusKm: _radius,
             results: results,
+            selectedJobId: selectedId,
             onJobSelected: select,
             onShowList: showList,
           )
@@ -167,7 +338,9 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
     ),
     child: LayoutBuilder(
       builder: (context, constraints) {
-        final stacked = constraints.maxWidth < 520;
+        final stacked =
+            constraints.maxWidth <
+            620 * MediaQuery.textScalerOf(context).scale(14) / 14;
         final theme = Theme.of(context);
         final action = OutlinedButton.icon(
           onPressed: _selectPlace,
@@ -246,42 +419,39 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
           },
           onChanged: (value) => setState(() => _employmentType = value),
         );
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Search location', style: theme.textTheme.labelLarge),
-            const SizedBox(height: JobMateTheme.space8),
-            if (stacked) ...[
-              location,
-              const SizedBox(height: JobMateTheme.space8),
-              action,
-            ] else
-              Row(
-                children: [
-                  Expanded(child: location),
-                  const SizedBox(width: JobMateTheme.space16),
-                  action,
-                ],
-              ),
-            const Divider(height: JobMateTheme.space24),
-            ExpandableFilterBar(
-              activeCount:
-                  (_radius == 5 ? 0 : 1) + (_employmentType.isEmpty ? 0 : 1),
-              onClear: () => setState(() {
-                _radius = 5;
-                _employmentType = '';
-              }),
-              filters: [radiusFilter, employmentFilter],
-            ),
-          ],
+        return ExpandableFilterBar(
+          search: stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [location, action],
+                )
+              : Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(child: location),
+                    action,
+                  ],
+                ),
+          activeCount:
+              (_radius == 5 ? 0 : 1) + (_employmentType.isEmpty ? 0 : 1),
+          onClear: () => setState(() {
+            _radius = 5;
+            _employmentType = '';
+          }),
+          filters: [radiusFilter, employmentFilter],
         );
       },
     ),
   );
 
-  Widget _resultsHeader(DiscoveryPlace place, int count) => LayoutBuilder(
+  Widget _resultsHeader(
+    DiscoveryPlace place,
+    List<NearbyJobResult> results,
+  ) => LayoutBuilder(
     builder: (context, constraints) {
       final theme = Theme.of(context);
+      final count = results.length;
       final summary = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -301,8 +471,36 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
           ButtonSegment(value: true, label: Text('Map')),
         ],
         selected: {_showMap},
-        onSelectionChanged: (selection) =>
-            setState(() => _showMap = selection.single),
+        onSelectionChanged: (selection) => setState(() {
+          _showMap = selection.single;
+          _mapOpened = _mapOpened || _showMap;
+        }),
+      );
+      final controls = Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          toggle,
+          if (_showMap && results.isNotEmpty)
+            PopupMenuButton<String>(
+              tooltip: 'Choose a map job',
+              onSelected: (id) => setState(() => _selectedJobId = id),
+              itemBuilder: (_) => [
+                for (final job in results)
+                  PopupMenuItem(
+                    value: job.job.id,
+                    child: Text(
+                      '${job.job.title} · ${job.job.company} · ${nearbyMarkerStyle(job.job.text('employment_type')).label}',
+                    ),
+                  ),
+              ],
+              child: const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('Choose a map job'),
+              ),
+            ),
+        ],
       );
       if (constraints.maxWidth <
           480 * MediaQuery.textScalerOf(context).scale(14) / 14) {
@@ -311,7 +509,7 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
           children: [
             summary,
             const SizedBox(height: JobMateTheme.space8),
-            toggle,
+            controls,
           ],
         );
       }
@@ -319,7 +517,7 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
         children: [
           Expanded(child: summary),
           const SizedBox(width: JobMateTheme.space16),
-          toggle,
+          controls,
         ],
       );
     },
@@ -352,97 +550,98 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
         title: 'Nearby Jobs',
         path: AppRoutes.nearbyJobs,
         role: 'job_seeker',
-        child: WorkspaceContent(
-          widthPolicy: ContentWidth.fluid,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: LayoutBuilder(
+          builder: (context, viewport) => Column(
             children: [
-              const PageHeading(
-                title: 'Nearby Jobs',
-                description: 'Find jobs near a place you choose in Malaysia.',
-              ),
-              _searchPanel(place),
-              const SizedBox(height: JobMateTheme.space16),
-              if (_repo.loading || (!_repo.loaded && _repo.error == null))
-                const Center(
-                  child: CircularProgressIndicator(
-                    semanticsLabel: 'Loading published jobs',
-                  ),
-                )
-              else if (_repo.error case final error?)
-                ModuleState(
-                  title: 'Unable to load jobs',
-                  message: error,
-                  action: _repo.load,
-                  actionLabel: 'Retry',
-                )
-              else if (_repo.loaded && !_repo.catalogueComplete)
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ModuleState(
-                      title: 'Nearby results unavailable',
-                      message: 'The full published jobs catalogue could not be verified.',
-                      action: _repo.load,
-                      actionLabel: 'Retry',
-                    ),
-                    Align(
-                      child: TextButton(
-                        onPressed: () => context.go(AppRoutes.browseJobs),
-                        child: const Text('Browse Jobs'),
+              Expanded(
+                child: WorkspaceContent(
+                  widthPolicy: ContentWidth.fluid,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const PageHeading(
+                        title: 'Nearby Jobs',
+                        description:
+                            'Find jobs near a place you choose in Malaysia.',
                       ),
-                    ),
-                  ],
-                )
-              else if (place == null)
-                const ModuleState(
-                  title: 'No location selected',
-                  message: 'Choose a place to see nearby workplaces.',
-                )
-              else if (_repo.catalogueComplete) ...[
-                _resultsHeader(place, results.length),
-                const SizedBox(height: JobMateTheme.space12),
-                if (_showMap) ...[
-                  _map(place, results),
-                  if (overlapping.length > 1) ...[
-                    const SizedBox(height: JobMateTheme.space12),
-                    Text(
-                      'Jobs at this marker',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: JobMateTheme.space4),
-                    Wrap(
-                      spacing: JobMateTheme.space8,
-                      runSpacing: JobMateTheme.space4,
-                      children: [
-                        for (final result in overlapping)
-                          ChoiceChip(
-                            key: ValueKey('nearby-marker-job-${result.job.id}'),
-                            label: Text(
-                              '${result.job.title} · ${result.job.company}',
+                      _searchPanel(place),
+                      const SizedBox(height: JobMateTheme.space16),
+                      if (_repo.loading ||
+                          (!_repo.loaded && _repo.error == null))
+                        const Center(
+                          child: CircularProgressIndicator(
+                            semanticsLabel: 'Loading published jobs',
+                          ),
+                        )
+                      else if (_repo.error case final error?)
+                        ModuleState(
+                          title: 'Unable to load jobs',
+                          message: error,
+                          action: _repo.load,
+                          actionLabel: 'Retry',
+                        )
+                      else if (_repo.loaded && !_repo.catalogueComplete)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ModuleState(
+                              title: 'Nearby results unavailable',
+                              message: 'The full published jobs catalogue could not be verified.',
+                              action: _repo.load,
+                              actionLabel: 'Retry',
                             ),
-                            selected: result.job.id == _selectedJobId,
-                            onSelected: (_) =>
-                                setState(() => _selectedJobId = result.job.id),
+                            Align(
+                              child: TextButton(
+                                onPressed: () =>
+                                    context.go(AppRoutes.browseJobs),
+                                child: const Text('Browse Jobs'),
+                              ),
+                            ),
+                          ],
+                        )
+                      else if (place == null)
+                        const ModuleState(
+                          title: 'No location selected',
+                          message: 'Choose a place to see nearby workplaces.',
+                        )
+                      else if (_repo.catalogueComplete) ...[
+                        _resultsHeader(place, results),
+                        const SizedBox(height: JobMateTheme.space12),
+                        if (_mapOpened)
+                          Offstage(
+                            offstage: !_showMap,
+                            child: ExcludeFocus(
+                              excluding: !_showMap,
+                              child: _map(place, results, selected?.job.id),
+                            ),
+                          ),
+                        if (results.isEmpty)
+                          const ModuleState(
+                            title: 'No nearby jobs',
+                            message: 'Try a larger radius or another location or employment type.',
+                          ),
+                        if (!_showMap)
+                          ResponsiveGrid(
+                            minItemWidth: 430,
+                            maxColumns: 2,
+                            equalRowHeight: true,
+                            children: [
+                              for (final result in results) _card(result),
+                            ],
                           ),
                       ],
-                    ),
-                    const SizedBox(height: JobMateTheme.space8),
-                  ],
-                  if (selected != null) _card(selected),
-                ],
-                if (results.isEmpty)
-                  const ModuleState(
-                    title: 'No nearby jobs',
-                    message: 'Try a larger radius or another location or employment type.',
+                    ],
                   ),
-                if (!_showMap)
-                  ResponsiveGrid(
-                    minItemWidth: 430,
-                    maxColumns: 2,
-                    children: [for (final result in results) _card(result)],
-                  ),
-              ],
+                ),
+              ),
+              if (_showMap &&
+                  selected != null &&
+                  !_repo.loading &&
+                  _repo.error == null)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: viewport.maxHeight),
+                  child: _preview(selected, overlapping),
+                ),
             ],
           ),
         ),

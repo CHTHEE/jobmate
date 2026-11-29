@@ -29,6 +29,7 @@ class NearbyJobsMap extends StatefulWidget {
     required this.results,
     required this.onJobSelected,
     required this.onShowList,
+    this.selectedJobId,
   });
 
   final WorkplaceCoordinates origin;
@@ -36,6 +37,7 @@ class NearbyJobsMap extends StatefulWidget {
   final List<NearbyJobResult> results;
   final ValueChanged<String> onJobSelected;
   final VoidCallback onShowList;
+  final String? selectedJobId;
 
   @override
   State<NearbyJobsMap> createState() => _NearbyJobsMapState();
@@ -49,6 +51,7 @@ class _NearbyJobsMapState extends State<NearbyJobsMap> {
   static const _outlineLayer = 'nearby-radius-outline';
   static const _originLayer = 'nearby-selected-origin';
   static const _jobLayer = 'nearby-jobs';
+  static const _labelLayer = 'nearby-job-labels';
 
   MapLibreMapController? _controller;
   Timer? _deadline;
@@ -155,6 +158,7 @@ class _NearbyJobsMapState extends State<NearbyJobsMap> {
         oldWidget.radiusKm != widget.radiusKm;
     if (areaChanged) _fit = true;
     if (areaChanged ||
+        oldWidget.selectedJobId != widget.selectedJobId ||
         !mapEquals(
           _jobLocations(oldWidget.results),
           _jobLocations(widget.results),
@@ -163,9 +167,12 @@ class _NearbyJobsMapState extends State<NearbyJobsMap> {
     }
   }
 
-  Map<String, WorkplaceCoordinates?> _jobLocations(
+  Map<String, (WorkplaceCoordinates?, String)> _jobLocations(
     List<NearbyJobResult> results,
-  ) => {for (final result in results) result.job.id: result.job.workplace};
+  ) => {
+    for (final result in results)
+      result.job.id: (result.job.workplace, result.job.text('employment_type')),
+  };
 
   void _tapFeature(
     math.Point<double> point,
@@ -198,7 +205,10 @@ class _NearbyJobsMapState extends State<NearbyJobsMap> {
         final revision = _styleRevision;
         final ring = nearbyRadiusRing(widget.origin, widget.radiusKm);
         final area = _areaData(ring, widget.origin);
-        final jobs = nearbyJobMarkers(widget.results);
+        final jobs = nearbyJobMarkers(
+          widget.results,
+          selectedJobId: widget.selectedJobId,
+        );
         bool current() =>
             mounted &&
             identical(controller, _controller) &&
@@ -349,12 +359,78 @@ class _NearbyJobsMapState extends State<NearbyJobsMap> {
           _jobSource,
           _jobLayer,
           const CircleLayerProperties(
-            circleRadius: 11,
-            circleColor: '#0F172A',
-            circleStrokeColor: '#FFFFFF',
-            circleStrokeWidth: 2,
+            circleRadius: [
+              'case',
+              [
+                'boolean',
+                ['get', 'selected'],
+                false,
+              ],
+              15,
+              13,
+            ],
+            circleColor: ['get', 'color'],
+            circleSortKey: [
+              'case',
+              [
+                'boolean',
+                ['get', 'selected'],
+                false,
+              ],
+              1,
+              0,
+            ],
+            circleStrokeColor: [
+              'case',
+              [
+                'boolean',
+                ['get', 'selected'],
+                false,
+              ],
+              '#172B3A',
+              '#FFFFFF',
+            ],
+            circleStrokeWidth: [
+              'case',
+              [
+                'boolean',
+                ['get', 'selected'],
+                false,
+              ],
+              4,
+              2,
+            ],
           ),
           enableInteraction: true,
+        ),
+      );
+    }
+    if (!current()) return;
+    if (!layers.contains(_labelLayer)) {
+      await _step(
+        'Creating marker labels',
+        () => controller.addSymbolLayer(
+          _jobSource,
+          _labelLayer,
+          const SymbolLayerProperties(
+            textField: ['get', 'code'],
+            symbolSortKey: [
+              'case',
+              [
+                'boolean',
+                ['get', 'selected'],
+                false,
+              ],
+              1,
+              0,
+            ],
+            textSize: 9,
+            textColor: '#FFFFFF',
+            textAllowOverlap: true,
+            textIgnorePlacement: true,
+            textFont: ['Noto Sans Regular'],
+          ),
+          enableInteraction: false,
         ),
       );
     }
@@ -493,13 +569,20 @@ class _NearbyJobsMapState extends State<NearbyJobsMap> {
                 runSpacing: JobMateTheme.space4,
                 children: [
                   const Text(
-                    '○ Selected location',
+                    'Ring: Selected location',
                     style: TextStyle(color: JobMateTheme.darkTeal),
                   ),
-                  const Text(
-                    '● Nearby job',
-                    style: TextStyle(color: JobMateTheme.heading),
-                  ),
+                  for (final type in {
+                    ...widget.results
+                        .map((r) => r.job.text('employment_type'))
+                        .map(
+                          (type) =>
+                              nearbyMarkerStyles.containsKey(type) ? type : '',
+                        ),
+                  })
+                    Text(
+                      '${nearbyMarkerStyle(type).code}: ${nearbyMarkerStyle(type).label}',
+                    ),
                   Text('${widget.radiusKm} km radius'),
                 ],
               ),

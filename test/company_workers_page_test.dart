@@ -116,7 +116,8 @@ void main() {
       MaterialApp(home: CompanyWorkersPage(repository: repository)),
     );
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Loading company workers'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
     pending.completeError(Exception('offline'));
     await tester.pumpAndSettle();
     expect(find.text('Company workers unavailable'), findsOneWidget);
@@ -279,7 +280,82 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final width in [320.0, 1200.0]) {
+  testWidgets(
+    'an authorized refresh keeps the roster and exposes a fresh error',
+    (tester) async {
+      await show(tester);
+      final pending = Completer<WorkAssignmentCandidateRead>();
+      source.jobs = (_) => pending.future;
+      await tester.tap(find.byTooltip('Refresh company workers'));
+      await tester.pump();
+      expect(find.text('Alex Worker'), findsOneWidget);
+      expect(find.text('Refreshing company workers'), findsOneWidget);
+      pending.completeError(Exception('no connection'));
+      await tester.pumpAndSettle();
+      expect(find.text('Company workers unavailable'), findsOneWidget);
+      expect(find.text('Alex Worker'), findsNothing);
+    },
+  );
+
+  testWidgets('wide directory aligns metrics and actions across many records', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    source.jobs = (_) async => complete([
+      for (var i = 0; i < 3; i++)
+        {
+          'job_id': uid(30 + i),
+          'company_id': source.company,
+          'title': 'A long fixture job title for the weekend retail team $i',
+        },
+    ]);
+    source.applicants = (id) async => complete([
+      for (var i = 0; i < 3; i++)
+        if (id == uid(30 + i))
+          hired(40 + i, 10, 'Alexandria Longname-Rahman with a long surname'),
+      if (id == uid(30))
+        for (var i = 0; i < 4; i++) hired(50 + i, 20 + i, 'Worker $i'),
+    ]);
+    await show(tester);
+    final first = find.byKey(ValueKey(uid(10)));
+    final second = find.byKey(ValueKey(uid(20)));
+    Finder inside(Finder card, String label) =>
+        find.descendant(of: card, matching: find.text(label));
+    for (final label in ['Assigned Shifts', 'View Work Assignments']) {
+      expect(
+        tester.getTopLeft(inside(first, label)).dx,
+        tester.getTopLeft(inside(second, label)).dx,
+      );
+    }
+    expect(find.text('Showing 5 of 5 hired workers'), findsOneWidget);
+    expect(find.text('3 hired jobs'), findsOneWidget);
+    expect(find.text('1 hired job'), findsNWidgets(4));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('compact summary keeps roster rows within reach at 390 pixels', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await show(tester);
+    final hired = find.byKey(const ValueKey('summary-Hired Workers'));
+    final verified = find.byKey(const ValueKey('summary-Verified Shifts'));
+    expect(tester.getTopLeft(verified).dy, tester.getTopLeft(hired).dy);
+    expect(
+      tester.getTopLeft(verified).dx,
+      greaterThan(tester.getTopLeft(hired).dx),
+    );
+    expect(tester.getTopLeft(find.text('Alex Worker')).dy, lessThan(760));
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [320.0, 840.0, 1200.0]) {
     testWidgets('company worker cards fit $width with enlarged text', (
       tester,
     ) async {

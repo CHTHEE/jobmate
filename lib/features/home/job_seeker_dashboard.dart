@@ -16,6 +16,7 @@ import '../applications/my_applications_repository.dart';
 import '../jobs/job_display.dart';
 import '../phase4/reputation_gateway.dart';
 import '../profile/job_seeker_profile_sections.dart';
+import '../recommendations/estimated_match_badge.dart';
 import '../recommendations/job_matching.dart';
 import '../work_attendance/work_attendance_lifecycle.dart';
 import '../work_attendance/work_attendance_repository.dart';
@@ -315,33 +316,40 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
         minItemWidth: 360,
         maxColumns: 2,
         spacing: 20,
+        equalRowHeight: true,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _heading(
-                context,
-                'My work',
-                'View all',
-                () => _open(AppRoutes.workAttendance, onReturn: _loadWork),
-              ),
-              _work(context, data.work),
-            ],
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _heading(
-                context,
-                'My reputation',
-                'View details',
-                () => _open(
-                  AppRoutes.profileReputation,
-                  onReturn: _loadReputation,
+          _DashboardCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                _heading(
+                  context,
+                  'My work',
+                  'View all',
+                  () => _open(AppRoutes.workAttendance, onReturn: _loadWork),
                 ),
-              ),
-              _reputationCard(context),
-            ],
+                _work(context, data.work),
+              ],
+            ),
+          ),
+          _DashboardCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                _heading(
+                  context,
+                  'My reputation',
+                  'View details',
+                  () => _open(
+                    AppRoutes.profileReputation,
+                    onReturn: _loadReputation,
+                  ),
+                ),
+                _reputationContent(context),
+              ],
+            ),
           ),
         ],
       ),
@@ -453,6 +461,15 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
         child: _applicationState(applications),
       );
     }
+    final colors = Theme.of(context).colorScheme;
+    final counts = <MyApplicationStatus, int>{};
+    for (final application in applications.applications) {
+      counts.update(
+        application.status,
+        (count) => count + 1,
+        ifAbsent: () => 1,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -460,40 +477,42 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
           applications.complete
               ? 'Current application statuses'
               : 'Current statuses from loaded applications',
-          style: Theme.of(context).textTheme.titleSmall,
+          style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 8),
-        ResponsiveGrid(
-          minItemWidth: 145,
-          maxColumns: 3,
-          children: [
-            for (final status in [
-              MyApplicationStatus.submitted,
-              MyApplicationStatus.shortlisted,
-              MyApplicationStatus.interview,
-            ])
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: const BoxDecoration(
-                  border: Border(left: BorderSide(color: JobMateTheme.divider)),
+        LayoutBuilder(
+          builder: (context, constraints) => ResponsiveGrid(
+            minItemWidth: 108,
+            maxColumns: 3,
+            spacing: 12,
+            equalRowHeight: true,
+            children: [
+              for (final (status, icon, tone) in [
+                (
+                  MyApplicationStatus.submitted,
+                  Icons.description_outlined,
+                  colors.primary,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      status.label,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: JobMateTheme.secondary),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${applications.applications.where((row) => row.status == status).length}',
-                      style: JobMateTheme.numberText.copyWith(fontSize: 32),
-                    ),
-                  ],
+                (
+                  MyApplicationStatus.shortlisted,
+                  Icons.bookmark_added_outlined,
+                  colors.tertiary,
                 ),
-              ),
-          ],
+                (
+                  MyApplicationStatus.interview,
+                  Icons.event_available_outlined,
+                  colors.secondary,
+                ),
+              ])
+                _ApplicationMetric(
+                  label: status.label,
+                  count: counts[status] ?? 0,
+                  icon: icon,
+                  tone: tone,
+                  spacious: constraints.maxWidth >= 840,
+                ),
+            ],
+          ),
         ),
       ],
     );
@@ -563,6 +582,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
           ResponsiveGrid(
             minItemWidth: 336,
             maxColumns: 3,
+            equalRowHeight: true,
             children: [for (final match in matches) _jobCard(context, match)],
           ),
       ],
@@ -576,59 +596,58 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
     final arrangement = job.text('work_arrangement');
     return _DashboardCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
+          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
             children: [
-              Expanded(
-                flex: 3,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      job.title,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 4),
-                    _DashboardMetadata(Icons.business_outlined, job.company),
-                  ],
-                ),
+              EstimatedMatchBadge(
+                score: match.score,
+                limitedLabel: 'Limited evidence',
               ),
-              const SizedBox(width: 8),
-              Flexible(flex: 2, child: _MatchBadge(score: match.score)),
+              Text(job.title, style: Theme.of(context).textTheme.titleMedium),
+              _DashboardMetadata(Icons.business_outlined, job.company),
+              if (job.text('employment_type').isNotEmpty)
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(jobLabel(job.text('employment_type'))),
+                ),
+              if (location.isNotEmpty || arrangement.isNotEmpty)
+                _DashboardMetadata(
+                  Icons.place_outlined,
+                  location.isNotEmpty ? location : jobLabel(arrangement),
+                ),
+              Text(
+                marketplaceSalary(job),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              if (published != 'Not set')
+                _DashboardMetadata(
+                  Icons.schedule_outlined,
+                  'Posted $published',
+                ),
             ],
           ),
-          const SizedBox(height: 8),
-          if (job.text('employment_type').isNotEmpty)
-            Chip(
-              visualDensity: VisualDensity.compact,
-              label: Text(jobLabel(job.text('employment_type'))),
-            ),
-          if (location.isNotEmpty || arrangement.isNotEmpty)
-            _DashboardMetadata(
-              Icons.place_outlined,
-              location.isNotEmpty ? location : jobLabel(arrangement),
-            ),
-          const SizedBox(height: 6),
-          Text(
-            marketplaceSalary(job),
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          if (published != 'Not set')
-            _DashboardMetadata(Icons.schedule_outlined, 'Posted $published'),
-          const Divider(height: 14),
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              onPressed: () => _open(
-                '${AppRoutes.browseJobs}/${Uri.encodeComponent(job.id)}',
-                onReturn: _loadApplications,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 6),
+              const Divider(height: 14),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: () => _open(
+                    '${AppRoutes.browseJobs}/${Uri.encodeComponent(job.id)}',
+                    onReturn: _loadApplications,
+                  ),
+                  label: const Text('View Job'),
+                  icon: const Icon(Icons.chevron_right, size: 18),
+                  iconAlignment: IconAlignment.end,
+                ),
               ),
-              label: const Text('View Job'),
-              icon: const Icon(Icons.chevron_right, size: 18),
-              iconAlignment: IconAlignment.end,
-            ),
+            ],
           ),
         ],
       ),
@@ -684,141 +703,196 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
                   AttendanceLifecycle.of(row) == AttendanceLifecycle.onShift,
             )
             .firstOrNull;
-    return _DashboardCard(
-      child: state.loading || state.error != null
-          ? _DashboardReadState(
-              message: state.loading ? 'Loading your shifts...' : state.error!,
-              loading: state.loading,
-              onRetry: state.loading ? null : _loadWork,
-            )
-          : shift == null
-          ? Text(
-              state.rows.isNotEmpty &&
-                      state.rows.every((row) => row.attendanceAsOf == null)
-                  ? 'Upcoming shift timing is unavailable. Open My Work for your assignments.'
-                  : 'No upcoming shifts.',
-            )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _DashboardIcon(Icons.event_available_outlined),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (isUpcomingShift(shift))
-                        Text(
-                          'Next upcoming shift',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
+    return state.loading || state.error != null
+        ? _DashboardReadState(
+            message: state.loading ? 'Loading your shifts...' : state.error!,
+            loading: state.loading,
+            onRetry: state.loading ? null : _loadWork,
+          )
+        : shift == null
+        ? Text(
+            state.rows.isNotEmpty &&
+                    state.rows.every((row) => row.attendanceAsOf == null)
+                ? 'Upcoming shift timing is unavailable. Open My Work for your assignments.'
+                : 'No upcoming shifts.',
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _DashboardIcon(Icons.event_available_outlined),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isUpcomingShift(shift))
                       Text(
-                        shift.jobTitle,
-                        style: Theme.of(context).textTheme.titleMedium,
+                        'Next upcoming shift',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
-                      const SizedBox(height: 6),
-                      _DashboardMetadata(
-                        Icons.calendar_today_outlined,
-                        shiftDateLabel(shift.scheduledStart),
+                    Text(
+                      shift.jobTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    _DashboardMetadata(
+                      Icons.calendar_today_outlined,
+                      shiftDateLabel(shift.scheduledStart),
+                    ),
+                    _DashboardMetadata(
+                      Icons.schedule_outlined,
+                      shiftTimeRange(shift.scheduledStart, shift.scheduledEnd),
+                    ),
+                    const SizedBox(height: 8),
+                    AttendanceStatusBadge(
+                      label: AttendanceLifecycle.of(shift).label,
+                      tone: AttendanceTone.information,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+  }
+
+  Widget _reputationContent(BuildContext context) {
+    final row = _reputation;
+    if (_loadingReputation || row == null) {
+      return _DashboardReadState(
+        message: _loadingReputation
+            ? 'Loading your reputation...'
+            : 'Reputation summary is unavailable.',
+        loading: _loadingReputation,
+        onRetry: _loadingReputation ? null : _loadReputation,
+      );
+    }
+    final average = row['core_average'] as num?;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ExcludeSemantics(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (average == null)
+                    for (var i = 0; i < 5; i++)
+                      const Icon(
+                        Icons.star_border,
+                        size: 17,
+                        color: JobMateTheme.body,
+                      )
+                  else
+                    const Icon(
+                      Icons.star_rounded,
+                      color: JobMateTheme.darkTeal,
+                    ),
+                ],
+              ),
+            ),
+            Text(
+              average == null
+                  ? 'No ratings yet'
+                  : '${average.toStringAsFixed(2)} / 5 Core average',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${row['rated_application_count']} Core-rated applications · ${row['published_application_count']} released evaluations',
+        ),
+        const Divider(height: 22),
+        Row(
+          children: [
+            const _DashboardIcon(Icons.check_circle_outline),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '${row['verified_completed_shift_count']}',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: JobMateTheme.darkTeal,
+                        fontWeight: FontWeight.w700,
                       ),
-                      _DashboardMetadata(
-                        Icons.schedule_outlined,
-                        shiftTimeRange(
-                          shift.scheduledStart,
-                          shift.scheduledEnd,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      AttendanceStatusBadge(
-                        label: AttendanceLifecycle.of(shift).label,
-                        tone: AttendanceTone.information,
-                      ),
-                    ],
+                    ),
+                    const TextSpan(text: ' verified completed shifts'),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ApplicationMetric extends StatelessWidget {
+  const _ApplicationMetric({
+    required this.label,
+    required this.count,
+    required this.icon,
+    required this.tone,
+    required this.spacious,
+  });
+
+  final String label;
+  final int count;
+  final IconData icon;
+  final Color tone;
+  final bool spacious;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      label: '$label: $count',
+      excludeSemantics: true,
+      child: Container(
+        key: ValueKey('dashboard-application-$label'),
+        constraints: BoxConstraints(minHeight: spacious ? 108 : 0),
+        padding: EdgeInsets.all(spacious ? 18 : 10),
+        decoration: BoxDecoration(
+          color: JobMateTheme.surface,
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(JobMateTheme.cardRadius),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: spacious ? 8 : 3,
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Icon(icon, size: spacious ? 23 : 17, color: tone),
+                Text(
+                  '$count',
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontFamily: 'Outfit',
+                    fontSize: spacious ? 30 : 21,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
             ),
-    );
-  }
-
-  Widget _reputationCard(BuildContext context) {
-    final row = _reputation;
-    if (_loadingReputation || row == null) {
-      return _DashboardCard(
-        child: _DashboardReadState(
-          message: _loadingReputation
-              ? 'Loading your reputation...'
-              : 'Reputation summary is unavailable.',
-          loading: _loadingReputation,
-          onRetry: _loadingReputation ? null : _loadReputation,
+            Text(
+              label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontSize: spacious ? 15 : 13,
+              ),
+            ),
+          ],
         ),
-      );
-    }
-    final average = row['core_average'] as num?;
-    return _DashboardCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ExcludeSemantics(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (average == null)
-                      for (var i = 0; i < 5; i++)
-                        const Icon(
-                          Icons.star_border,
-                          size: 17,
-                          color: JobMateTheme.body,
-                        )
-                    else
-                      const Icon(
-                        Icons.star_rounded,
-                        color: JobMateTheme.darkTeal,
-                      ),
-                  ],
-                ),
-              ),
-              Text(
-                average == null
-                    ? 'No ratings yet'
-                    : '${average.toStringAsFixed(2)} / 5 Core average',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${row['rated_application_count']} Core-rated applications · ${row['published_application_count']} released evaluations',
-          ),
-          const Divider(height: 22),
-          Row(
-            children: [
-              const _DashboardIcon(Icons.check_circle_outline),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${row['verified_completed_shift_count']}',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: JobMateTheme.darkTeal,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const TextSpan(text: ' verified completed shifts'),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -863,40 +937,6 @@ class _DashboardMetadata extends StatelessWidget {
         child: Text(label, style: Theme.of(context).textTheme.bodySmall),
       ),
     ],
-  );
-}
-
-class _MatchBadge extends StatelessWidget {
-  const _MatchBadge({required this.score});
-
-  final int? score;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-    decoration: BoxDecoration(
-      color: score == null ? JobMateTheme.background : JobMateTheme.teal100,
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (score != null)
-          Text(
-            '$score%',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: JobMateTheme.darkTeal,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        Text(
-          score == null ? 'Limited evidence' : 'Est. match',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.labelSmall,
-        ),
-      ],
-    ),
   );
 }
 

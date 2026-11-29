@@ -108,6 +108,19 @@ class _MapPlatform extends MapLibrePlatform {
   }
 
   @override
+  Future<void> addSymbolLayer(
+    String sourceId,
+    String layerId,
+    Map<String, dynamic> properties, {
+    String? belowLayerId,
+    String? sourceLayer,
+    double? minzoom,
+    double? maxzoom,
+    dynamic filter,
+    required bool enableInteraction,
+  }) async => layers.add(layerId);
+
+  @override
   Future<bool?> moveCamera(CameraUpdate update) async {
     fits++;
     return cameraFit == null ? true : cameraFit!();
@@ -172,8 +185,8 @@ void main() {
       );
       expect(tester.getSize(viewport).height, height);
       for (final label in [
-        '○ Selected location',
-        '● Nearby job',
+        'Ring: Selected location',
+        'FT: Full-time',
         '5 km radius',
         'OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors',
         'Reload map',
@@ -216,6 +229,33 @@ void main() {
     }
   });
 
+  test('marker codes distinguish supported categories and mark selection', () {
+    final results = [
+      for (final type in [...nearbyMarkerStyles.keys, 'unknown'])
+        (
+          job: BrowseJob.published(posting(type, origin.latitude, type: type)),
+          distanceKm: 0.0,
+        ),
+    ];
+    final features =
+        nearbyJobMarkers(results, selectedJobId: 'temporary')['features']
+            as List;
+    final properties = features.map((f) => f['properties'] as Map).toList();
+    expect(properties.map((p) => p['code']).toSet(), {
+      'FT',
+      'PT',
+      'TM',
+      'IN',
+      'CT',
+      '?',
+    });
+    expect(properties.take(5).map((p) => p['color']).toSet(), hasLength(5));
+    expect(
+      properties.where((p) => p['selected'] == true).single['jobId'],
+      'temporary',
+    );
+  });
+
   testWidgets(
     'delayed and failed camera fits leave the styled map and overlays usable',
     (tester) async {
@@ -243,7 +283,7 @@ void main() {
       await tester.pump(const Duration(seconds: 16));
       expect(find.textContaining('Map unavailable'), findsNothing);
       expect(find.byType(LinearProgressIndicator), findsNothing);
-      expect(platform.layers, hasLength(4));
+      expect(platform.layers, hasLength(5));
       platform.onFeatureTappedPlatform.call({
         'point': const math.Point<double>(20, 20),
         'latLng': const LatLng(3.15, 101.7),
@@ -319,17 +359,21 @@ void main() {
       expect(platform.layers, isEmpty);
       platform.onMapStyleLoadedPlatform.call(null);
       await tester.pumpAndSettle();
-      expect(platform.layers, hasLength(4));
+      expect(platform.layers, hasLength(5));
       expect(platform.fits, 1);
       expect(find.textContaining('Selected location'), findsOneWidget);
       void expectMarkerPriority() {
         const originLayer = 'nearby-selected-origin';
         const jobLayer = 'nearby-jobs';
-        expect(platform.layers.last, jobLayer);
+        expect(platform.layers, contains(jobLayer));
+        expect(platform.layers.last, 'nearby-job-labels');
         expect(platform.circles[originLayer]!.interactive, isFalse);
         expect(platform.circles[originLayer]!.paint['circle-opacity'], 0);
         expect(platform.circles[jobLayer]!.interactive, isTrue);
-        expect(platform.circles[jobLayer]!.paint['circle-radius'], 11);
+        expect(platform.circles[jobLayer]!.paint['circle-color'], [
+          'get',
+          'color',
+        ]);
       }
 
       expectMarkerPriority();
@@ -375,7 +419,7 @@ void main() {
       platform.layers.clear();
       platform.onMapStyleLoadedPlatform.call(null);
       await tester.pumpAndSettle();
-      expect(platform.layers, hasLength(4));
+      expect(platform.layers, hasLength(5));
       expectMarkerPriority();
       expect(platform.sources['nearby-area-source'], radiusData);
       expect(platform.fits, 3);
@@ -418,7 +462,7 @@ void main() {
       await tester.pump();
       retry.onMapStyleLoadedPlatform.call(null);
       await tester.pumpAndSettle();
-      expect(retry.layers, hasLength(4));
+      expect(retry.layers, hasLength(5));
       expect(retry.fits, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     },

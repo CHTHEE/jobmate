@@ -39,17 +39,22 @@ abstract class WorkAssignmentCreationSource {
 /// existing assignment. Creation is explicit and transport retries are disabled.
 class SupabaseWorkAssignmentCreationSource
     implements WorkAssignmentCreationSource {
-  SupabaseWorkAssignmentCreationSource(this.client, {String? companyContext})
-    : jobs = JobPostingsRepository(client, companyContext: companyContext);
+  SupabaseWorkAssignmentCreationSource(
+    this.client, {
+    String? companyContext,
+    this.includeCompanyLogo = true,
+  }) : jobs = JobPostingsRepository(client, companyContext: companyContext);
   final SupabaseClient client;
   final JobPostingsRepository jobs;
+  final bool includeCompanyLogo;
   @override
   String? get userId => client.auth.currentUser?.id;
   @override
   Stream<String?> get accountChanges =>
       client.auth.onAuthStateChange.map((e) => e.session?.user.id);
   @override
-  Future<JobAccess> loadAccess() => jobs.loadAccess();
+  Future<JobAccess> loadAccess() =>
+      jobs.loadAccess(includeLogo: includeCompanyLogo);
   Future<WorkAssignmentCandidateRead> _read(
     String rpc,
     Map<String, dynamic> params,

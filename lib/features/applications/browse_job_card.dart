@@ -17,12 +17,14 @@ class BrowseJobCard extends StatelessWidget {
     required this.onDetails,
     this.distanceKm,
     this.availabilityAsOf,
+    this.separateFooter = false,
   });
   final BrowseJob job;
   final Widget logo;
   final bool saved;
   final double? distanceKm;
   final DateTime? availabilityAsOf;
+  final bool separateFooter;
   final VoidCallback onSave, onDetails;
 
   @override
@@ -90,6 +92,7 @@ class BrowseJobCard extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final wide =
+            !separateFooter &&
             box.maxWidth >= 732 &&
             MediaQuery.textScalerOf(context).scale(14) <= 18;
         return WorkspaceCard(
@@ -100,6 +103,7 @@ class BrowseJobCard extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide =
+                  !separateFooter &&
                   constraints.maxWidth >= 700 &&
                   MediaQuery.textScalerOf(context).scale(14) <= 18;
               return Column(

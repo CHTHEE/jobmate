@@ -20,6 +20,7 @@ import '../applications/module2_widgets.dart';
 import '../applications/published_company_logo.dart';
 import '../jobs/job_display.dart';
 import '../profile/job_seeker_profile_sections.dart';
+import 'estimated_match_badge.dart';
 import 'job_matching.dart';
 import 'recommendation_explanations.dart';
 
@@ -616,24 +617,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
         ),
       ],
     );
-    final indicator = DecoratedBox(
-      decoration: BoxDecoration(
-        color: score == null ? JobMateTheme.background : JobMateTheme.teal50,
-        borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: Text(
-          score == null
-              ? 'Limited matching evidence'
-              : 'Estimated Match $score%',
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: score == null ? JobMateTheme.body : JobMateTheme.teal800,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
+    final indicator = EstimatedMatchBadge(score: score);
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
@@ -675,8 +659,8 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
                 child: LinearProgressIndicator(
                   value: score / 100,
                   minHeight: 4,
-                  color: JobMateTheme.darkTeal,
-                  backgroundColor: JobMateTheme.teal100,
+                  color: JobMateTheme.secondary,
+                  backgroundColor: JobMateTheme.divider,
                   borderRadius: BorderRadius.circular(
                     JobMateTheme.controlRadius,
                   ),

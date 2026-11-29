@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -89,7 +91,7 @@ void main() {
     },
   );
 
-  for (final width in [320.0, 1440.0]) {
+  for (final width in [320.0, 840.0, 1440.0]) {
     testWidgets(
       'Nearby list keeps place and filters on details return at $width',
       (tester) async {
@@ -119,6 +121,8 @@ void main() {
         );
         addTearDown(source.changes.close);
         addTearDown(module.dispose);
+        final initial = Completer<List<Map<String, dynamic>>>();
+        source.fetch = () => initial.future;
         var failSearch = true;
         var checks = 0;
         final router = GoRouter(
@@ -164,6 +168,7 @@ void main() {
               builder: (_, state) => JobDetailsPage(
                 repository: module,
                 jobId: state.pathParameters['jobId']!,
+                fromNearbyJobs: state.extra == JobDetailsPage.nearbyJobsIntent,
               ),
             ),
             GoRoute(
@@ -174,6 +179,10 @@ void main() {
         );
         addTearDown(router.dispose);
         await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pump();
+        expect(find.bySemanticsLabel('Loading published jobs'), findsOneWidget);
+        source.fetch = null;
+        initial.complete(source.rows);
         await tester.pumpAndSettle();
         expect(router.state.uri.path, AppRoutes.nearbyJobs);
         Future<void> tap(Finder target) async {
@@ -224,21 +233,50 @@ void main() {
           find.text('Within 10 km of Mid Valley Megamall'),
           findsOneWidget,
         );
+        if (width == 1440) {
+          final cards = find.byType(BrowseJobCard);
+          expect(
+            tester.getSize(cards.at(0)).height,
+            tester.getSize(cards.at(1)).height,
+          );
+          final actions = find.text('View Details');
+          expect(
+            tester.getTopLeft(actions.at(0)).dy,
+            tester.getTopLeft(actions.at(1)).dy,
+          );
+        }
         final listIds = tester
             .widgetList<BrowseJobCard>(find.byType(BrowseJobCard))
             .map((card) => card.job.id)
             .toList();
         await tap(find.text('Map'));
         expect(find.text('Map radius 10'), findsOneWidget);
+        final mapElement = tester.element(find.text('Map radius 10'));
         expect(find.textContaining('Marker '), findsNWidgets(listIds.length));
         for (final id in listIds) {
           expect(find.text('Marker $id'), findsOneWidget);
         }
+        final reads = source.calls;
+        await tap(find.text('Choose a map job'));
+        await tap(find.textContaining('Hybrid Engineer ·').last);
+        expect(
+          find.byKey(const ValueKey('nearby-preview-Hybrid Engineer')),
+          findsOneWidget,
+        );
+        await tap(find.byTooltip('Dismiss job preview'));
+        expect(
+          find.byKey(const ValueKey('nearby-preview-Hybrid Engineer')),
+          findsNothing,
+        );
         await tap(find.text('Marker Mid Valley Developer'));
         expect(
-          tester.widget<BrowseJobCard>(find.byType(BrowseJobCard)).job.id,
-          'Mid Valley Developer',
+          find.byKey(const ValueKey('nearby-preview-Mid Valley Developer')),
+          findsOneWidget,
         );
+        final preview = find.byKey(
+          const ValueKey('nearby-preview-Mid Valley Developer'),
+        );
+        expect(tester.getRect(preview).bottom, lessThanOrEqualTo(1000));
         expect(find.text('Jobs at this marker'), findsNothing);
         await tap(find.text('Marker Hybrid Engineer'));
         expect(find.text('Jobs at this marker'), findsOneWidget);
@@ -246,25 +284,27 @@ void main() {
           find.byKey(const ValueKey('nearby-marker-job-Hybrid Designer')),
         );
         expect(
-          tester.widget<BrowseJobCard>(find.byType(BrowseJobCard)).job.id,
-          'Hybrid Designer',
+          find.byKey(const ValueKey('nearby-preview-Hybrid Designer')),
+          findsOneWidget,
         );
         await tap(
           find.byKey(const ValueKey('nearby-marker-job-Hybrid Engineer')),
         );
         expect(
-          tester.widget<BrowseJobCard>(find.byType(BrowseJobCard)).job.id,
-          'Hybrid Engineer',
+          find.byKey(const ValueKey('nearby-preview-Hybrid Engineer')),
+          findsOneWidget,
         );
         await tap(
           find.byKey(const ValueKey('nearby-marker-job-Hybrid Designer')),
         );
         await tap(find.text('View list'));
         expect(find.byType(BrowseJobCard), findsNWidgets(3));
+        expect(source.calls, reads);
         await tap(find.text('Map'));
+        expect(tester.element(find.text('Map radius 10')), same(mapElement));
         expect(
-          tester.widget<BrowseJobCard>(find.byType(BrowseJobCard)).job.id,
-          'Hybrid Designer',
+          find.byKey(const ValueKey('nearby-preview-Hybrid Designer')),
+          findsOneWidget,
         );
         await tap(find.text('20 km'));
         expect(find.text('Map radius 20'), findsOneWidget);
@@ -280,7 +320,7 @@ void main() {
         await tap(find.text('View Details'));
         expect(router.state.pathParameters['jobId'], 'Hybrid Designer');
         expect(find.byType(JobDetailsPage), findsOneWidget);
-        router.pop();
+        await tap(find.text('Back to Nearby Jobs'));
         await tester.pumpAndSettle();
         expect(router.state.uri.path, AppRoutes.nearbyJobs);
         expect(find.text('Map radius 20'), findsOneWidget);
@@ -307,6 +347,14 @@ void main() {
         await tap(find.text('Retry'));
         expect(find.text('1 nearby job'), findsOneWidget);
 
+        source.fetch = () async => throw StateError('offline');
+        await module.browse.load();
+        await tester.pumpAndSettle();
+        expect(find.text('Unable to load jobs'), findsOneWidget);
+        source.fetch = () async => [];
+        await tap(find.text('Retry'));
+        expect(find.text('No nearby jobs'), findsOneWidget);
+        source.fetch = null;
         source.switchAccount('seeker-b');
         await tester.pumpAndSettle();
         expect(checks, 2);

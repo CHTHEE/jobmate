@@ -44,11 +44,13 @@ class JobDetailsPage extends StatefulWidget {
     required this.jobId,
     this.repository,
     this.openApply = false,
+    this.fromNearbyJobs = false,
   });
   static const applyIntent = 'open-job-application';
+  static const nearbyJobsIntent = 'nearby-job-details';
   final String jobId;
   final Module2Repository? repository;
-  final bool openApply;
+  final bool openApply, fromNearbyJobs;
   @override
   State<JobDetailsPage> createState() => _JobDetailsPageState();
 }
@@ -251,7 +253,11 @@ class _JobDetailsPageState extends State<JobDetailsPage>
                   child: TextButton.icon(
                     onPressed: () => moduleBack(context, AppRoutes.browseJobs),
                     icon: const Icon(Icons.arrow_back),
-                    label: const Text('Back to Browse Jobs'),
+                    label: Text(
+                      widget.fromNearbyJobs && context.canPop()
+                          ? 'Back to Nearby Jobs'
+                          : 'Back to Browse Jobs',
+                    ),
                   ),
                 ),
                 if (repo.loading || (!repo.loaded && repo.error == null))

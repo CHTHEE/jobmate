@@ -39,7 +39,10 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
     _repository =
         widget.repository ??
         CompanyWorkersRepository(
-          SupabaseWorkAssignmentCreationSource(Supabase.instance.client),
+          SupabaseWorkAssignmentCreationSource(
+            Supabase.instance.client,
+            includeCompanyLogo: false,
+          ),
         );
     _actor = _repository.source.userId;
     _repository.addListener(_accountChanged);
@@ -129,12 +132,8 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
                 ],
               ),
               const SizedBox(height: 16),
-              if (_repository.loading)
-                const Center(
-                  child: CircularProgressIndicator(
-                    semanticsLabel: 'Loading company workers',
-                  ),
-                )
+              if (_repository.loading && _repository.companyName == null)
+                const _WorkersLoading()
               else if (_repository.error != null)
                 Semantics(
                   liveRegion: true,
@@ -146,6 +145,13 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
                   ),
                 )
               else ...[
+                if (_repository.loading) ...[
+                  Semantics(
+                    liveRegion: true,
+                    child: Text('Refreshing company workers'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (_repository.companyName != null) ...[
                   Row(
                     children: [
@@ -287,20 +293,27 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
                       message:
                           'Try another worker name or job, or clear filters.',
                     ),
-                  ResponsiveGrid(
-                    minItemWidth: 380,
-                    equalRowHeight: true,
-                    reserveEmptyColumns: true,
-                    children: [
-                      for (final worker in visible)
-                        _WorkerProfileCard(
-                          key: ValueKey(worker.id),
-                          worker: worker,
-                          onViewAssignments: () =>
-                              context.go(AppRoutes.workVerification),
+                  if (visible.isNotEmpty)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: visible.length == 1 ? 460 : 1200,
                         ),
-                    ],
-                  ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final worker in visible)
+                              _WorkerProfileCard(
+                                key: ValueKey(worker.id),
+                                worker: worker,
+                                onViewAssignments: () =>
+                                    context.go(AppRoutes.workVerification),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
                 ],
               ],
             ],
@@ -309,6 +322,68 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
       );
     },
   );
+}
+
+class _WorkersLoading extends StatelessWidget {
+  const _WorkersLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.outlineVariant;
+    Widget bar(double width) => Container(
+      width: width,
+      height: 9,
+      decoration: ShapeDecoration(color: color, shape: const StadiumBorder()),
+    );
+    Widget placeholder({required bool worker}) => Card.outlined(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            if (worker) ...[
+              CircleAvatar(backgroundColor: color),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Wrap(
+                direction: Axis.vertical,
+                spacing: 10,
+                children: [bar(worker ? 140 : 46), bar(worker ? 96 : 56)],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Semantics(
+      liveRegion: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Loading company workers'),
+          const SizedBox(height: 12),
+          ExcludeSemantics(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ResponsiveGrid(
+                  minItemWidth: 108,
+                  spacing: 8,
+                  children: List.generate(3, (_) => placeholder(worker: false)),
+                ),
+                const SizedBox(height: 24),
+                for (var i = 0; i < 2; i++) ...[
+                  placeholder(worker: true),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _WorkersOverview extends StatelessWidget {
@@ -343,63 +418,69 @@ class _WorkersOverview extends StatelessWidget {
         Icons.verified_outlined,
       ),
     ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth < 600
-            ? constraints.maxWidth
-            : (constraints.maxWidth - 24) / 3;
-        return Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            for (final stat in stats)
-              SizedBox(
-                width: width,
-                child: Container(
-                  key: ValueKey('summary-${stat.$1}'),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                  ),
-                  child: Row(
+    final theme = Theme.of(context);
+    return ResponsiveGrid(
+      minItemWidth: 108,
+      spacing: 8,
+      equalRowHeight: true,
+      children: [
+        for (final (label, value, icon) in stats)
+          Container(
+            key: ValueKey('summary-$label'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final number = Semantics(
+                  label: value == '\u2014'
+                      ? '$label: unavailable'
+                      : '$label: $value',
+                  excludeSemantics: true,
+                  child: Text(value, style: theme.textTheme.headlineSmall),
+                );
+                final symbol = Icon(
+                  icon,
+                  size: 20,
+                  color: theme.colorScheme.primary,
+                );
+                if (constraints.maxWidth < 130) {
+                  return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 4,
                     children: [
-                      Icon(
-                        stat.$3,
-                        color: Theme.of(context).colorScheme.primary,
+                      Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [symbol, number],
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Semantics(
-                              label: stat.$2 == '\u2014'
-                                  ? '${stat.$1}: unavailable'
-                                  : '${stat.$1}: ${stat.$2}',
-                              excludeSemantics: true,
-                              child: Text(
-                                stat.$2,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .headlineSmall,
-                              ),
-                            ),
-                            Text(stat.$1),
-                          ],
-                        ),
-                      ),
+                      Text(label, style: theme.textTheme.bodySmall),
                     ],
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 12,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: symbol,
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [number, Text(label)],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 }
@@ -422,6 +503,7 @@ class _WorkerProfileCardState extends State<_WorkerProfileCard> {
   Widget build(BuildContext context) {
     final worker = widget.worker;
     final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
     final initials = worker.name
         .trim()
         .split(RegExp(r'\s+'))
@@ -429,124 +511,122 @@ class _WorkerProfileCardState extends State<_WorkerProfileCard> {
         .map((part) => part.characters.first)
         .join()
         .toUpperCase();
-    return Card.outlined(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ExcludeSemantics(
-                  child: CircleAvatar(
-                    backgroundColor: colors.primaryContainer,
-                    foregroundColor: colors.onPrimaryContainer,
-                    child: Text(initials),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        worker.name,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Hired',
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(color: colors.primary),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '${worker.jobs.length} hired ${worker.jobs.length == 1 ? 'job' : 'jobs'}',
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final job in worker.jobs.values.take(
-                  _allJobs ? worker.jobs.length : 2,
-                ))
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      job,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-              ],
-            ),
-            if (worker.jobs.length > 2)
-              Semantics(
-                expanded: _allJobs,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: () => setState(() => _allJobs = !_allJobs),
-                    child: Text(
-                      _allJobs
-                          ? 'Show fewer jobs'
-                          : '+${worker.jobs.length - 2} more',
-                    ),
-                  ),
-                ),
-              ),
-            if (worker.assignedShifts != null &&
-                worker.verifiedShifts != null) ...[
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Wrap(
-                  spacing: 16,
-                  runSpacing: 12,
-                  children: [
-                    _WorkerStat(
-                      label: 'Assigned Shifts',
-                      count: worker.assignedShifts!,
-                    ),
-                    _WorkerStat(
-                      label: 'Verified Shifts',
-                      count: worker.verifiedShifts!,
-                      verified: true,
-                    ),
-                  ],
-                ),
+    final identity = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ExcludeSemantics(
+          child: CircleAvatar(
+            backgroundColor: colors.primaryContainer,
+            foregroundColor: colors.onPrimaryContainer,
+            child: Text(initials),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(worker.name, style: text.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                'Hired',
+                style: text.labelMedium?.copyWith(color: colors.primary),
               ),
             ],
-            const SizedBox(height: 12),
-            const Divider(),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: OutlinedButton.icon(
-                onPressed: widget.onViewAssignments,
-                icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
-                label: const Text('View Work Assignments'),
+          ),
+        ),
+      ],
+    );
+    final stats = worker.assignedShifts != null && worker.verifiedShifts != null
+        ? Wrap(
+            spacing: 18,
+            runSpacing: 8,
+            children: [
+              _WorkerStat(
+                label: 'Assigned Shifts',
+                count: worker.assignedShifts!,
+              ),
+              _WorkerStat(
+                label: 'Verified Shifts',
+                count: worker.verifiedShifts!,
+                verified: true,
+              ),
+            ],
+          )
+        : Text('Shift counts unavailable', style: text.bodySmall);
+    final jobs = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 5,
+      children: [
+        Text(
+          '${worker.jobs.length} hired ${worker.jobs.length == 1 ? 'job' : 'jobs'}',
+          style: text.labelLarge,
+        ),
+        for (final job in worker.jobs.values.take(
+          _allJobs ? worker.jobs.length : 2,
+        ))
+          Text(job, style: text.bodySmall),
+        if (worker.jobs.length > 2)
+          Semantics(
+            expanded: _allJobs,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _allJobs = !_allJobs),
+              icon: Icon(
+                _allJobs ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+              ),
+              iconAlignment: IconAlignment.end,
+              label: Text(
+                _allJobs
+                    ? 'Show fewer jobs'
+                    : '+${worker.jobs.length - 2} more',
               ),
             ),
-          ],
+          ),
+      ],
+    );
+    final action = OutlinedButton.icon(
+      onPressed: widget.onViewAssignments,
+      icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
+      label: const Text('View Work Assignments'),
+    );
+    return Card.outlined(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            if (constraints.maxWidth >= 850 * scale) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 16,
+                children: [
+                  Expanded(flex: 5, child: identity),
+                  Expanded(flex: 5, child: stats),
+                  Expanded(flex: 6, child: jobs),
+                  Expanded(
+                    flex: 5,
+                    child: Align(
+                      alignment: AlignmentDirectional.topEnd,
+                      child: action,
+                    ),
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                identity,
+                stats,
+                const Divider(height: 1),
+                jobs,
+                action,
+              ],
+            );
+          },
         ),
       ),
     );

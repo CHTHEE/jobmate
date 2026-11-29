@@ -164,6 +164,7 @@ void _jobSeekerDashboardTests() {
           ),
         ),
         for (final path in [
+          '/applications',
           '/applications/:id',
           '/jobs/:id',
           '/recommendations',
@@ -191,6 +192,41 @@ void _jobSeekerDashboardTests() {
       ),
     );
   }
+
+  testWidgets(
+    'application overview preserves status counts and list navigation',
+    (tester) async {
+      applications.rows = [
+        applicationRow('a'),
+        applicationRow('b'),
+        applicationRow('c', status: 'shortlisted'),
+        applicationRow('d', status: 'hired'),
+      ];
+      await show(tester, width: 360, scale: 2);
+      await tester.pumpAndSettle();
+      for (final (label, count) in [
+        ('Applied', '2'),
+        ('Shortlisted', '1'),
+        ('Interview', '0'),
+      ]) {
+        final metric = find.byKey(ValueKey('dashboard-application-$label'));
+        expect(
+          find.descendant(of: metric, matching: find.text(count)),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey('dashboard-application-Hired')),
+        findsNothing,
+      );
+      final recentAction = find.text('View all').first;
+      await tester.ensureVisible(recentAction);
+      await tester.tap(recentAction);
+      await tester.pumpAndSettle();
+      expect(find.text('/applications'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'real data, three eligible matches, stable recent rows and navigation',
@@ -290,7 +326,9 @@ void _jobSeekerDashboardTests() {
         {
           ..._job(title),
           'location': location,
-          'requirements': ['Skills: Excel, SQL'],
+          'requirements': [
+            'Skills: Excel, Python, Adobe, French, Welding, SAP, CAD, Driving, Accounting, Photoshop, Cooking',
+          ],
         },
         _job('Second recommendation'),
       ];
@@ -328,16 +366,41 @@ void _jobSeekerDashboardTests() {
         tester.getTopLeft(firstJob).dy,
         closeTo(tester.getTopLeft(secondJob).dy, 1),
       );
-      final match = find.text('Est. match');
+      final match = find.text('Estimated Match 9%');
+      expect(match, findsOneWidget);
+      expect(find.text('Limited evidence'), findsOneWidget);
       expect(
-        tester.getRect(firstJob).right,
-        lessThan(tester.getRect(match).left),
+        tester.getRect(match).bottom,
+        lessThan(tester.getRect(firstJob).top),
       );
+      expect(
+        tester.getSize(jobCard(firstJob)).height,
+        tester.getSize(jobCard(secondJob)).height,
+      );
+      final buttons = find.text('View Job');
+      expect(
+        tester.getTopLeft(buttons.first).dy,
+        closeTo(tester.getTopLeft(buttons.last).dy, 1),
+      );
+      final firstMetric = tester.getRect(
+        find.byKey(const ValueKey('dashboard-application-Applied')),
+      );
+      final lastMetric = tester.getRect(
+        find.byKey(const ValueKey('dashboard-application-Interview')),
+      );
+      expect(firstMetric.left, closeTo(profile.left, 1));
+      expect(lastMetric.right, closeTo(profile.right, 1));
+      expect(firstMetric.width, closeTo(lastMetric.width, 1));
+      expect(firstMetric.height, inInclusiveRange(100, 120));
       final work = find.text('My work');
       final reputation = find.text('My reputation');
       expect(
         tester.getTopLeft(work).dy,
         closeTo(tester.getTopLeft(reputation).dy, 1),
+      );
+      expect(
+        tester.getSize(jobCard(work)).height,
+        tester.getSize(jobCard(reputation)).height,
       );
       final company = find.text('ABC Company');
       final status = find.text('Applied').last;
@@ -361,8 +424,8 @@ void _jobSeekerDashboardTests() {
         greaterThanOrEqualTo(tester.getRect(company).bottom),
       );
       expect(
-        tester.getRect(firstJob).right,
-        lessThan(tester.getRect(match).left),
+        tester.getRect(match).bottom,
+        lessThan(tester.getRect(firstJob).top),
       );
       expect(find.text(location), findsOneWidget);
       expect(tester.takeException(), isNull);

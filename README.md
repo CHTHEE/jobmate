@@ -1327,7 +1327,10 @@ source across both role views. No administrator chat interface is added.
 
 Nearby Jobs computes straight-line distance from an explicitly selected place
 to eligible on-site and hybrid workplace pins. Map and List share the same
-radius-filtered results. Remote and coordinate-less jobs remain available in
+radius-filtered results. Marker letters and colors identify employment types.
+Selecting a marker opens a dismissible preview next to the map workspace. Use
+**Choose a map job** to select a pin by title, including overlapping pins.
+Remote and coordinate-less jobs remain available in
 Browse Jobs. The separate employer demo picker uses **DEMO GRID X/Y out of 100**.
 Its confirmed address/marker are isolated from `job_postings.location`,
 `latitude` and `longitude`; it cannot update a real posting.

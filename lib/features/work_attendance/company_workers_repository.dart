@@ -26,7 +26,6 @@ class CompanyWorkersRepository extends ChangeNotifier {
   CompanyWorkersRepository(this.source) : _actor = source.userId {
     _subscription = source.accountChanges.listen((_) {
       if (_actor != source.userId && !_disposed) {
-        _actor = source.userId;
         unawaited(load());
       }
     });
@@ -38,24 +37,47 @@ class CompanyWorkersRepository extends ChangeNotifier {
   int _generation = 0;
   bool _disposed = false;
   bool loading = false;
-  String? error, companyName;
-  bool countsAvailable = false;
-  List<CompanyWorker> _workers = const [];
-  List<CompanyWorker> get workers =>
-      source.userId == _actor ? _workers : const [];
+  String? error;
+  _WorkerDirectory? _directory;
+  _WorkerDirectory? get _visibleDirectory =>
+      source.userId == _actor ? _directory : null;
+  Future<void>? _inFlight;
+  static const _applicantConcurrency = 4;
 
-  Future<void> load() async {
-    if (_disposed) return;
-    final actor = _actor = source.userId;
+  String? get companyName => _visibleDirectory?.name;
+  bool get countsAvailable => _visibleDirectory?.countsAvailable ?? false;
+  List<CompanyWorker> get workers => _visibleDirectory?.workers ?? const [];
+
+  Future<void> load() {
+    if (_disposed) return Future.value();
+    final actor = source.userId;
+    final sameAccount = actor == _actor;
+    if (sameAccount && _inFlight != null) return _inFlight!;
+
+    final previous = sameAccount ? _directory : null;
+    _actor = actor;
     final generation = ++_generation;
+    // A refresh may only reveal the previous roster after access is checked.
+    _directory = null;
+    loading = true;
+    error = null;
+    final pending = Future<void>.microtask(
+      () => _load(actor, generation, previous),
+    );
+    _inFlight = pending;
+    notifyListeners();
+    return pending;
+  }
+
+  Future<void> _load(
+    String? actor,
+    int generation,
+    _WorkerDirectory? previous,
+  ) async {
     bool current() =>
         !_disposed && generation == _generation && actor == source.userId;
-    loading = true;
-    error = companyName = null;
-    countsAvailable = false;
-    _workers = const [];
-    notifyListeners();
     try {
+      if (!current()) return;
       if (actor == null) {
         throw _DirectoryFailure('Sign in to view company workers.');
       }
@@ -68,6 +90,11 @@ class CompanyWorkersRepository extends ChangeNotifier {
       }
       final company = workUuid(access.company?['company_id']);
       final name = _text(access.company?['company_name']);
+      if (previous?.companyId == company) {
+        _directory = previous;
+        notifyListeners();
+        if (!current()) return;
+      }
       final jobs = _complete(await source.listJobs(company));
       if (!current()) return;
       final jobTitles = <String, String>{};
@@ -85,29 +112,44 @@ class CompanyWorkersRepository extends ChangeNotifier {
       final workerJobs = <String, Map<String, String>>{};
       final applications = <String, (String, String)>{};
       final seenApplications = <String>{};
-      for (final job in jobTitles.entries) {
-        final applicants = _complete(await source.listApplicants(job.key));
+      final jobsById = jobTitles.entries.toList();
+      for (
+        var start = 0;
+        start < jobsById.length;
+        start += _applicantConcurrency
+      ) {
+        final batch = await Future.wait(
+          jobsById
+              .skip(start)
+              .take(_applicantConcurrency)
+              .map(
+                (job) async =>
+                    (job, _complete(await source.listApplicants(job.key))),
+              ),
+        );
         if (!current()) return;
-        for (final row in applicants) {
-          if ((row.containsKey('company_id') &&
-                  workUuid(row['company_id']) != company) ||
-              (row.containsKey('job_id') &&
-                  workUuid(row['job_id']) != job.key)) {
-            throw const FormatException('Applicant scope mismatch');
+        for (final (job, applicants) in batch) {
+          for (final row in applicants) {
+            if ((row.containsKey('company_id') &&
+                    workUuid(row['company_id']) != company) ||
+                (row.containsKey('job_id') &&
+                    workUuid(row['job_id']) != job.key)) {
+              throw const FormatException('Applicant scope mismatch');
+            }
+            final application = workUuid(row['application_id']);
+            if (!seenApplications.add(application)) {
+              throw const FormatException('Duplicate application');
+            }
+            if (row['status'] != 'hired') continue;
+            final worker = workUuid(row['applicant_id']);
+            final workerName = _text(row['applicant_name']);
+            if (names.containsKey(worker) && names[worker] != workerName) {
+              throw const FormatException('Inconsistent worker name');
+            }
+            names[worker] = workerName;
+            (workerJobs[worker] ??= {})[job.key] = job.value;
+            applications[application] = (worker, job.key);
           }
-          final application = workUuid(row['application_id']);
-          if (!seenApplications.add(application)) {
-            throw const FormatException('Duplicate application');
-          }
-          if (row['status'] != 'hired') continue;
-          final worker = workUuid(row['applicant_id']);
-          final workerName = _text(row['applicant_name']);
-          if (names.containsKey(worker) && names[worker] != workerName) {
-            throw const FormatException('Inconsistent worker name');
-          }
-          names[worker] = workerName;
-          (workerJobs[worker] ??= {})[job.key] = job.value;
-          applications[application] = (worker, job.key);
         }
       }
 
@@ -168,9 +210,12 @@ class CompanyWorkersRepository extends ChangeNotifier {
             final byName = a.name.toLowerCase().compareTo(b.name.toLowerCase());
             return byName != 0 ? byName : a.id.compareTo(b.id);
           });
-      _workers = List.unmodifiable(result);
-      companyName = name;
-      countsAvailable = completeCounts;
+      _directory = _WorkerDirectory(
+        companyId: company,
+        name: name,
+        workers: List.unmodifiable(result),
+        countsAvailable: completeCounts,
+      );
     } on _DirectoryFailure catch (failure) {
       if (current()) error = failure.message;
     } on FormatException {
@@ -179,6 +224,8 @@ class CompanyWorkersRepository extends ChangeNotifier {
       if (current()) error = 'Unable to load company workers. Check your connection and company access, then retry.';
     } finally {
       if (current()) {
+        if (error != null) _directory = null;
+        _inFlight = null;
         loading = false;
         notifyListeners();
       }
@@ -192,6 +239,19 @@ class CompanyWorkersRepository extends ChangeNotifier {
     unawaited(_subscription.cancel());
     super.dispose();
   }
+}
+
+class _WorkerDirectory {
+  const _WorkerDirectory({
+    required this.companyId,
+    required this.name,
+    required this.workers,
+    required this.countsAvailable,
+  });
+
+  final String companyId, name;
+  final List<CompanyWorker> workers;
+  final bool countsAvailable;
 }
 
 List<Map<String, dynamic>> _complete(WorkAssignmentCandidateRead read) {
