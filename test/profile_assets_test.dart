@@ -539,7 +539,7 @@ void main() {
   );
 
   testWidgets(
-    'Rejected logo can be resubmitted; unavailable status blocks new uploads',
+    'Rejected logo can be resubmitted without a redundant refresh action',
     (tester) async {
       final gateway = TestLogos()
         ..request = {
@@ -568,6 +568,7 @@ void main() {
       await tester.tap(find.byTooltip('Change company photo'));
       await tester.pumpAndSettle();
       expect(picks, 1);
+      expect(find.text('Refresh logo review status'), findsNothing);
       gateway.statusUnavailable = true;
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(page);

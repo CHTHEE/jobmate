@@ -1,0 +1,13 @@
+schemaname,tablename,policyname,permissive,roles,cmd,qual,with_check
+public,companies,companies_select_internal,PERMISSIVE,{authenticated},SELECT,"(EXISTS ( SELECT 1
+   FROM users u
+  WHERE ((u.user_id = ( SELECT auth.uid() AS uid)) AND (u.status = 'active'::account_status) AND ((EXISTS ( SELECT 1
+           FROM company_memberships m
+          WHERE ((m.company_id = companies.company_id) AND (m.user_id = u.user_id)))) OR ((u.role = 'administrator'::user_role) AND (EXISTS ( SELECT 1
+           FROM administrator_profiles ap
+          WHERE ((ap.user_id = u.user_id) AND (ap.can_review_companies = true)))))))))",null
+public,job_postings,job_postings_delete,PERMISSIVE,{authenticated},DELETE,can_manage_company_jobs(company_id),null
+public,job_postings,job_postings_insert,PERMISSIVE,{authenticated},INSERT,null,((created_by = auth.uid()) AND can_manage_company_jobs(company_id))
+public,job_postings,job_postings_moderation_visibility,RESTRICTIVE,{authenticated},SELECT,"can_read_job_moderation_visibility(job_id, company_id)",null
+public,job_postings,job_postings_select,PERMISSIVE,{authenticated},SELECT,((status = 'published'::text) OR can_manage_company_jobs(company_id)),null
+public,job_postings,job_postings_update,PERMISSIVE,{authenticated},UPDATE,can_manage_company_jobs(company_id),can_manage_company_jobs(company_id)

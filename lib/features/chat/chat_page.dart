@@ -443,7 +443,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       foregroundColor: JobMateTheme.darkTeal,
       child: Text(
         initials,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -499,7 +499,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 'Select a conversation',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               ConstrainedBox(
@@ -600,7 +600,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
-                                                fontWeight: FontWeight.w700,
+                                                fontWeight: FontWeight.w600,
                                               ),
                                             ),
                                           ),
@@ -698,7 +698,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                          ?.copyWith(fontWeight: FontWeight.w600),
                     ),
                     if (row != null) ...[
                       Text(

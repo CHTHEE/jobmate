@@ -16,6 +16,7 @@ import '../../shared/widgets/mobile_back_action.dart';
 import 'company_logo.dart';
 import 'company_logo_editor.dart';
 import 'company_profile_sections.dart';
+import '../../shared/widgets/design_primitives.dart';
 
 class CreateCompanyPage extends StatefulWidget {
   const CreateCompanyPage({super.key});
@@ -1012,55 +1013,34 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
   Widget _companyLogoHero() {
     final logo = _savedLogoBytes;
     final name = _company?['company_name'] as String?;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+    return ProfileHeading(
+      title: name?.trim().isNotEmpty == true ? name! : 'Company profile',
+      description: _company == null
+          ? 'Add your company details and logo.'
+          : [
+              if ((_company?['industry'] as String? ?? '').isNotEmpty)
+                _company!['industry'],
+              if ((_company?['location'] as String? ?? '').isNotEmpty)
+                _company!['location'],
+            ].join(' · '),
+      icon: Icons.business_outlined,
+      avatar: SizedBox.square(
+        dimension: 64,
+        child: logo == null
+            ? const Icon(Icons.business_outlined, size: 40)
+            : Image.memory(
+                logo,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) =>
+                    const Icon(Icons.business_outlined, size: 40),
+              ),
       ),
-      child: Row(
-        children: [
-          Container(
-            width: 84,
-            height: 84,
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
+      trailing: _company == null
+          ? null
+          : Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: WorkspaceStatus(_status),
             ),
-            child: logo == null
-                ? const Icon(Icons.business_outlined, size: 44)
-                : Image.memory(
-                    logo,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) =>
-                        const Icon(Icons.business_outlined, size: 44),
-                  ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name?.trim().isNotEmpty == true ? name! : 'Company profile',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  name == null
-                      ? 'Add your company details and logo.'
-                      : 'Company logo and profile information',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-              ],
-            ),
-          ),
-          if (_company != null) WorkspaceStatus(_status),
-        ],
-      ),
     );
   }
 

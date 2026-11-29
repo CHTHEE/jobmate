@@ -1,0 +1,126 @@
+﻿     section     
+-----------------
+ === COLUMNS ===
+(1 row)
+
+     column_name     |        data_type         | not_null |            default_value             | identity_type | generated_type 
+---------------------+--------------------------+----------+--------------------------------------+---------------+----------------
+ user_id             | uuid                     | t        |                                      |               | 
+ name                | character varying(100)   | t        |                                      |               | 
+ phone_num           | character varying(20)    | f        |                                      |               | 
+ profile_image_url   | text                     | f        |                                      |               | 
+ role                | user_role                | t        | 'job_seeker'::user_role              |               | 
+ status              | account_status           | t        | 'active'::account_status             |               | 
+ created_at          | timestamp with time zone | t        |                                      |               | 
+ updated_at          | timestamp with time zone | t        | now()                                |               | 
+ verification_status | verification_status      | t        | 'not_submitted'::verification_status |               | 
+(9 rows)
+
+       section       
+---------------------
+ === CONSTRAINTS ===
+(1 row)
+
+               conname               | contype |                                               definition                                               
+-------------------------------------+---------+--------------------------------------------------------------------------------------------------------
+ jobmate_users_account_role_check_v2 | c       | CHECK (role = ANY (ARRAY['job_seeker'::user_role, 'employer'::user_role, 'administrator'::user_role]))
+ users_name_not_blank                | c       | CHECK (name IS NULL OR char_length(btrim(name::text)) > 0)
+ users_pkey                          | p       | PRIMARY KEY (user_id)
+ users_user_id_fkey                  | f       | FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE
+(4 rows)
+
+       section       
+---------------------
+ === ENUM VALUES ===
+(1 row)
+
+     column_name     | allowed_value 
+---------------------+---------------
+ role                | job_seeker
+ role                | employer
+ role                | administrator
+ status              | active
+ status              | suspended
+ status              | deactivated
+ verification_status | not_submitted
+ verification_status | pending
+ verification_status | verified
+ verification_status | rejected
+(10 rows)
+
+            section             
+--------------------------------
+ === TRIGGERS AND FUNCTIONS ===
+(1 row)
+
+        trigger_name         |                                                                   trigger_definition                                                                   |                          function_definition                          
+-----------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------
+ jobmate_ensure_role_profile | CREATE TRIGGER jobmate_ensure_role_profile AFTER INSERT OR UPDATE OF role ON users FOR EACH ROW EXECUTE FUNCTION private.ensure_jobmate_role_profile() | CREATE OR REPLACE FUNCTION private.ensure_jobmate_role_profile()     +
+                             |                                                                                                                                                        |  RETURNS trigger                                                     +
+                             |                                                                                                                                                        |  LANGUAGE plpgsql                                                    +
+                             |                                                                                                                                                        |  SECURITY DEFINER                                                    +
+                             |                                                                                                                                                        |  SET search_path TO ''                                               +
+                             |                                                                                                                                                        | AS $function$\r                                                      +
+                             |                                                                                                                                                        | begin\r                                                              +
+                             |                                                                                                                                                        |   if new.role = 'job_seeker' then\r                                  +
+                             |                                                                                                                                                        |     insert into public.job_seeker_profiles (user_id)\r               +
+                             |                                                                                                                                                        |     values (new.user_id)\r                                           +
+                             |                                                                                                                                                        |     on conflict (user_id) do nothing;\r                              +
+                             |                                                                                                                                                        | \r                                                                   +
+                             |                                                                                                                                                        |   elsif new.role = 'employer' then\r                                 +
+                             |                                                                                                                                                        |     insert into public.employer_profiles (user_id)\r                 +
+                             |                                                                                                                                                        |     values (new.user_id)\r                                           +
+                             |                                                                                                                                                        |     on conflict (user_id) do nothing;\r                              +
+                             |                                                                                                                                                        | \r                                                                   +
+                             |                                                                                                                                                        |   elsif new.role = 'administrator' then\r                            +
+                             |                                                                                                                                                        |     insert into public.administrator_profiles (user_id)\r            +
+                             |                                                                                                                                                        |     values (new.user_id)\r                                           +
+                             |                                                                                                                                                        |     on conflict (user_id) do nothing;\r                              +
+                             |                                                                                                                                                        |   end if;\r                                                          +
+                             |                                                                                                                                                        | \r                                                                   +
+                             |                                                                                                                                                        |   return new;\r                                                      +
+                             |                                                                                                                                                        | end;\r                                                               +
+                             |                                                                                                                                                        | $function$                                                           +
+                             |                                                                                                                                                        | 
+ jobmate_set_signup_role     | CREATE TRIGGER jobmate_set_signup_role BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION private.set_jobmate_personal_signup_role()                 | CREATE OR REPLACE FUNCTION private.set_jobmate_personal_signup_role()+
+                             |                                                                                                                                                        |  RETURNS trigger                                                     +
+                             |                                                                                                                                                        |  LANGUAGE plpgsql                                                    +
+                             |                                                                                                                                                        |  SECURITY DEFINER                                                    +
+                             |                                                                                                                                                        |  SET search_path TO ''                                               +
+                             |                                                                                                                                                        | AS $function$\r                                                      +
+                             |                                                                                                                                                        | declare\r                                                            +
+                             |                                                                                                                                                        |   v_requested_role text;\r                                           +
+                             |                                                                                                                                                        | begin\r                                                              +
+                             |                                                                                                                                                        |   select lower(\r                                                    +
+                             |                                                                                                                                                        |     coalesce(\r                                                      +
+                             |                                                                                                                                                        |       a.raw_user_meta_data ->> 'requested_role',\r                   +
+                             |                                                                                                                                                        |       'job_seeker'\r                                                 +
+                             |                                                                                                                                                        |     )\r                                                              +
+                             |                                                                                                                                                        |   )\r                                                                +
+                             |                                                                                                                                                        |   into v_requested_role\r                                            +
+                             |                                                                                                                                                        |   from auth.users a\r                                                +
+                             |                                                                                                                                                        |   where a.id = new.user_id;\r                                        +
+                             |                                                                                                                                                        | \r                                                                   +
+                             |                                                                                                                                                        |   if v_requested_role is null\r                                      +
+                             |                                                                                                                                                        |      or v_requested_role not in ('job_seeker', 'employer') then\r    +
+                             |                                                                                                                                                        |     v_requested_role := 'job_seeker';\r                              +
+                             |                                                                                                                                                        |   end if;\r                                                          +
+                             |                                                                                                                                                        | \r                                                                   +
+                             |                                                                                                                                                        |   new.role := v_requested_role::public.user_role;\r                  +
+                             |                                                                                                                                                        |   return new;\r                                                      +
+                             |                                                                                                                                                        | end;\r                                                               +
+                             |                                                                                                                                                        | $function$                                                           +
+                             |                                                                                                                                                        | 
+ set_jobmate_user_updated_at | CREATE TRIGGER set_jobmate_user_updated_at BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION private.set_jobmate_user_updated_at()                  | CREATE OR REPLACE FUNCTION private.set_jobmate_user_updated_at()     +
+                             |                                                                                                                                                        |  RETURNS trigger                                                     +
+                             |                                                                                                                                                        |  LANGUAGE plpgsql                                                    +
+                             |                                                                                                                                                        |  SET search_path TO ''                                               +
+                             |                                                                                                                                                        | AS $function$\r                                                      +
+                             |                                                                                                                                                        | begin\r                                                              +
+                             |                                                                                                                                                        |   new.updated_at = now();\r                                          +
+                             |                                                                                                                                                        |   return new;\r                                                      +
+                             |                                                                                                                                                        | end;\r                                                               +
+                             |                                                                                                                                                        | $function$                                                           +
+                             |                                                                                                                                                        | 
+(3 rows)
+

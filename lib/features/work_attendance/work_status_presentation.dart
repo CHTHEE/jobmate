@@ -212,7 +212,7 @@ class WorkStatusBanner extends StatelessWidget {
                   stage.label,
                   style: TextStyle(
                     color: foreground,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ],

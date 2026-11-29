@@ -6,6 +6,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/theme/jobmate_theme.dart';
+import '../applications/module2_widgets.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../jobs/job_display.dart';
@@ -191,7 +193,7 @@ class _SoftSkillEvaluationsPageState extends State<SoftSkillEvaluationsPage> {
           ),
     onNavigate: widget.applicationId == null ? null : _leaveForm,
     child: ResponsiveContent(
-      maxWidth: 1280,
+      widthPolicy: ContentWidth.fluid,
       alignment: Alignment.topLeft,
       child: Padding(
         padding: ResponsiveLayout.pagePadding(context),
@@ -315,25 +317,23 @@ class _SoftSkillEvaluationsPageState extends State<SoftSkillEvaluationsPage> {
               final secondIndex = firstIndex + 1;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: RepaintBoundary(
-                          child: card(firstIndex, horizontal: true),
-                        ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: RepaintBoundary(
+                        child: card(firstIndex, horizontal: true),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: secondIndex < rows.length
-                            ? RepaintBoundary(
-                                child: card(secondIndex, horizontal: true),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: secondIndex < rows.length
+                          ? RepaintBoundary(
+                              child: card(secondIndex, horizontal: true),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
                 ),
               );
             },
@@ -351,18 +351,19 @@ class _SoftSkillEvaluationsPageState extends State<SoftSkillEvaluationsPage> {
 
   Widget _pendingCard(Map<String, dynamic> row) {
     void evaluate() => context.go('$root/${row['application_id']}/rate');
-    return Card.outlined(
-      clipBehavior: Clip.antiAlias,
+    return WorkspaceCard(
+      variant: WorkspaceCardVariant.listing,
+      padding: EdgeInsets.zero,
       child: InkWell(
         onTap: evaluate,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(JobMateTheme.space16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
               _cardIdentity(row),
-              const SizedBox(height: 10),
+              const SizedBox(height: JobMateTheme.space12),
               if (DateTime.tryParse('${row['closed_at']}') case final closed?)
                 Text('Engagement closed ${_date(closed.toLocal())}'),
               Wrap(
@@ -374,7 +375,7 @@ class _SoftSkillEvaluationsPageState extends State<SoftSkillEvaluationsPage> {
                   Text(_directionLabel(row['direction'], true)),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: JobMateTheme.space12),
               Align(
                 alignment: AlignmentDirectional.centerEnd,
                 child: FilledButton.icon(
@@ -431,15 +432,16 @@ class _SoftSkillEvaluationsPageState extends State<SoftSkillEvaluationsPage> {
           ? 'Criterion scores are not available.'
           : 'At least three comparable criteria are needed.',
     );
-    return Card.outlined(
-      clipBehavior: Clip.antiAlias,
+    return WorkspaceCard(
+      variant: WorkspaceCardVariant.listing,
+      padding: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(JobMateTheme.space16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _cardIdentity(row),
-            const SizedBox(height: 10),
+            const SizedBox(height: JobMateTheme.space12),
             if (horizontal)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -470,78 +472,88 @@ class _SoftSkillEvaluationsPageState extends State<SoftSkillEvaluationsPage> {
     Map<String, dynamic> row,
     List<Map<String, dynamic>> ratings,
     List<RadarChartCriterion> criteria,
-  ) => showDialog<void>(
-    context: context,
-    builder: (dialogContext) => Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760, maxHeight: 820),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${row['job_title'] ?? 'Evaluation'}',
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                        Text(
-                          _directionLabel(
-                            row['direction'],
-                            row['given_by_me'] == true,
-                          ),
-                        ),
-                        if (row['target_label'] != null)
-                          Text('${row['target_label']}'),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(dialogContext),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              EvaluationRadarChart(criteria: criteria),
+  ) => moduleModal<void>(
+    context,
+    Builder(
+      builder: (dialogContext) {
+        final breakdown = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final core in [true, false]) ...[
               Text(
-                row['core_average'] is num
-                    ? 'Core rating: ${formatRating(row['core_average'] as num)}'
-                    : 'Core rating unavailable',
+                core ? 'Core skills' : 'Additional criteria',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
-              const SizedBox(height: 16),
-              for (final core in [true, false]) ...[
-                Text(
-                  core ? 'Core skills' : 'Additional criteria',
-                  style: Theme.of(context).textTheme.titleSmall,
+              for (final rating in ratings.where(
+                (rating) => (rating['group'] == 'core') == core,
+              ))
+                RatingBreakdownRow(
+                  label: '${rating['label']}',
+                  rating: rating['rating'] as num?,
+                  notObserved: rating['not_observed'] == true,
                 ),
-                for (final rating in ratings.where(
-                  (rating) => (rating['group'] == 'core') == core,
-                ))
-                  RatingBreakdownRow(
-                    label: '${rating['label']}',
-                    rating: rating['rating'] as num?,
-                    notObserved: rating['not_observed'] == true,
-                  ),
-                const SizedBox(height: 8),
-              ],
-              if ((row['comment'] as String?)?.isNotEmpty == true) ...[
-                Text('Feedback', style: Theme.of(context).textTheme.titleSmall),
-                Text('${row['comment']}'),
-              ],
+              const SizedBox(height: 16),
             ],
-          ),
-        ),
-      ),
+          ],
+        );
+        return ModalBody(
+          title: 'Evaluation details',
+          onClose: () => Navigator.pop(dialogContext),
+          actions: const [],
+          children: [
+            _cardIdentity(row),
+            const SizedBox(height: 12),
+            Text(_directionLabel(row['direction'], row['given_by_me'] == true)),
+            if (DateTime.tryParse('${row['submitted_at']}')
+                case final submitted?)
+              Text(
+                'Submitted ${_date(submitted.toLocal())}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            const SizedBox(height: 12),
+            Text(
+              row['core_average'] is num
+                  ? 'Core rating: ${formatRating(row['core_average'] as num)}'
+                  : 'Core rating unavailable',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 16),
+            LayoutBuilder(
+              builder: (context, box) =>
+                  box.maxWidth >=
+                      720 * MediaQuery.textScalerOf(context).scale(14) / 14
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: EvaluationRadarChart(criteria: criteria),
+                        ),
+                        const SizedBox(width: 24),
+                        Expanded(flex: 2, child: breakdown),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        EvaluationRadarChart(criteria: criteria),
+                        const SizedBox(height: 16),
+                        breakdown,
+                      ],
+                    ),
+            ),
+            if ((row['comment'] as String?)?.isNotEmpty == true) ...[
+              Text('Feedback', style: Theme.of(context).textTheme.titleSmall),
+              Text('${row['comment']}'),
+            ],
+          ],
+        );
+      },
     ),
+    maxWidth: 1000,
+    heightFraction: .9,
+    barrierDismissible: true,
+    enableDrag: true,
   );
 }
 
@@ -772,7 +784,7 @@ class _EvaluationForm extends StatefulWidget {
 
 class _EvaluationFormState extends State<_EvaluationForm> {
   final comment = TextEditingController();
-  final _fieldsScroll = ScrollController();
+  final _fieldsScroll = ScrollController(keepScrollOffset: false);
   final responses = <String, dynamic>{};
   late List<Map<String, dynamic>> selected;
   bool saving = false;
@@ -1135,7 +1147,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
           companyName: widget.companyName,
           workerName: widget.employer ? row['target_label'] as String? : null,
           showWorker: widget.employer,
-          useCompanyLogo: true,
+          useCompanyLogo: !widget.employer,
           jobContext: widget.jobContext,
         ),
       ),
@@ -1151,6 +1163,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
           final keepBackVisible = constraints.maxHeight >= 160;
           final stack = ListView(
             key: const PageStorageKey('evaluation-form-stacked'),
+            primary: false,
             padding: const EdgeInsets.only(bottom: 12),
             children: [
               if (!keepBackVisible) back,
@@ -1179,7 +1192,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     back,
-                    const SizedBox(height: 10),
+                    const SizedBox(height: JobMateTheme.space12),
                     Expanded(child: stack),
                   ],
                 )
@@ -1189,7 +1202,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             back,
-            const SizedBox(height: 10),
+            const SizedBox(height: JobMateTheme.space12),
             header,
             const SizedBox(height: 12),
             Expanded(
@@ -1219,7 +1232,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
                     child: Card.outlined(
                       margin: EdgeInsets.zero,
                       child: Padding(
-                        padding: const EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(JobMateTheme.space16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -1311,7 +1324,7 @@ class _RatingCard extends StatelessWidget {
                       vertical: 8,
                     ),
                     labelStyle: TextStyle(
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w600,
                       color: value == score
                           ? colors.onPrimary
                           : colors.onSurface,

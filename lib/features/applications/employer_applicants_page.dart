@@ -292,7 +292,7 @@ class _EmployerApplicantsPageState extends State<EmployerApplicantsPage>
                         Text(
                           job['title'] as String,
                           style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
                         if (company?['company_name'] != null)
                           Text(

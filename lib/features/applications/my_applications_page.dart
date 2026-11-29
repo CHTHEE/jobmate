@@ -82,7 +82,7 @@ class _MyApplicationsPageState extends State<MyApplicationsPage> {
               Text(
                 'My Applications',
                 style: Theme.of(context).textTheme.headlineMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               const Text(
@@ -254,7 +254,7 @@ class _ApplicationCounts extends StatelessWidget {
                         style: Theme.of(context).textTheme.headlineMedium
                             ?.copyWith(
                               color: JobMateTheme.darkTeal,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w600,
                             ),
                       ),
                     ],
@@ -297,7 +297,7 @@ class _ApplicationCard extends StatelessWidget {
                 MyApplicationIdentity(
                   application: application,
                   titleStyle: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 const SizedBox(height: 8),

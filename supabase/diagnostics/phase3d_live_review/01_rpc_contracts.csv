@@ -1,0 +1,579 @@
+expected_signature,actual_signature,owner,security_definer,function_settings,explicit_grants,anon_execute,authenticated_execute,normalized_body_md5,function_definition
+"public.close_employer_job_posting(uuid,uuid)","close_employer_job_posting(uuid,uuid)",postgres,true,"[""search_path=\""\""""]","{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",false,true,78a808031f06c0667c342351aa842fd8,"CREATE OR REPLACE FUNCTION public.close_employer_job_posting(p_company_id uuid, p_job_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_closed_job_id uuid;
+BEGIN
+    IF auth.uid() IS NULL
+       OR p_company_id IS NULL
+       OR NOT public.can_manage_company_jobs(p_company_id)
+    THEN
+        RAISE EXCEPTION
+            'You are not authorized to manage this company.';
+    END IF;
+
+    IF p_job_id IS NULL THEN
+        RAISE EXCEPTION 'Job posting ID is required.';
+    END IF;
+
+    UPDATE public.job_postings AS j
+    SET status = 'closed'
+    WHERE j.job_id = p_job_id
+      AND j.company_id = p_company_id
+      AND j.status = 'published'
+    RETURNING j.job_id INTO v_closed_job_id;
+
+    IF v_closed_job_id IS NULL THEN
+        RAISE EXCEPTION
+            'Posting is unavailable or no longer published. Refresh and try again.';
+    END IF;
+
+    RETURN v_closed_job_id;
+END;
+$function$
+"
+"public.create_work_assignment_request(uuid,uuid,timestamptz,timestamptz,text)","create_work_assignment_request(uuid,uuid,timestamp with time zone,timestamp with time zone,text)",postgres,true,"[""search_path=\""\""""]","{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",false,true,083bab4da5478d0f00cee719cfc21620,"CREATE OR REPLACE FUNCTION public.create_work_assignment_request(p_request_id uuid, p_application_id uuid, p_scheduled_start timestamp with time zone, p_scheduled_end timestamp with time zone, p_workplace_location text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE v_request public.work_assignment_creation_requests; v_app record; v_assignment uuid;
+BEGIN
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required.' USING ERRCODE = '28000'; END IF;
+ -- Same lock order as reservation and the legacy insert trigger.
+ SELECT a.status, j.company_id INTO v_app FROM public.job_applications a
+ JOIN public.job_postings j ON j.job_id = a.job_id
+ WHERE a.application_id = p_application_id FOR UPDATE OF a, j;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Application unavailable.'; END IF;
+ IF public.can_manage_company_jobs(v_app.company_id) IS NOT TRUE THEN
+  RAISE EXCEPTION 'Employer access denied.' USING ERRCODE = '42501';
+ END IF;
+ SELECT * INTO v_request FROM public.work_assignment_creation_requests WHERE request_id = p_request_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Request unavailable.' USING ERRCODE = '22023'; END IF;
+ IF v_request.actor_id <> auth.uid() OR v_request.company_id <> v_app.company_id THEN
+  RAISE EXCEPTION 'Request access denied.' USING ERRCODE = '42501';
+ END IF;
+ IF v_request.application_id IS DISTINCT FROM p_application_id
+ OR v_request.scheduled_start IS DISTINCT FROM p_scheduled_start
+ OR v_request.scheduled_end IS DISTINCT FROM p_scheduled_end
+ OR v_request.workplace_location IS DISTINCT FROM trim(p_workplace_location) THEN
+  RAISE EXCEPTION 'Request payload cannot change.' USING ERRCODE = '22023';
+ END IF;
+ IF v_request.assignment_id IS NOT NULL THEN RETURN v_request.assignment_id; END IF;
+ IF v_app.status <> 'hired' THEN RAISE EXCEPTION 'Application no longer hired.'; END IF;
+ v_assignment := public.create_work_assignment(p_application_id, p_scheduled_start, p_scheduled_end, p_workplace_location);
+ UPDATE public.work_assignment_creation_requests SET assignment_id = v_assignment WHERE request_id = p_request_id;
+ RETURN v_assignment;
+END;
+$function$
+"
+"public.create_work_assignment(uuid,timestamptz,timestamptz,text)","create_work_assignment(uuid,timestamp with time zone,timestamp with time zone,text)",postgres,true,"[""search_path=\""\""""]","{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",false,true,148153be3aa057a658a3074db1700e39,"CREATE OR REPLACE FUNCTION public.create_work_assignment(p_application_id uuid, p_scheduled_start timestamp with time zone, p_scheduled_end timestamp with time zone, p_workplace_location text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_application record;
+    v_company_id uuid;
+    v_assignment_id uuid;
+BEGIN
+    IF auth.uid() IS NULL THEN
+        RAISE EXCEPTION 'You must be signed in.';
+    END IF;
+
+    SELECT
+        a.application_id,
+        a.job_id,
+        a.applicant_id,
+        a.status,
+        j.company_id
+    INTO v_application
+    FROM public.job_applications a
+    JOIN public.job_postings j
+      ON j.job_id = a.job_id
+    WHERE a.application_id = p_application_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Job application not found.';
+    END IF;
+
+    IF v_application.status <> 'hired' THEN
+        RAISE EXCEPTION
+            'Work assignments can only be created for Hired applications.';
+    END IF;
+
+    v_company_id := v_application.company_id;
+
+    IF NOT public.can_manage_company_jobs(v_company_id) THEN
+        RAISE EXCEPTION
+            'You are not authorized to create assignments for this company.';
+    END IF;
+
+    IF p_scheduled_start IS NULL
+       OR p_scheduled_end IS NULL
+       OR p_scheduled_end <= p_scheduled_start THEN
+        RAISE EXCEPTION 'Invalid shift schedule.';
+    END IF;
+
+    IF p_workplace_location IS NULL
+       OR length(trim(p_workplace_location)) = 0
+       OR length(p_workplace_location) > 500 THEN
+        RAISE EXCEPTION
+            'Enter a workplace location of up to 500 characters.';
+    END IF;
+
+    INSERT INTO public.work_assignments (
+        application_id,
+        job_id,
+        worker_id,
+        company_id,
+        scheduled_start,
+        scheduled_end,
+        workplace_location,
+        created_by
+    )
+    VALUES (
+        v_application.application_id,
+        v_application.job_id,
+        v_application.applicant_id,
+        v_company_id,
+        p_scheduled_start,
+        p_scheduled_end,
+        trim(p_workplace_location),
+        auth.uid()
+    )
+    RETURNING assignment_id INTO v_assignment_id;
+
+    RETURN v_assignment_id;
+END;
+$function$
+"
+public.list_published_jobs(),list_published_jobs(),postgres,true,"[""search_path=\""\""""]","{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",false,true,03225bff9b2b34002b634753088b7f55,"CREATE OR REPLACE FUNCTION public.list_published_jobs()
+ RETURNS TABLE(job_id uuid, company_id uuid, company_name text, logo_storage_path text, title text, department text, employment_type text, work_arrangement text, location text, latitude numeric, longitude numeric, salary_min numeric, salary_max numeric, salary_period text, salary_visible boolean, vacancies integer, application_deadline date, original_description text, role_overview text, responsibilities jsonb, requirements jsonb, benefits jsonb, published_at timestamp with time zone, created_at timestamp with time zone)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+    select
+        j.job_id,
+        j.company_id,
+        c.company_name::text,
+        c.logo_storage_path,
+        j.title::text,
+        j.department::text,
+        j.employment_type,
+        j.work_arrangement,
+        j.location,
+        j.latitude,
+        j.longitude,
+        case when j.salary_visible then j.salary_min else null end,
+        case when j.salary_visible then j.salary_max else null end,
+        case when j.salary_visible then j.salary_period else null end,
+        j.salary_visible,
+        j.vacancies,
+        j.application_deadline,
+        j.original_description,
+        j.role_overview,
+        j.responsibilities,
+        j.requirements,
+        j.benefits,
+        j.published_at,
+        j.created_at
+    from public.job_postings j
+    join public.companies c
+      on c.company_id = j.company_id
+    where auth.uid() is not null
+      and exists (
+          select 1
+          from public.users u
+          where u.user_id = auth.uid()
+            and u.role = 'job_seeker'::public.user_role
+            and u.status = 'active'::public.account_status
+      )
+      and j.status = 'published'
+      and not exists (
+          select 1
+          from public.job_moderation_state moderation
+          where moderation.job_id = j.job_id
+            and moderation.moderation_status = 'restricted'
+      )
+    order by j.published_at desc nulls last, j.created_at desc;
+$function$
+"
+"public.reserve_work_assignment_request(uuid,timestamptz,timestamptz,text)","reserve_work_assignment_request(uuid,timestamp with time zone,timestamp with time zone,text)",postgres,true,"[""search_path=\""\""""]","{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",false,true,b62dbee5b1bb14b1c3f11cca7827aba2,"CREATE OR REPLACE FUNCTION public.reserve_work_assignment_request(p_application_id uuid, p_scheduled_start timestamp with time zone, p_scheduled_end timestamp with time zone, p_workplace_location text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE v_app record; v_request public.work_assignment_creation_requests;
+BEGIN
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required.' USING ERRCODE = '28000'; END IF;
+ SELECT a.status, j.company_id INTO v_app FROM public.job_applications a
+ JOIN public.job_postings j ON j.job_id = a.job_id
+ WHERE a.application_id = p_application_id FOR UPDATE OF a, j;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Application unavailable.'; END IF;
+ IF v_app.status <> 'hired' OR public.can_manage_company_jobs(v_app.company_id) IS NOT TRUE THEN
+  RAISE EXCEPTION 'Employer access or hired eligibility denied.' USING ERRCODE = '42501';
+ END IF;
+ IF p_scheduled_start IS NULL OR p_scheduled_end IS NULL OR p_scheduled_end <= p_scheduled_start
+ OR NOT isfinite(p_scheduled_start) OR NOT isfinite(p_scheduled_end)
+ OR p_workplace_location IS NULL OR length(trim(p_workplace_location)) NOT BETWEEN 1 AND 500 THEN
+  RAISE EXCEPTION 'Invalid shift payload.' USING ERRCODE = '22023';
+ END IF;
+ SELECT * INTO v_request FROM public.work_assignment_creation_requests
+ WHERE actor_id = auth.uid() AND application_id = p_application_id
+ AND scheduled_start = p_scheduled_start AND scheduled_end = p_scheduled_end;
+ IF FOUND THEN
+  IF v_request.workplace_location <> trim(p_workplace_location) THEN
+   RAISE EXCEPTION 'Request payload cannot change.' USING ERRCODE = '22023';
+  END IF;
+  RETURN v_request.request_id;
+ END IF;
+ INSERT INTO public.work_assignment_creation_requests(actor_id, application_id, company_id,
+ scheduled_start, scheduled_end, workplace_location)
+ VALUES(auth.uid(), p_application_id, v_app.company_id, p_scheduled_start, p_scheduled_end, trim(p_workplace_location))
+ RETURNING * INTO v_request;
+ RETURN v_request.request_id;
+END;
+$function$
+"
+"public.save_employer_job_posting(uuid,jsonb,uuid,text)","save_employer_job_posting(uuid,jsonb,uuid,text)",postgres,true,"[""search_path=\""\""""]","{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",false,true,ac818f291a1d7851736fd4b48a6cf812,"CREATE OR REPLACE FUNCTION public.save_employer_job_posting(p_company_id uuid, p_values jsonb, p_job_id uuid DEFAULT NULL::uuid, p_expected_status text DEFAULT 'draft'::text)
+ RETURNS job_postings
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_job public.job_postings%ROWTYPE;
+    v_updates jsonb;
+    v_new_status text;
+    v_allowed_fields text[] := ARRAY[
+        'title',
+        'department',
+        'employment_type',
+        'work_arrangement',
+        'location',
+        'latitude',
+        'longitude',
+        'salary_min',
+        'salary_max',
+        'salary_period',
+        'salary_visible',
+        'vacancies',
+        'application_deadline',
+        'original_description',
+        'role_overview',
+        'responsibilities',
+        'requirements',
+        'benefits',
+        'ai_assisted',
+        'status'
+    ];
+BEGIN
+    IF auth.uid() IS NULL
+       OR p_company_id IS NULL
+       OR NOT public.can_manage_company_jobs(p_company_id)
+    THEN
+        RAISE EXCEPTION 'Not authorized to manage this company.';
+    END IF;
+
+    IF p_values IS NULL
+       OR jsonb_typeof(p_values) <> 'object'
+       OR p_values = '{}'::jsonb
+    THEN
+        RAISE EXCEPTION 'Posting values must be a nonempty JSON object.';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM jsonb_object_keys(p_values) AS k(field_name)
+        WHERE NOT (k.field_name = ANY(v_allowed_fields))
+    ) THEN
+        RAISE EXCEPTION 'Posting contains unsupported fields.';
+    END IF;
+
+    IF p_job_id IS NULL THEN
+        v_new_status := COALESCE(p_values->>'status', 'draft');
+
+        IF v_new_status NOT IN ('draft', 'published') THEN
+            RAISE EXCEPTION 'Invalid initial posting status.';
+        END IF;
+
+        INSERT INTO public.job_postings (
+            company_id,
+            created_by,
+            title,
+            employment_type,
+            work_arrangement,
+            department,
+            location,
+            latitude,
+            longitude,
+            salary_min,
+            salary_max,
+            salary_period,
+            salary_visible,
+            vacancies,
+            application_deadline,
+            original_description,
+            role_overview,
+            responsibilities,
+            requirements,
+            benefits,
+            ai_assisted,
+            status
+        )
+        VALUES (
+            p_company_id,
+            auth.uid(),
+            p_values->>'title',
+            p_values->>'employment_type',
+            p_values->>'work_arrangement',
+            p_values->>'department',
+            p_values->>'location',
+            (p_values->>'latitude')::numeric,
+            (p_values->>'longitude')::numeric,
+            (p_values->>'salary_min')::numeric,
+            (p_values->>'salary_max')::numeric,
+            p_values->>'salary_period',
+            COALESCE((p_values->>'salary_visible')::boolean, true),
+            COALESCE((p_values->>'vacancies')::integer, 1),
+            (p_values->>'application_deadline')::date,
+            p_values->>'original_description',
+            p_values->>'role_overview',
+            COALESCE(p_values->'responsibilities', '[]'::jsonb),
+            COALESCE(p_values->'requirements', '[]'::jsonb),
+            COALESCE(p_values->'benefits', '[]'::jsonb),
+            COALESCE((p_values->>'ai_assisted')::boolean, false),
+            v_new_status
+        )
+        RETURNING * INTO v_job;
+
+        RETURN v_job;
+    END IF;
+
+    SELECT *
+    INTO v_job
+    FROM public.job_postings
+    WHERE job_id = p_job_id
+      AND company_id = p_company_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Job posting not found.';
+    END IF;
+
+    IF v_job.status <> p_expected_status THEN
+        RAISE EXCEPTION 'Job posting status changed. Refresh and try again.';
+    END IF;
+
+    IF v_job.status = 'closed' THEN
+        RAISE EXCEPTION 'Closed postings cannot be edited.';
+    END IF;
+
+    v_updates := to_jsonb(v_job) || p_values;
+    v_new_status := v_updates->>'status';
+
+    IF NOT (
+        v_new_status = v_job.status
+        OR (v_job.status = 'draft' AND v_new_status = 'published')
+    ) THEN
+        RAISE EXCEPTION 'Invalid posting status transition.';
+    END IF;
+
+    UPDATE public.job_postings AS j
+    SET
+        title = v_updates->>'title',
+        department = v_updates->>'department',
+        employment_type = v_updates->>'employment_type',
+        work_arrangement = v_updates->>'work_arrangement',
+        location = v_updates->>'location',
+        latitude = (v_updates->>'latitude')::numeric,
+        longitude = (v_updates->>'longitude')::numeric,
+        salary_min = (v_updates->>'salary_min')::numeric,
+        salary_max = (v_updates->>'salary_max')::numeric,
+        salary_period = v_updates->>'salary_period',
+        salary_visible = (v_updates->>'salary_visible')::boolean,
+        vacancies = (v_updates->>'vacancies')::integer,
+        application_deadline = (v_updates->>'application_deadline')::date,
+        original_description = v_updates->>'original_description',
+        role_overview = v_updates->>'role_overview',
+        responsibilities = v_updates->'responsibilities',
+        requirements = v_updates->'requirements',
+        benefits = v_updates->'benefits',
+        ai_assisted = (v_updates->>'ai_assisted')::boolean,
+        status = v_new_status
+    WHERE j.job_id = p_job_id
+      AND j.company_id = p_company_id
+    RETURNING * INTO v_job;
+
+    RETURN v_job;
+END;
+$function$
+"
+"public.set_company_restriction(uuid,text,text)","set_company_restriction(uuid,text,text)",postgres,true,"[""search_path=\""\""""]","{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",false,true,4e3dbd33a8a3ade95f1a60a0bdd801bf,"CREATE OR REPLACE FUNCTION public.set_company_restriction(p_company_id uuid, p_action text, p_reason text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare v_actor uuid:=auth.uid(); v_previous text; v_next text; v_reason text:=nullif(pg_catalog.btrim(p_reason),'');
+begin
+  if v_actor is null or p_company_id is null
+     or p_action not in ('restrict','restore') then raise exception 'Choose a valid Company action.'; end if;
+  if v_reason is null or pg_catalog.length(v_reason) not between 1 and 2000 then
+    raise exception 'A reason of 1 to 2000 characters is required.';
+  end if;
+  perform u.user_id from public.users u where u.user_id=v_actor for update;
+  if not exists (
+    select 1 from public.users u join public.administrator_profiles ap on ap.user_id=u.user_id
+    where u.user_id=v_actor and u.role='administrator'::public.user_role
+      and u.status='active'::public.account_status and ap.can_manage_company_restrictions
+  ) then raise exception 'Company Management permission is required.'; end if;
+  perform c.company_id from public.companies c where c.company_id=p_company_id for update;
+  if not found then raise exception 'Company not found.'; end if;
+  select r.restriction_status into v_previous from public.company_restrictions r
+    where r.company_id=p_company_id for update;
+  if not found then raise exception 'Company restriction record is missing.'; end if;
+  if p_action='restrict' and v_previous='active' then v_next:='restricted';
+  elsif p_action='restore' and v_previous='restricted' then v_next:='active';
+  else raise exception 'Company is already in the requested state.'; end if;
+  update public.company_restrictions set restriction_status=v_next,
+    restriction_reason=case when v_next='restricted' then v_reason else null end,
+    changed_by=v_actor,changed_at=pg_catalog.clock_timestamp()
+    where company_id=p_company_id;
+  insert into public.company_restriction_history(company_id,actor_user_id,action,previous_status,new_status,reason)
+    values(p_company_id,v_actor,case when v_next='restricted' then 'restricted' else 'restored' end,v_previous,v_next,v_reason);
+  insert into public.notifications(user_id,notification_type,title,message)
+    select distinct m.user_id,'company_restriction',
+      case when v_next='restricted' then 'Company access restricted' else 'Company access restored' end,
+      case when v_next='restricted'
+        then pg_catalog.format('Administrative access restrictions were placed on %s. Reason: %s',(select c.company_name from public.companies c where c.company_id=p_company_id),v_reason)
+        else pg_catalog.format('Administrative access restrictions were lifted for %s. Reason: %s',(select c.company_name from public.companies c where c.company_id=p_company_id),v_reason) end
+    from public.company_memberships m where m.company_id=p_company_id;
+  return v_next;
+end;
+$function$
+"
+"public.submit_job_application(uuid,uuid,text)","submit_job_application(uuid,uuid,text)",postgres,true,"[""search_path=\""\""""]","{postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",false,true,2f450529931f0b70f3a37f174a736169,"CREATE OR REPLACE FUNCTION public.submit_job_application(p_job_id uuid, p_resume_id uuid DEFAULT NULL::uuid, p_cover_note text DEFAULT NULL::text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+    v_user_id uuid := auth.uid();
+    v_job public.job_postings%rowtype;
+    v_application_id uuid;
+    v_cover_note text;
+begin
+    -- Require an active Job Seeker, including when a caller retains an old JWT.
+    if v_user_id is null or not exists (
+        select 1
+        from public.users u
+        where u.user_id = v_user_id
+          and u.role = 'job_seeker'::public.user_role
+          and u.status = 'active'::public.account_status
+    ) then
+        raise exception 'An active Job Seeker account is required.';
+    end if;
+
+    -- Serialize submission against the moderation RPC's FOR UPDATE lock on
+    -- this row. A submission already holding this lock completes before the
+    -- restriction commits; later submissions observe and reject the restriction.
+    select *
+    into v_job
+    from public.job_postings j
+    where j.job_id = p_job_id
+    for share;
+
+    if not found then
+        raise exception 'Job posting not found.';
+    end if;
+
+    if v_job.status <> 'published' then
+        raise exception 'This job is not accepting applications.';
+    end if;
+
+    if exists (
+        select 1
+        from public.job_moderation_state moderation
+        where moderation.job_id = v_job.job_id
+          and moderation.moderation_status = 'restricted'
+    ) then
+        raise exception 'This job is restricted and is not accepting applications.';
+    end if;
+
+    if v_job.application_deadline is not null
+       and v_job.application_deadline < current_date then
+        raise exception 'The application deadline has passed.';
+    end if;
+
+    if p_resume_id is not null and not exists (
+        select 1
+        from public.personal_resumes r
+        where r.resume_id = p_resume_id
+          and r.user_id = v_user_id
+    ) then
+        raise exception 'The selected resume does not belong to your account.';
+    end if;
+
+    v_cover_note := nullif(btrim(p_cover_note), '');
+
+    if v_cover_note is not null and length(v_cover_note) > 3000 then
+        raise exception 'Cover note must not exceed 3000 characters.';
+    end if;
+
+    insert into public.job_applications (
+        job_id,
+        applicant_id,
+        resume_id,
+        cover_note,
+        status
+    )
+    values (
+        p_job_id,
+        v_user_id,
+        p_resume_id,
+        v_cover_note,
+        'submitted'
+    )
+    returning application_id into v_application_id;
+
+    insert into public.application_status_history (
+        application_id,
+        previous_status,
+        new_status,
+        changed_by
+    )
+    values (
+        v_application_id,
+        null,
+        'submitted',
+        v_user_id
+    );
+
+    insert into public.notifications (
+        user_id,
+        notification_type,
+        title,
+        message
+    )
+    values (
+        v_job.created_by,
+        'application_received',
+        'New Job Application',
+        'A new application was submitted for ' || v_job.title || '.'
+    );
+
+    return v_application_id;
+end;
+$function$
+"

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/theme/jobmate_theme.dart';
+import '../../shared/widgets/app_workspace.dart';
 import '../jobs/job_display.dart';
 import 'module2_repository.dart';
 import 'job_marketplace_format.dart';
@@ -30,7 +31,7 @@ class BrowseJobCard extends StatelessWidget {
     final salary = marketplaceSalary(job);
     final reason = job.unavailable(availabilityAsOf);
     final metadata = Wrap(
-      spacing: 14,
+      spacing: 16,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
@@ -74,7 +75,11 @@ class BrowseJobCard extends StatelessWidget {
     );
     final pay = Text(
       salary,
-      style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+      style: JobMateTheme.cardTitle.copyWith(
+        fontSize: 18,
+        height: 1.2,
+        color: JobMateTheme.darkTeal,
+      ),
     );
     final action = TextButton.icon(
       onPressed: onDetails,
@@ -82,107 +87,111 @@ class BrowseJobCard extends StatelessWidget {
       icon: const Icon(Icons.chevron_right, size: 16),
       label: const Text('View Details'),
     );
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border.all(color: JobMateTheme.divider),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final wide =
-              constraints.maxWidth >= 700 &&
-              MediaQuery.textScalerOf(context).scale(14) <= 18;
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Column(
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide =
+            box.maxWidth >= 732 &&
+            MediaQuery.textScalerOf(context).scale(14) <= 18;
+        return WorkspaceCard(
+          variant: WorkspaceCardVariant.listing,
+          footer: wide
+              ? null
+              : Align(alignment: AlignmentDirectional.centerEnd, child: action),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide =
+                  constraints.maxWidth >= 700 &&
+                  MediaQuery.textScalerOf(context).scale(14) <= 18;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      logo,
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          logo,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  job.title,
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                                Text(
+                                  job.company,
+                                  style: const TextStyle(
+                                    color: JobMateTheme.body,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: saved
+                                ? 'Unsave job (this session)'
+                                : 'Save job (this session)',
+                            isSelected: saved,
+                            onPressed: onSave,
+                            icon: const Icon(Icons.bookmark_border),
+                            selectedIcon: const Icon(Icons.bookmark),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (wide)
+                        Row(
                           children: [
-                            Text(
-                              job.title,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
+                            Expanded(flex: 3, child: metadata),
+                            const SizedBox(width: 16),
+                            Flexible(
+                              flex: 2,
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: pay,
                               ),
                             ),
-                            Text(
-                              job.company,
-                              style: const TextStyle(color: JobMateTheme.body),
-                            ),
                           ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: saved
-                            ? 'Unsave job (this session)'
-                            : 'Save job (this session)',
-                        isSelected: saved,
-                        onPressed: onSave,
-                        icon: const Icon(Icons.bookmark_border),
-                        selectedIcon: const Icon(Icons.bookmark),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (wide)
-                    Row(
-                      children: [
-                        Expanded(flex: 3, child: metadata),
-                        const SizedBox(width: 16),
-                        Flexible(
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: pay,
+                        )
+                      else ...[
+                        metadata,
+                        const SizedBox(height: JobMateTheme.space8),
+                        pay,
+                        const SizedBox(height: JobMateTheme.space8),
+                        secondaryMetadata,
+                      ],
+                      if (reason != null)
+                        Text(
+                          reason,
+                          style: TextStyle(
+                            color: theme.colorScheme.error,
+                            fontSize: 12,
                           ),
                         ),
-                      ],
-                    )
-                  else ...[
-                    metadata,
-                    const SizedBox(height: 10),
-                    pay,
-                    const SizedBox(height: 10),
-                    secondaryMetadata,
-                  ],
-                  if (reason != null)
-                    Text(
-                      reason,
-                      style: TextStyle(
-                        color: theme.colorScheme.error,
-                        fontSize: 12,
+                    ],
+                  ),
+                  if (wide)
+                    Padding(
+                      padding: const EdgeInsets.only(top: JobMateTheme.space8),
+                      child: Row(
+                        children: [
+                          Expanded(child: secondaryMetadata),
+                          const SizedBox(width: 16),
+                          action,
+                        ],
                       ),
                     ),
                 ],
-              ),
-              if (wide)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Row(
-                    children: [
-                      Expanded(child: secondaryMetadata),
-                      const SizedBox(width: 8),
-                      action,
-                    ],
-                  ),
-                )
-              else
-                Align(alignment: AlignmentDirectional.centerEnd, child: action),
-            ],
-          );
-        },
-      ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }
@@ -192,15 +201,9 @@ class EmploymentTypeBadge extends StatelessWidget {
   final String type;
   @override
   Widget build(BuildContext context) {
-    final color = switch (type) {
-      'full_time' => const Color(0xFF1D4ED8),
-      'part_time' => const Color(0xFF7E22CE),
-      'internship' => const Color(0xFF4338CA),
-      'temporary' => const Color(0xFF92400E),
-      _ => JobMateTheme.darkTeal,
-    };
+    const color = JobMateTheme.secondary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: color.withValues(alpha: .08),
         borderRadius: BorderRadius.circular(6),

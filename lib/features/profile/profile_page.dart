@@ -20,6 +20,10 @@ import 'package:mime/mime.dart';
 
 import 'job_seeker_profile_sections.dart';
 import 'employer_profile_sections.dart';
+import 'account_presentation.dart';
+import 'profile_editor_dialog.dart';
+import '../applications/module2_widgets.dart';
+import '../../shared/theme/jobmate_theme.dart';
 
 enum MyAccountSection { profile, reputation, payment, security, notifications }
 
@@ -405,211 +409,57 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  Widget _buildProfileHeader() {
-    final avatarUrl = _avatarUrl;
-    const accent = Color(0xFF40577D);
-    const accentSoft = Color(0xFFEAF0F8);
-
-    return Column(
-      children: [
-        SizedBox(
-          height: 146,
-          child: Stack(
-            children: [
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: Container(
-                  height: 96,
-                  decoration: BoxDecoration(
-                    color: accent,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Align(
-                    alignment: Alignment.topRight,
-                    child: Padding(
-                      padding: EdgeInsets.all(14),
-                      child: Icon(
-                        Icons.badge_outlined,
-                        color: Colors.white54,
-                        size: 28,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 42,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Tooltip(
-                    message: _canEdit
-                        ? 'Change profile photo'
-                        : 'Profile photo',
-                    child: SizedBox(
-                      width: 96,
-                      height: 96,
-                      child: Stack(
-                        children: [
-                          Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 4),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x220F172A),
-                                  blurRadius: 12,
-                                  offset: Offset(0, 4),
-                                ),
-                              ],
-                            ),
-                            child: ClipOval(
-                              child: avatarUrl == null || avatarUrl.isEmpty
-                                  ? Container(
-                                      color: accentSoft,
-                                      alignment: Alignment.center,
-                                      child: const Icon(
-                                        Icons.person_outline,
-                                        color: accent,
-                                        size: 48,
-                                      ),
-                                    )
-                                  : Image.network(
-                                      avatarUrl,
-                                      width: 96,
-                                      height: 96,
-                                      fit: BoxFit.cover,
-                                      errorBuilder:
-                                          (context, error, stackTrace) =>
-                                              Container(
-                                                color: accentSoft,
-                                                alignment: Alignment.center,
-                                                child: const Icon(
-                                                  Icons.person_outline,
-                                                  color: accent,
-                                                  size: 48,
-                                                ),
-                                              ),
-                                    ),
-                            ),
-                          ),
-                          Positioned(
-                            right: 1,
-                            bottom: 1,
-                            child: Container(
-                              width: 28,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                color: _canEdit
-                                    ? accent
-                                    : const Color(0xFF718096),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 2,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.camera_alt_outlined,
-                                size: 14,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                          Positioned.fill(
-                            child: Material(
-                              type: MaterialType.transparency,
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: _canEdit ? _pickAvatar : null,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Text(
-          _savedName.isEmpty ? 'Personal profile' : _savedName,
-          style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(fontWeight: FontWeight.w700),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 6),
-        Text(
-          _email,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Color(0xFF64748B)),
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            _profileBadge(Icons.badge_outlined, _displayLabel(_role)),
-            _profileBadge(Icons.circle, _displayLabel(_accountStatus)),
-            if (_role != 'job_seeker')
-              _profileBadge(
-                _verificationStatus == 'verified'
-                    ? Icons.verified_outlined
-                    : Icons.pending_outlined,
-                _displayLabel(_verificationStatus),
-              ),
-          ],
-        ),
-        if (_createdAt != null) ...[
-          const SizedBox(height: 12),
-          Text(
-            'Member since ${MaterialLocalizations.of(context).formatMediumDate(_createdAt!.toLocal())}',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _profileBadge(IconData icon, String label) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-    decoration: BoxDecoration(
-      color: const Color(0xFFEAF0F8),
-      borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: const Color(0xFFD7E0EE)),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: const Color(0xFF40577D)),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF334155),
-          ),
-        ),
-      ],
-    ),
+  Widget _buildProfileHeader() => AccountIdentityHeader(
+    name: _savedName,
+    email: _email,
+    role: _displayLabel(_role),
+    status: _displayLabel(_accountStatus),
+    verification: _role == 'job_seeker'
+        ? null
+        : _displayLabel(_verificationStatus),
+    avatarUrl: _avatarUrl,
+    memberSince: _createdAt,
+    onChangePhoto: _canEdit ? _pickAvatar : null,
   );
 
-  void _startEditing() {
-    if (!_canEdit) return;
-
+  Future<void> _startEditing() async {
+    if (!_canEdit || _isEditing) return;
     _nameController.text = _savedName;
     _phoneController.text = _savedPhone;
-
-    setState(() {
-      _isEditing = true;
-    });
+    setState(() => _isEditing = true);
+    await moduleModal<bool>(
+      context,
+      ProfileEditorDialog(
+        title: 'Edit personal details',
+        controllers: [_nameController, _phoneController],
+        fields: [
+          TextField(
+            controller: _nameController,
+            maxLength: 100,
+            keyboardType: TextInputType.name,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(labelText: 'Full Name'),
+          ),
+          TextField(
+            controller: _phoneController,
+            maxLength: 20,
+            keyboardType: TextInputType.phone,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: 'Phone Number (optional)',
+              hintText: '+60123456789',
+            ),
+          ),
+        ],
+        save: () async {
+          await _saveProfile();
+          return !_isEditing;
+        },
+      ),
+      maxWidth: 560,
+    );
+    if (mounted) _cancelEditing();
   }
 
   void _cancelEditing() {
@@ -649,7 +499,7 @@ class _ProfilePageState extends State<ProfilePage> {
           children: [
             const Icon(
               Icons.contact_page_outlined,
-              color: Color(0xFF40577D),
+              color: JobMateTheme.darkTeal,
               size: 24,
             ),
             const SizedBox(width: 10),
@@ -660,12 +510,12 @@ class _ProfilePageState extends State<ProfilePage> {
                   Text(
                     'Personal details',
                     style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 2),
                   const Text(
                     'Your contact information',
-                    style: TextStyle(color: Color(0xFF64748B)),
+                    style: TextStyle(color: JobMateTheme.body),
                   ),
                 ],
               ),
@@ -684,65 +534,12 @@ class _ProfilePageState extends State<ProfilePage> {
         _infoRow('Email address', _email),
         const Divider(height: 1),
 
-        if (_isEditing) ...[
-          TextField(
-            controller: _nameController,
-            enabled: _canEdit,
-            decoration: const InputDecoration(
-              labelText: 'Full Name',
-              border: OutlineInputBorder(),
-            ),
-            keyboardType: TextInputType.name,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            maxLength: 100,
-          ),
-
-          const SizedBox(height: 16),
-
-          TextField(
-            controller: _phoneController,
-            enabled: _canEdit,
-            decoration: const InputDecoration(
-              labelText: 'Phone Number (optional)',
-              hintText: '+60123456789',
-              border: OutlineInputBorder(),
-            ),
-            keyboardType: TextInputType.phone,
-            textInputAction: TextInputAction.done,
-            maxLength: 20,
-          ),
-
-          const SizedBox(height: 20),
-
-          ResponsiveGrid(
-            minItemWidth: 200,
-            maxColumns: 2,
-            spacing: 12,
-            children: [
-              OutlinedButton(
-                onPressed: _isBusy ? null : _cancelEditing,
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: _canEdit ? _saveProfile : null,
-                child: const Text('Save Changes'),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 12),
-        ] else ...[
-          _infoRow(
-            'Full name',
-            _savedName.isEmpty ? 'Not provided' : _savedName,
-          ),
-          const Divider(height: 1),
-          _infoRow(
-            'Phone number',
-            _savedPhone.isEmpty ? 'Not provided' : _savedPhone,
-          ),
-        ],
+        _infoRow('Full name', _savedName.isEmpty ? 'Not provided' : _savedName),
+        const Divider(height: 1),
+        _infoRow(
+          'Phone number',
+          _savedPhone.isEmpty ? 'Not provided' : _savedPhone,
+        ),
 
         if (_accountStatus != 'active')
           const Padding(
@@ -1028,7 +825,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final selectedSection = sections.contains(_selectedSection)
         ? _selectedSection
         : MyAccountSection.profile;
-    return IndexedStack(
+    return AccountSectionStack(
       index: sections.indexOf(selectedSection),
       children: [
         for (final section in sections)
@@ -1050,9 +847,11 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Widget _buildSectionNavigation(double width) {
     final sections = _sections;
-    if (width < 760) {
+    if (width < 760 * MediaQuery.textScalerOf(context).scale(14) / 14) {
       return DropdownButtonFormField<MyAccountSection>(
-        key: const ValueKey('my-account-mobile-section-navigation'),
+        key: ValueKey(
+          'my-account-mobile-section-navigation-${_selectedSection.name}',
+        ),
         initialValue: sections.contains(_selectedSection)
             ? _selectedSection
             : MyAccountSection.profile,
@@ -1087,6 +886,13 @@ class _ProfilePageState extends State<ProfilePage> {
               ListTile(
                 key: ValueKey('my-account-nav-${section.name}'),
                 selected: section == _selectedSection,
+                selectedTileColor: JobMateTheme.teal50,
+                selectedColor: JobMateTheme.darkTeal,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    JobMateTheme.controlRadius,
+                  ),
+                ),
                 leading: Icon(section.icon),
                 title: Text(section.label),
                 onTap: _isBusy ? null : () => _selectSection(section),
@@ -1120,15 +926,11 @@ class _ProfilePageState extends State<ProfilePage> {
         accountAvatarUrl: _avatarUrl,
         navigationLocked: _isBusy || _isEditing,
         child: WorkspaceContent(
-          maxWidth: 1180,
+          widthPolicy: ContentWidth.fluid,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const ProfileHeading(
-                title: 'My Account',
-                description: 'Manage your profile, security and role-specific account details.',
-                icon: Icons.account_circle_outlined,
-              ),
+              const PageHeading(title: 'My Account', description: ''),
               if (_loadError != null)
                 WorkspaceCard(
                   title: 'Account unavailable',
@@ -1144,13 +946,12 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 )
               else ...[
-                WorkspaceCard(
-                  title: 'Account overview',
-                  child: _buildProfileHeader(),
-                ),
+                _buildProfileHeader(),
                 const SizedBox(height: 20),
                 LayoutBuilder(
-                  builder: (context, constraints) => constraints.maxWidth >= 760
+                  builder: (context, constraints) =>
+                      constraints.maxWidth >=
+                          760 * MediaQuery.textScalerOf(context).scale(14) / 14
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [

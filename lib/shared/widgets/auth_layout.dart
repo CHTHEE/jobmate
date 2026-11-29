@@ -1,15 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import 'auth_style.dart';
 import 'mobile_back_action.dart';
 import 'responsive_layout.dart';
+import 'public_product_intro.dart';
+import '../theme/jobmate_theme.dart';
+import '../navigation/app_routes.dart';
 
 class AuthLayout extends StatelessWidget {
   final Widget child;
   final bool branded;
   final bool showMobileBackButton;
   final double contentMaxWidth;
+  final bool showRegistrationLink;
 
   const AuthLayout({
     super.key,
@@ -17,6 +22,7 @@ class AuthLayout extends StatelessWidget {
     this.branded = false,
     this.showMobileBackButton = false,
     this.contentMaxWidth = 384,
+    this.showRegistrationLink = false,
   });
 
   @override
@@ -47,95 +53,143 @@ class AuthLayout extends StatelessWidget {
     return Theme(
       data: AuthStyle.theme(context),
       child: Material(
-        color: AuthStyle.background,
+        color: JobMateTheme.background,
         child: SafeArea(
           child: LayoutBuilder(
-            builder: (context, constraints) {
-              final desktop =
-                  ResponsiveLayout.forWidth(constraints.maxWidth) ==
-                  JobMateScreenSize.expanded;
-              final pagePadding = ResponsiveLayout.pagePaddingForWidth(
-                constraints.maxWidth,
+            builder: (context, box) {
+              final wide =
+                  contentMaxWidth <= 480 &&
+                  box.maxWidth >=
+                      1000 * MediaQuery.textScalerOf(context).scale(14) / 14;
+              final padding = box.maxWidth < 600 ? 20.0 : 40.0;
+              final form = Container(
+                padding: EdgeInsets.all(wide ? 32 : 24),
+                decoration: BoxDecoration(
+                  color: JobMateTheme.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: JobMateTheme.divider),
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: contentMaxWidth),
+                  child: child,
+                ),
               );
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (desktop)
-                    SizedBox(
-                      width: 420,
-                      child: Material(
-                        color: AuthStyle.darkTeal,
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 40,
-                            vertical: 40,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const AuthWordmark(light: true),
-                              const SizedBox(height: 100),
-                              const Text(
-                                'Your next chapter\nstarts here.',
-                                style: TextStyle(
-                                  fontFamily: 'DM Serif Display',
-                                  fontFamilyFallback: ['Georgia', 'serif'],
-                                  fontSize: 30,
-                                  height: 1.375,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              Text(
-                                'AI-assisted recruitment and workforce management. Connect talent with opportunity through JobMate.',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  height: 1.625,
-                                  color: Colors.white.withValues(alpha: 0.85),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+              return SingleChildScrollView(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1440),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: padding,
+                        vertical: 24,
                       ),
-                    ),
-                  Expanded(
-                    child: Center(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: pagePadding.left,
-                          vertical: desktop ? 40 : pagePadding.top + 16,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: contentMaxWidth,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (!desktop ||
-                                  (showMobileBackButton && !kIsWeb)) ...[
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (box.maxWidth <
+                              600 *
+                                  MediaQuery.textScalerOf(context).scale(14) /
+                                  14)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
                                 Row(
                                   children: [
                                     if (showMobileBackButton && !kIsWeb) ...[
                                       const MobileBackAction(),
                                       const SizedBox(width: 8),
                                     ],
-                                    if (!desktop)
-                                      const Flexible(child: AuthWordmark()),
+                                    const Expanded(child: AuthWordmark()),
                                   ],
                                 ),
-                                SizedBox(height: desktop ? 16 : 40),
+                                if (showRegistrationLink)
+                                  Align(
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: TextButton(
+                                      onPressed: () =>
+                                          context.push<void>(AppRoutes.signUp),
+                                      child: const Text('Create account'),
+                                    ),
+                                  ),
                               ],
-                              child,
-                            ],
+                            )
+                          else
+                            Row(
+                              children: [
+                                if (showMobileBackButton && !kIsWeb) ...[
+                                  const MobileBackAction(),
+                                  const SizedBox(width: 8),
+                                ],
+                                const Expanded(child: AuthWordmark()),
+                                if (showRegistrationLink)
+                                  TextButton(
+                                    onPressed: () =>
+                                        context.push<void>(AppRoutes.signUp),
+                                    child: const Text('Create account'),
+                                  ),
+                              ],
+                            ),
+                          SizedBox(height: wide ? 56 : 32),
+                          if (wide)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Expanded(
+                                  flex: 6,
+                                  child: PublicProductIntro(),
+                                ),
+                                const SizedBox(width: 56),
+                                Expanded(flex: 4, child: form),
+                              ],
+                            )
+                          else
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const PublicProductIntro(compact: true),
+                                const SizedBox(height: 28),
+                                Center(child: form),
+                              ],
+                            ),
+                          SizedBox(height: wide ? 56 : 32),
+                          const Divider(height: 1),
+                          const PublicProductFeatures(),
+                          const Divider(height: 1),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 20),
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 24,
+                              runSpacing: 12,
+                              children: [
+                                const Text(
+                                  'JobMate · Recruitment and workforce management',
+                                  style: JobMateTheme.metadata,
+                                ),
+                                Wrap(
+                                  spacing: 12,
+                                  children: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          context.push<void>(AppRoutes.terms),
+                                      child: const Text('Terms'),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          context.push<void>(AppRoutes.privacy),
+                                      child: const Text('Privacy'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ),
-                ],
+                ),
               );
             },
           ),

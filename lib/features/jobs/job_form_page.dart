@@ -1173,9 +1173,7 @@ class JobFormPageState extends State<JobFormPage> {
       final close = status == 'published'
           ? TextButton.icon(
               onPressed: protected ? _closeJob : null,
-              style: TextButton.styleFrom(
-                foregroundColor: Theme.of(context).colorScheme.error,
-              ),
+              style: JobMateTheme.destructiveActionStyle(context),
               icon: const Icon(Icons.close, size: 18),
               label: const Text('Close Job'),
             )
@@ -1226,27 +1224,14 @@ class JobFormPageState extends State<JobFormPage> {
                 status == 'published' ? 'Save Changes' : 'Publish Job',
               ),
             );
-      if (box.maxWidth <
-          900 * MediaQuery.textScalerOf(context).scale(14) / 14) {
-        return Wrap(
-          spacing: 12,
-          runSpacing: 10,
-          children: [?close, ?draft, preview, cancel, ?primary],
-        );
-      }
-      return Row(
-        children: [
-          ?close,
-          if (close != null) const SizedBox(width: 12),
-          ?draft,
-          const SizedBox(width: 12),
-          const Spacer(),
-          preview,
-          const SizedBox(width: 12),
-          cancel,
-          const SizedBox(width: 12),
-          ?primary,
-        ],
+      // Wrap according to actual label widths, including font fallback and
+      // accessibility scaling, rather than guessing a row breakpoint.
+      return Wrap(
+        alignment: WrapAlignment.end,
+        spacing: JobMateTheme.actionGap,
+        runSpacing: JobMateTheme.actionGap,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [?close, ?draft, preview, cancel, ?primary],
       );
     },
   );
@@ -1595,7 +1580,7 @@ class JobFormPageState extends State<JobFormPage> {
     child: loading && !_creating
         ? const Center(child: CircularProgressIndicator())
         : WorkspaceContent(
-            maxWidth: 880,
+            widthPolicy: ContentWidth.detail,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

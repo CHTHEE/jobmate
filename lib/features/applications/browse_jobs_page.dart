@@ -105,13 +105,14 @@ class _BrowseJobsPageState extends State<BrowseJobsPage> {
           ),
         ],
         child: WorkspaceContent(
-          maxWidth: double.infinity,
+          widthPolicy: ContentWidth.fluid,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const PageHeading(
-                title: 'Find your next opportunity',
-                description: 'Explore published jobs and find your next role.',
+                title: 'Find your next role',
+                description:
+                    'Compare the work, the place and the pay. Find what fits.',
               ),
               ExpandableFilterBar(
                 search: TextField(

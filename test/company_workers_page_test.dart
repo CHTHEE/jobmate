@@ -1,3 +1,5 @@
+import 'support/workspace_navigation_test_helper.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -88,10 +90,7 @@ void main() {
     await tester.enterText(search, 'nobody');
     await tester.pumpAndSettle();
     expect(find.text('No matching workers'), findsOneWidget);
-    final filters = find.byKey(const ValueKey('workspace-filters-toggle'));
-    await tester.ensureVisible(filters);
-    await tester.tap(filters);
-    await tester.pumpAndSettle();
+    await toggleWorkspaceFilters(tester);
     await tester.ensureVisible(find.text('Clear filters'));
     await tester.tap(find.text('Clear filters'));
     await tester.pumpAndSettle();

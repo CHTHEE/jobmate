@@ -94,6 +94,7 @@ void main() {
       }
 
       await openMenu();
+      expect(menuText('View Applicants'), findsNothing);
       expect(menuText('My Job Postings'), findsOneWidget);
       expect(find.byKey(dot), findsNothing);
       expect(inCard(first, '1 new'), findsNothing);
@@ -135,7 +136,11 @@ void main() {
       expect(inCard(second, '999+ new'), findsNothing);
       await openMenu();
       expect(find.byKey(dot), findsNothing);
-      expect(menuText('My Job Postings'), findsOneWidget);
+      final destination = menuText('My Job Postings');
+      await tester.ensureVisible(destination);
+      await tester.tap(destination);
+      await tester.pumpAndSettle();
+      expect(inCard(second, 'View Applicants'), findsOneWidget);
       expect(tester.takeException(), isNull);
       semantics.dispose();
     });

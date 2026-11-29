@@ -6,12 +6,12 @@ import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/jobs/employer_job_card.dart';
 import 'package:jobmate/features/jobs/job_form_route.dart';
 import 'package:jobmate/features/jobs/job_form_page.dart';
-import 'package:jobmate/features/jobs/job_postings_page.dart';
 import 'package:jobmate/features/jobs/job_preview.dart';
+import 'package:jobmate/features/jobs/job_postings_page.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
 
 import 'job_postings_test.dart'
-    show TestJobs, completeJob, field, openPostingFilters;
+    show TestJobs, completeJob, field, openPostingFilters, tapPostingMenuAction;
 
 Map<String, dynamic> posting(String id, String status) => {
   ...completeJob(),
@@ -56,6 +56,7 @@ void main() {
         MaterialApp(home: JobPostingsPage(repository: repo)),
       );
       await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'All (3)'), findsNothing);
       await openPostingFilters(tester);
       expect(
         tester
@@ -300,8 +301,7 @@ void main() {
       expect(find.text('Applicants live'), findsOneWidget);
       await tester.tap(find.text('Applicants live'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Edit'));
-      await tester.tap(find.text('Edit'));
+      await tapPostingMenuAction(tester, 'Edit Job');
       await tester.pumpAndSettle();
       expect(
         tester.widget<JobFormPage>(find.byType(JobFormPage)).jobId,
@@ -372,13 +372,18 @@ void main() {
           find.textContaining('You can still review existing applicants.'),
           status == 'published' ? findsOneWidget : findsNothing,
         );
-        for (final label in [
-          'View Applicants',
-          status == 'closed' ? 'View' : 'Edit',
-        ]) {
-          await tester.ensureVisible(find.text(label));
-          await tester.tap(find.text(label));
-        }
+        final edit = find.byKey(const ValueKey('posting-edit'));
+        expect(tester.widget<OutlinedButton>(edit).onPressed, isNotNull);
+        expect(find.text(status == 'closed' ? 'View' : 'Edit'), findsOneWidget);
+        expect(find.byKey(const ValueKey('posting-action-menu')), findsNothing);
+        expect(find.text('Preview Job'), findsNothing);
+        expect(find.text('Publish Job'), findsNothing);
+        expect(find.text('Close Job'), findsNothing);
+        await tester.ensureVisible(find.text('View Applicants'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('View Applicants'));
+        await tester.tap(edit);
+        await tester.pumpAndSettle();
       }
       expect(calls.where((value) => value == 'applicants').length, 3);
       expect(calls.where((value) => value == 'edit').length, 3);

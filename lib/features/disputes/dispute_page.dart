@@ -977,7 +977,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         return 'You are not authorized to view every case in this Related Group.';
       }
       if (error.code == 'PGRST202') {
-        return 'The Related Cases read RPC is unavailable. Verify the deployed backend contract.';
+        return 'Related cases are temporarily unavailable. Try again or contact support.';
       }
     }
     if (error is FormatException) {
@@ -1376,7 +1376,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                 );
               },
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Row(
               children: [
                 const Icon(Icons.schedule_outlined, size: 18),
@@ -1480,7 +1480,6 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                         ResponsiveGrid(
                           minItemWidth: 420,
                           maxColumns: 2,
-                          equalRowHeight: true,
                           children: [for (final row in rows) _disputeCard(row)],
                         ),
                       if (widget.admin && widget.groupedList && rows.isNotEmpty)

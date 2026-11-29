@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../applications/module2_widgets.dart';
@@ -341,12 +342,12 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                widget.history ? 'Attendance History' : 'My Work Shifts',
-                style: Theme.of(context).textTheme.headlineMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
+              PageHeading(
+                title: widget.history ? 'Attendance History' : 'My Work Shifts',
+                description: widget.history
+                    ? 'Your recorded working day'
+                    : 'Your schedule, attendance and next steps',
               ),
-              const SizedBox(height: 8),
               if (widget.history) ...[
                 const Text(
                   'Review past shifts, recorded attendance and employer verification.',
@@ -356,7 +357,7 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
               const Text('All times are Malaysia time (MYT, UTC+08:00).'),
               const SizedBox(height: 12),
               if (!widget.history) ...[
-                const _WorkerShiftAvailabilityBanner(),
+                _WorkerShiftAvailabilityBanner(compact: state.rows.isNotEmpty),
                 const SizedBox(height: 12),
               ],
               if (!state.loading && state.error == null)
@@ -471,7 +472,7 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
               const SizedBox(height: 8),
               if (!widget.history)
                 const Text(
-                  'Check in, then check out when work finishes. GPS can be retried or skipped; its capture status is retained.',
+                  'Check in when work starts and check out when it finishes. Location capture can be retried or skipped.',
                 ),
               const SizedBox(height: 8),
               if (widget.repository.actionMessage != null &&
@@ -1221,7 +1222,8 @@ String _malaysiaTime(DateTime timestamp) {
 }
 
 class _WorkerShiftAvailabilityBanner extends StatelessWidget {
-  const _WorkerShiftAvailabilityBanner();
+  const _WorkerShiftAvailabilityBanner({this.compact = false});
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1244,13 +1246,14 @@ class _WorkerShiftAvailabilityBanner extends StatelessWidget {
                 'Work shifts are for Part-Time and Temporary jobs',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
-              const SizedBox(height: 4),
-              Text(
-                "If you're hired for a Part-Time or Temporary job, your employer can schedule shifts here. "
-                'Your assigned shifts and attendance actions will appear below.',
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: JobMateTheme.body),
-              ),
+              if (!compact) const SizedBox(height: 4),
+              if (!compact)
+                Text(
+                  "If you're hired for a Part-Time or Temporary job, your employer can schedule shifts here. "
+                  'Your assigned shifts and attendance actions will appear below.',
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: JobMateTheme.body),
+                ),
             ],
           ),
         ),

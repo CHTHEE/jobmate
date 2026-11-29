@@ -1,0 +1,237 @@
+signature,owner,security_definer,function_settings,authenticated_execute,anon_execute,body_md5,function_definition
+"respond_to_job_application(uuid,text)",postgres,true,"[""search_path=\""\""""]",true,false,67244f33cf37ee74e184590ff8ff0314,"CREATE OR REPLACE FUNCTION public.respond_to_job_application(p_application_id uuid, p_action text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_actor_id uuid := auth.uid();
+    v_application public.job_applications%ROWTYPE;
+    v_job public.job_postings%ROWTYPE;
+    v_new_status text;
+BEGIN
+    -- Lock the application to prevent concurrent changes.
+    SELECT *
+    INTO v_application
+    FROM public.job_applications a
+    WHERE a.application_id = p_application_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Application not found.';
+    END IF;
+
+    -- Only the applicant may respond.
+    IF v_actor_id IS NULL
+       OR v_application.applicant_id <> v_actor_id
+       OR NOT EXISTS (
+           SELECT 1
+           FROM public.users u
+           WHERE u.user_id = v_actor_id
+             AND u.role = 'job_seeker'::public.user_role
+             AND u.status = 'active'::public.account_status
+       )
+    THEN
+        RAISE EXCEPTION
+            'You are not authorized to manage this application.';
+    END IF;
+
+    -- Validate the requested action and current status.
+    IF p_action = 'accept_offer'
+       AND v_application.status = 'offered' THEN
+        v_new_status := 'hired';
+
+    ELSIF p_action = 'decline_offer'
+       AND v_application.status = 'offered' THEN
+        v_new_status := 'declined';
+
+    ELSIF p_action = 'withdraw'
+       AND v_application.status IN (
+           'submitted',
+           'shortlisted',
+           'interview',
+           'offered'
+       ) THEN
+        v_new_status := 'withdrawn';
+
+    ELSE
+        RAISE EXCEPTION
+            'This action is not allowed for the current application status.';
+    END IF;
+
+    -- Retrieve job details for the notification.
+    SELECT *
+    INTO v_job
+    FROM public.job_postings j
+    WHERE j.job_id = v_application.job_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Job posting not found.';
+    END IF;
+
+    -- Update application.
+    UPDATE public.job_applications
+    SET
+        status = v_new_status,
+        updated_at = now(),
+        withdrawn_at = CASE
+            WHEN v_new_status = 'withdrawn' THEN now()
+            ELSE withdrawn_at
+        END
+    WHERE application_id = p_application_id;
+
+    -- Record status history.
+    INSERT INTO public.application_status_history (
+        application_id,
+        previous_status,
+        new_status,
+        changed_by
+    )
+    VALUES (
+        p_application_id,
+        v_application.status,
+        v_new_status,
+        v_actor_id
+    );
+
+    -- Notify the employer who created the job.
+    INSERT INTO public.notifications (
+        user_id,
+        notification_type,
+        title,
+        message
+    )
+    VALUES (
+        v_job.created_by,
+        'application_' || v_new_status,
+        'Application Response',
+        'An applicant for '
+            || v_job.title
+            || ' has '
+            || CASE v_new_status
+                WHEN 'hired' THEN 'accepted the job offer'
+                WHEN 'declined' THEN 'declined the job offer'
+                WHEN 'withdrawn' THEN 'withdrawn their application'
+               END
+            || '.'
+    );
+
+    RETURN v_new_status;
+END;
+$function$
+"
+"update_job_application_status(uuid,text,text)",postgres,true,"[""search_path=\""\""""]",true,false,f9793b3e0ddbc884f96fd10434fb2426,"CREATE OR REPLACE FUNCTION public.update_job_application_status(p_application_id uuid, p_new_status text, p_note text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+    v_actor_id uuid := auth.uid();
+    v_application public.job_applications%ROWTYPE;
+    v_job public.job_postings%ROWTYPE;
+    v_note text;
+BEGIN
+    -- Lock the application to prevent concurrent status changes.
+    SELECT *
+    INTO v_application
+    FROM public.job_applications a
+    WHERE a.application_id = p_application_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Application not found.';
+    END IF;
+
+    -- Identify the job and its company.
+    SELECT *
+    INTO v_job
+    FROM public.job_postings j
+    WHERE j.job_id = v_application.job_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Job posting not found.';
+    END IF;
+
+    -- Reuse existing employer/company authorization.
+    IF v_actor_id IS NULL
+       OR NOT public.can_manage_company_jobs(v_job.company_id) THEN
+        RAISE EXCEPTION
+            'You are not authorized to manage this application.';
+    END IF;
+
+    -- Only allow supported employer actions.
+    IF p_new_status IS NULL OR p_new_status NOT IN (
+        'shortlisted',
+        'interview',
+        'offered',
+        'rejected'
+    ) THEN
+        RAISE EXCEPTION 'Invalid employer application status.';
+    END IF;
+
+    -- Enforce valid transitions.
+    IF NOT (
+        (v_application.status = 'submitted'
+            AND p_new_status IN ('shortlisted', 'rejected'))
+        OR
+        (v_application.status = 'shortlisted'
+            AND p_new_status IN ('interview', 'rejected'))
+        OR
+        (v_application.status = 'interview'
+            AND p_new_status IN ('offered', 'rejected'))
+    ) THEN
+        RAISE EXCEPTION
+            'This application status transition is not allowed.';
+    END IF;
+
+    v_note := NULLIF(BTRIM(p_note), '');
+
+    IF v_note IS NOT NULL AND LENGTH(v_note) > 2000 THEN
+        RAISE EXCEPTION 'Status note must not exceed 2000 characters.';
+    END IF;
+
+    -- Update the application.
+    UPDATE public.job_applications
+    SET
+        status = p_new_status,
+        updated_at = now()
+    WHERE application_id = p_application_id;
+
+    -- Record the status history.
+    INSERT INTO public.application_status_history (
+        application_id,
+        previous_status,
+        new_status,
+        changed_by,
+        note
+    )
+    VALUES (
+        p_application_id,
+        v_application.status,
+        p_new_status,
+        v_actor_id,
+        v_note
+    );
+
+    -- Notify the applicant.
+    INSERT INTO public.notifications (
+        user_id,
+        notification_type,
+        title,
+        message
+    )
+    VALUES (
+        v_application.applicant_id,
+        'application_' || p_new_status,
+        'Application Status Updated',
+        'Your application for '
+            || v_job.title
+            || ' is now '
+            || INITCAP(p_new_status)
+            || '.'
+    );
+END;
+$function$
+"

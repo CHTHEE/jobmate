@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/shared/widgets/app_workspace.dart';
+import 'package:jobmate/shared/widgets/responsive_layout.dart';
 import 'package:jobmate/features/applications/module2_repository.dart';
 import 'package:jobmate/features/applications/my_applications_repository.dart';
 import 'package:jobmate/features/home/dashboard_content.dart';
@@ -280,7 +281,7 @@ void _jobSeekerDashboardTests() {
   );
 
   testWidgets(
-    'dashboard centers in the main pane and cards reflow at narrow large text',
+    'dashboard fills the main pane and cards reflow at narrow large text',
     (tester) async {
       const title = 'Customer operations and community support coordinator';
       const location =
@@ -307,7 +308,13 @@ void _jobSeekerDashboardTests() {
             )
             .first,
       );
-      expect(profile.width, closeTo(1200, 1));
+      expect(
+        profile.width,
+        closeTo(
+          pane.width - ResponsiveLayout.pagePaddingForWidth(1760).horizontal,
+          1,
+        ),
+      );
       expect(profile.left - pane.left, closeTo(pane.right - profile.right, 1));
       final firstJob = find.text(title);
       final secondJob = find.text('Second recommendation');
@@ -326,8 +333,8 @@ void _jobSeekerDashboardTests() {
         tester.getRect(firstJob).right,
         lessThan(tester.getRect(match).left),
       );
-      final work = find.text('My Work');
-      final reputation = find.text('My Reputation');
+      final work = find.text('My work');
+      final reputation = find.text('My reputation');
       expect(
         tester.getTopLeft(work).dy,
         closeTo(tester.getTopLeft(reputation).dy, 1),

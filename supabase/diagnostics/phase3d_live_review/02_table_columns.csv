@@ -1,0 +1,81 @@
+table_name,ordinal_position,column_name,data_type,is_nullable,column_default
+companies,1,company_id,uuid,NO,gen_random_uuid()
+companies,2,company_name,character varying,NO,null
+companies,3,company_description,text,YES,null
+companies,4,industry,character varying,YES,null
+companies,5,location,character varying,YES,null
+companies,6,latitude,numeric,YES,null
+companies,7,longitude,numeric,YES,null
+companies,8,verification_status,USER-DEFINED,NO,null
+companies,9,created_by,uuid,NO,null
+companies,10,created_at,timestamp with time zone,NO,now()
+companies,11,updated_at,timestamp with time zone,NO,now()
+companies,12,registration_number,character varying,YES,null
+companies,13,established_year,smallint,YES,null
+companies,14,website_url,text,YES,null
+companies,15,contact_email,character varying,YES,null
+companies,16,contact_phone,character varying,YES,null
+companies,17,logo_storage_path,text,YES,null
+company_restrictions,1,company_id,uuid,NO,null
+company_restrictions,2,restriction_status,text,NO,'active'::text
+company_restrictions,3,restriction_reason,text,YES,null
+company_restrictions,4,changed_by,uuid,YES,null
+company_restrictions,5,changed_at,timestamp with time zone,NO,clock_timestamp()
+job_applications,1,application_id,uuid,NO,gen_random_uuid()
+job_applications,2,job_id,uuid,NO,null
+job_applications,3,applicant_id,uuid,NO,null
+job_applications,4,resume_id,uuid,YES,null
+job_applications,5,cover_note,text,YES,null
+job_applications,6,status,text,NO,'submitted'::text
+job_applications,7,applied_at,timestamp with time zone,NO,now()
+job_applications,8,updated_at,timestamp with time zone,NO,now()
+job_applications,9,withdrawn_at,timestamp with time zone,YES,null
+job_postings,1,job_id,uuid,NO,gen_random_uuid()
+job_postings,2,company_id,uuid,NO,null
+job_postings,3,created_by,uuid,NO,null
+job_postings,4,title,character varying,NO,null
+job_postings,5,department,character varying,YES,null
+job_postings,6,employment_type,text,NO,null
+job_postings,7,work_arrangement,text,NO,null
+job_postings,8,location,text,YES,null
+job_postings,9,latitude,numeric,YES,null
+job_postings,10,longitude,numeric,YES,null
+job_postings,11,salary_min,numeric,YES,null
+job_postings,12,salary_max,numeric,YES,null
+job_postings,13,salary_period,text,YES,null
+job_postings,14,salary_visible,boolean,NO,true
+job_postings,15,vacancies,integer,NO,1
+job_postings,16,application_deadline,date,YES,null
+job_postings,17,original_description,text,YES,null
+job_postings,18,role_overview,text,YES,null
+job_postings,19,responsibilities,jsonb,NO,'[]'::jsonb
+job_postings,20,requirements,jsonb,NO,'[]'::jsonb
+job_postings,21,benefits,jsonb,NO,'[]'::jsonb
+job_postings,22,ai_assisted,boolean,NO,false
+job_postings,23,status,text,NO,'draft'::text
+job_postings,24,created_at,timestamp with time zone,NO,now()
+job_postings,25,published_at,timestamp with time zone,YES,null
+job_postings,26,updated_at,timestamp with time zone,NO,now()
+work_assignment_creation_requests,1,request_id,uuid,NO,gen_random_uuid()
+work_assignment_creation_requests,2,actor_id,uuid,NO,null
+work_assignment_creation_requests,3,application_id,uuid,NO,null
+work_assignment_creation_requests,4,company_id,uuid,NO,null
+work_assignment_creation_requests,5,scheduled_start,timestamp with time zone,NO,null
+work_assignment_creation_requests,6,scheduled_end,timestamp with time zone,NO,null
+work_assignment_creation_requests,7,workplace_location,text,NO,null
+work_assignment_creation_requests,8,assignment_id,uuid,YES,null
+work_assignment_creation_requests,9,created_at,timestamp with time zone,NO,now()
+work_assignments,1,assignment_id,uuid,NO,gen_random_uuid()
+work_assignments,2,application_id,uuid,NO,null
+work_assignments,3,job_id,uuid,NO,null
+work_assignments,4,worker_id,uuid,NO,null
+work_assignments,5,company_id,uuid,NO,null
+work_assignments,6,scheduled_start,timestamp with time zone,NO,null
+work_assignments,7,scheduled_end,timestamp with time zone,NO,null
+work_assignments,8,workplace_location,text,NO,null
+work_assignments,9,status,text,NO,'scheduled'::text
+work_assignments,10,verification_status,text,NO,'not_submitted'::text
+work_assignments,11,created_by,uuid,NO,null
+work_assignments,12,created_at,timestamp with time zone,NO,now()
+work_assignments,13,updated_at,timestamp with time zone,NO,now()
+work_assignments,14,verified_at,timestamp with time zone,YES,null

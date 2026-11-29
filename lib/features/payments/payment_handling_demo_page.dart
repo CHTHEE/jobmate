@@ -281,7 +281,7 @@ class _PaymentHandlingDemoPageState extends State<PaymentHandlingDemoPage> {
             Card(
               color: const Color(0xFFFFF3CD),
               child: const Padding(
-                padding: EdgeInsets.all(14),
+                padding: EdgeInsets.all(16),
                 child: Text(
                   'DEBUG DEMO ONLY · Synthetic Application, Offer, Shift and Attendance · Demo Payment — Simulated · No Supabase, Billplz or real wage transfer.',
                 ),
@@ -302,7 +302,7 @@ class _PaymentHandlingDemoPageState extends State<PaymentHandlingDemoPage> {
             const SizedBox(height: 12),
             Card(
               child: Padding(
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

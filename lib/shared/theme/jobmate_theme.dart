@@ -2,24 +2,33 @@ import 'package:flutter/material.dart';
 
 /// Shared visual tokens. Feature-specific status meanings stay in their widgets.
 abstract final class JobMateTheme {
-  static const primary = Color(0xFF14B8A6);
-  static const darkTeal = Color(0xFF0F766E);
-  static const teal50 = Color(0xFFF0FDFA);
-  static const teal100 = Color(0xFFCCFBF1);
-  static const teal200 = Color(0xFF99F6E4);
-  static const teal300 = Color(0xFF5EEAD4);
-  static const teal400 = Color(0xFF2DD4BF);
-  static const teal800 = Color(0xFF115E59);
-  static const teal900 = Color(0xFF134E4A);
-  static const teal = Color(0xFF0D9488);
-  static const background = Color(0xFFF8FAFC);
-  static const heading = Color(0xFF0F172A);
-  static const body = Color(0xFF64748B);
-  static const border = Color(0xFFCBD5E1);
-  static const divider = Color(0xFFE2E8F0);
+  // Keep established aliases so feature widgets share one evolving palette.
+  static const primary = Color(0xFF397052);
+  static const darkTeal = Color(0xFF23513D);
+  static const teal50 = Color(0xFFF1F6EC);
+  static const teal100 = Color(0xFFE3EED8);
+  static const teal200 = Color(0xFFCDDFBB);
+  static const teal300 = Color(0xFFAAC89A);
+  static const teal400 = Color(0xFF7FA974);
+  static const teal800 = Color(0xFF244A36);
+  static const teal900 = Color(0xFF173E31);
+  static const teal = Color(0xFF397052);
+  static const background = Color(0xFFF5F5F0);
+  static const heading = Color(0xFF202D28);
+  static const secondary = Color(0xFF526159);
+  static const navigation = Color(0xFF173E31);
+  static const onNavigation = Color(0xFFF1F5EA);
+  static const navigationMuted = Color(0xFFBECEC1);
+  static const highlight = Color(0xFFD4EC8E);
+  static const surface = Color(0xFFFFFFFF);
+  // Keep body as the metadata alias used by existing feature widgets.
+  static const body = Color(0xFF65726A);
+  static const border = Color(0xFFC8D0C7);
+  static const divider = Color(0xFFE0E4DB);
   static const error = Color(0xFFDC2626);
   static const applicantNotification = Color(0xFFDC3545);
   static const controlRadius = 8.0;
+  static const cardRadius = 12.0;
   static const dialogRadius = 16.0;
   static const sidebarWidth = 240.0;
   static const contentMaxWidth = 1280.0;
@@ -28,9 +37,69 @@ abstract final class JobMateTheme {
   static const space8 = 8.0;
   static const space12 = 12.0;
   static const space16 = 16.0;
+  static const space20 = 20.0;
   static const space24 = 24.0;
   static const space32 = 32.0;
   static const space48 = 48.0;
+  static const actionHeight = 48.0;
+  static const actionGap = space8;
+  static const fieldGap = space16;
+
+  /// Semantic roles shared by the theme and numeric presentation widgets.
+  static const pageHeading = TextStyle(
+    fontFamily: 'Outfit',
+    fontSize: 28,
+    fontWeight: FontWeight.w500,
+    height: 36 / 28,
+    color: heading,
+  );
+  static const sectionHeading = TextStyle(
+    fontFamily: 'Outfit',
+    fontSize: 18,
+    height: 24 / 18,
+    fontWeight: FontWeight.w600,
+    color: heading,
+  );
+  static const cardTitle = TextStyle(
+    fontFamily: 'Outfit',
+    fontSize: 16,
+    height: 24 / 16,
+    fontWeight: FontWeight.w600,
+    color: heading,
+  );
+  static const bodyText = TextStyle(
+    fontFamily: 'Outfit',
+    fontSize: 14,
+    height: 20 / 14,
+    color: heading,
+  );
+  static const controlText = TextStyle(
+    fontFamily: 'Outfit',
+    fontSize: 14,
+    height: 20 / 14,
+    fontWeight: FontWeight.w500,
+  );
+  static const metadata = TextStyle(
+    fontFamily: 'Outfit',
+    fontSize: 12,
+    height: 16 / 12,
+    color: body,
+  );
+  static const numberText = TextStyle(
+    fontFamily: 'DM Mono',
+    fontFamilyFallback: ['Consolas', 'monospace'],
+    fontSize: 24,
+    height: 32 / 24,
+    fontWeight: FontWeight.w500,
+    color: heading,
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
+  /// Layer on the inherited button geometry and retain its disabled state.
+  static ButtonStyle destructiveActionStyle(BuildContext context) =>
+      TextButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.error,
+      );
 
   static ThemeData light() => apply(ThemeData(useMaterial3: true));
 
@@ -44,12 +113,15 @@ abstract final class JobMateTheme {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(controlRadius),
     );
-    const buttonText = TextStyle(
-      fontFamily: 'Outfit',
-      fontFamilyFallback: ['Arial', 'sans-serif'],
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-    );
+    final focusOutline = WidgetStateProperty.resolveWith<BorderSide?>((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return const BorderSide(color: divider);
+      }
+      return BorderSide(
+        color: states.contains(WidgetState.focused) ? darkTeal : border,
+        width: states.contains(WidgetState.focused) ? 2 : 1,
+      );
+    });
     return base.copyWith(
       colorScheme: ColorScheme.fromSeed(
         seedColor: primary,
@@ -57,9 +129,28 @@ abstract final class JobMateTheme {
         onPrimary: Colors.white,
         surface: Colors.white,
         onSurface: heading,
+        onSurfaceVariant: secondary,
+        outline: body,
+        outlineVariant: divider,
         error: error,
       ),
       scaffoldBackgroundColor: background,
+      dataTableTheme: DataTableThemeData(
+        headingRowColor: const WidgetStatePropertyAll(background),
+        headingTextStyle: controlText.copyWith(color: secondary),
+        dataTextStyle: bodyText,
+        dividerThickness: 1,
+        horizontalMargin: space20,
+        columnSpacing: space24,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(cardRadius),
+        ),
+        textStyle: bodyText,
+      ),
       textTheme: base.textTheme
           .apply(
             fontFamily: 'Outfit',
@@ -68,45 +159,22 @@ abstract final class JobMateTheme {
             displayColor: heading,
           )
           .copyWith(
-            bodyLarge: const TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: 14,
-              height: 20 / 14,
+            headlineLarge: pageHeading,
+            headlineMedium: pageHeading.copyWith(fontSize: 20, height: 1.4),
+            headlineSmall: pageHeading.copyWith(fontSize: 20, height: 1.4),
+            titleLarge: sectionHeading,
+            titleMedium: cardTitle,
+            titleSmall: controlText.copyWith(
               color: heading,
-            ),
-            bodyMedium: const TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: 14,
-              height: 20 / 14,
-              color: heading,
-            ),
-            bodySmall: const TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: 12,
-              height: 16 / 12,
-              color: body,
-            ),
-            titleLarge: const TextStyle(
-              fontFamily: 'Outfit',
-              fontSize: 16,
-              height: 1.5,
               fontWeight: FontWeight.w600,
-              color: heading,
             ),
-            headlineLarge: const TextStyle(
-              fontFamily: 'DM Serif Display',
-              fontFamilyFallback: ['Georgia', 'serif'],
-              fontSize: 24,
-              height: 1.2,
-              color: heading,
-            ),
-            headlineMedium: const TextStyle(
-              fontFamily: 'DM Serif Display',
-              fontFamilyFallback: ['Georgia', 'serif'],
-              fontSize: 20,
-              height: 1.25,
-              color: heading,
-            ),
+            bodyLarge: bodyText,
+            bodyMedium: bodyText,
+            bodySmall: metadata,
+            labelLarge: controlText.copyWith(color: heading),
+            labelMedium: metadata.copyWith(fontWeight: FontWeight.w500),
+            labelSmall: metadata,
+            displaySmall: numberText,
           ),
       cardColor: Colors.white,
       visualDensity: VisualDensity.standard,
@@ -132,15 +200,15 @@ abstract final class JobMateTheme {
       listTileTheme: const ListTileThemeData(
         iconColor: body,
         textColor: heading,
-        minVerticalPadding: 10,
+        minVerticalPadding: 12,
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: darkTeal,
-        linearTrackColor: Color(0xFFCCFBF1),
+        linearTrackColor: teal100,
       ),
       chipTheme: base.chipTheme.copyWith(
-        backgroundColor: const Color(0xFFF8FAFC),
-        selectedColor: const Color(0xFFCCFBF1),
+        backgroundColor: background,
+        selectedColor: teal100,
         side: const BorderSide(color: divider),
         labelStyle: const TextStyle(
           fontFamily: 'Outfit',
@@ -148,7 +216,7 @@ abstract final class JobMateTheme {
           fontSize: 12,
           color: heading,
         ),
-        shape: const StadiumBorder(),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
       ),
       tabBarTheme: const TabBarThemeData(
         labelColor: darkTeal,
@@ -161,7 +229,7 @@ abstract final class JobMateTheme {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(cardRadius),
           side: const BorderSide(color: divider),
         ),
       ),
@@ -179,9 +247,15 @@ abstract final class JobMateTheme {
         // trailing character counter from inputs throughout the app.
         counterStyle: const TextStyle(fontSize: 0, height: 0),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
+          horizontal: space12,
           vertical: 12,
         ),
+        labelStyle: bodyText.copyWith(color: secondary),
+        hintStyle: bodyText.copyWith(color: body),
+        helperStyle: metadata,
+        errorStyle: metadata.copyWith(color: error),
+        helperMaxLines: 3,
+        errorMaxLines: 3,
         border: outline(border),
         enabledBorder: outline(border),
         focusedBorder: outline(darkTeal, 2),
@@ -193,11 +267,21 @@ abstract final class JobMateTheme {
             FilledButton.styleFrom(
               backgroundColor: darkTeal,
               foregroundColor: Colors.white,
-              minimumSize: const Size(48, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              textStyle: buttonText,
+              minimumSize: const Size(actionHeight, actionHeight),
+              padding: const EdgeInsets.symmetric(
+                horizontal: space20,
+                vertical: space12,
+              ),
+              textStyle: controlText,
               shape: shape,
             ).copyWith(
+              side: WidgetStateProperty.resolveWith(
+                (states) =>
+                    states.contains(WidgetState.focused) &&
+                        !states.contains(WidgetState.disabled)
+                    ? const BorderSide(color: teal900, width: 2)
+                    : BorderSide.none,
+              ),
               backgroundColor: WidgetStateProperty.resolveWith((states) {
                 if (states.contains(WidgetState.disabled)) return null;
                 if (states.contains(WidgetState.pressed)) return teal800;
@@ -211,19 +295,34 @@ abstract final class JobMateTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: darkTeal,
           minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          textStyle: buttonText,
+          padding: const EdgeInsets.symmetric(
+            horizontal: space20,
+            vertical: space12,
+          ),
+          textStyle: controlText,
           shape: shape,
-        ),
+        ).copyWith(side: focusOutline),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: darkTeal,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          textStyle: buttonText,
-          shape: shape,
-        ),
+        style:
+            TextButton.styleFrom(
+              foregroundColor: darkTeal,
+              minimumSize: const Size(48, 48),
+              padding: const EdgeInsets.symmetric(
+                horizontal: space16,
+                vertical: space12,
+              ),
+              textStyle: controlText,
+              shape: shape,
+            ).copyWith(
+              side: WidgetStateProperty.resolveWith(
+                (states) =>
+                    states.contains(WidgetState.focused) &&
+                        !states.contains(WidgetState.disabled)
+                    ? const BorderSide(color: darkTeal, width: 2)
+                    : BorderSide.none,
+              ),
+            ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: Colors.white,
@@ -231,6 +330,16 @@ abstract final class JobMateTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(dialogRadius),
         ),
+      ),
+      bottomSheetTheme: base.bottomSheetTheme.copyWith(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(dialogRadius),
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
       ),
       dividerTheme: const DividerThemeData(color: divider, thickness: 1),
     );

@@ -9,15 +9,16 @@ abstract final class AuthStyle {
   static const background = JobMateTheme.background;
   static const heading = JobMateTheme.heading;
   static const body = JobMateTheme.body;
-  static const label = Color(0xFF334155);
+  static const label = JobMateTheme.secondary;
   static const border = JobMateTheme.border;
-  static const muted = Color(0xFF94A3B8);
+  static const muted = JobMateTheme.body;
   static const error = JobMateTheme.error;
   static const success = Color(0xFF22C55E);
   static const title = TextStyle(
-    fontFamily: 'DM Serif Display',
+    fontFamily: 'Outfit',
     fontFamilyFallback: ['Georgia', 'serif'],
-    fontSize: 32,
+    fontSize: 28,
+    fontWeight: FontWeight.w500,
     color: heading,
   );
 
@@ -45,8 +46,8 @@ abstract final class AuthStyle {
         isDense: true,
         counterStyle: const TextStyle(fontSize: 0, height: 0),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 14,
+          horizontal: 16,
+          vertical: 16,
         ),
         labelStyle: const TextStyle(color: label, fontSize: 14),
         hintStyle: const TextStyle(color: muted, fontSize: 14),
@@ -69,7 +70,7 @@ abstract final class AuthStyle {
             fontWeight: FontWeight.w600,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
           ),
         ),
       ),
@@ -97,7 +98,7 @@ class AuthWordmark extends StatelessWidget {
           child: Text(
             'JobMate',
             style: TextStyle(
-              fontFamily: compact ? 'Outfit' : 'DM Serif Display',
+              fontFamily: 'Outfit',
               fontFamilyFallback: const ['Arial', 'sans-serif'],
               fontWeight: compact ? FontWeight.w700 : FontWeight.w400,
               fontSize: compact ? 16 : 28,

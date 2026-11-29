@@ -408,7 +408,7 @@ class _WorkEvidenceWorkflowPanelState extends State<WorkEvidenceWorkflowPanel> {
                           Text(
                             'Employer feedback',
                             style: TextStyle(
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w600,
                               color: attendanceToneColors(
                                 context,
                                 AttendanceTone.pending,

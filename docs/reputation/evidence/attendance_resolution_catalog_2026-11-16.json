@@ -1,0 +1,570 @@
+{
+  "evidence_date": "2026-11-16",
+  "provenance": "User-supplied active JobMate Dashboard catalog export",
+  "runtime_tests_executed_by_agent": false,
+  "policy_approval": false,
+  "tables": [
+    {
+      "name": "public.work_attendance",
+      "catalog": {
+        "acl": "{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}",
+        "rls": true,
+        "owner": "postgres",
+        "columns": [
+          {
+            "acl": null,
+            "name": "attendance_id",
+            "type": "uuid",
+            "default": "gen_random_uuid()",
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "assignment_id",
+            "type": "uuid",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "check_in_at",
+            "type": "timestamp with time zone",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "check_out_at",
+            "type": "timestamp with time zone",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "check_in_latitude",
+            "type": "numeric(10,7)",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "check_in_longitude",
+            "type": "numeric(10,7)",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "check_out_latitude",
+            "type": "numeric(10,7)",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "check_out_longitude",
+            "type": "numeric(10,7)",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "check_in_location_status",
+            "type": "text",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "check_out_location_status",
+            "type": "text",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "created_at",
+            "type": "timestamp with time zone",
+            "default": "now()",
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "updated_at",
+            "type": "timestamp with time zone",
+            "default": "now()",
+            "not_null": true
+          }
+        ],
+        "present": true,
+        "policies": [],
+        "force_rls": false,
+        "constraints": [
+          {
+            "kind": "c",
+            "name": "check_in_location_consistency",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (check_in_location_status IS NULL OR check_in_at IS NOT NULL AND (check_in_location_status = 'granted'::text OR check_in_latitude IS NULL AND check_in_longitude IS NULL))"
+          },
+          {
+            "kind": "c",
+            "name": "check_out_location_consistency",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (check_out_location_status IS NULL OR check_out_at IS NOT NULL AND (check_out_location_status = 'granted'::text OR check_out_latitude IS NULL AND check_out_longitude IS NULL))"
+          },
+          {
+            "kind": "c",
+            "name": "valid_attendance_order",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (check_out_at IS NULL OR check_in_at IS NOT NULL AND check_out_at >= check_in_at)"
+          },
+          {
+            "kind": "c",
+            "name": "valid_check_in_coordinates",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (check_in_latitude IS NULL AND check_in_longitude IS NULL OR check_in_latitude >= '-90'::integer::numeric AND check_in_latitude <= 90::numeric AND check_in_longitude >= '-180'::integer::numeric AND check_in_longitude <= 180::numeric)"
+          },
+          {
+            "kind": "c",
+            "name": "valid_check_out_coordinates",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (check_out_latitude IS NULL AND check_out_longitude IS NULL OR check_out_latitude >= '-90'::integer::numeric AND check_out_latitude <= 90::numeric AND check_out_longitude >= '-180'::integer::numeric AND check_out_longitude <= 180::numeric)"
+          },
+          {
+            "kind": "f",
+            "name": "work_attendance_assignment_id_fkey",
+            "validated": true,
+            "deferrable": false,
+            "definition": "FOREIGN KEY (assignment_id) REFERENCES work_assignments(assignment_id)"
+          },
+          {
+            "kind": "u",
+            "name": "work_attendance_assignment_id_key",
+            "validated": true,
+            "deferrable": false,
+            "definition": "UNIQUE (assignment_id)"
+          },
+          {
+            "kind": "c",
+            "name": "work_attendance_check_in_location_status_check",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (check_in_location_status = ANY (ARRAY['granted'::text, 'denied'::text, 'unavailable'::text]))"
+          },
+          {
+            "kind": "c",
+            "name": "work_attendance_check_out_location_status_check",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (check_out_location_status = ANY (ARRAY['granted'::text, 'denied'::text, 'unavailable'::text]))"
+          },
+          {
+            "kind": "p",
+            "name": "work_attendance_pkey",
+            "validated": true,
+            "deferrable": false,
+            "definition": "PRIMARY KEY (attendance_id)"
+          }
+        ]
+      }
+    },
+    {
+      "name": "public.work_attendance_resolutions",
+      "catalog": {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "rls": true,
+        "owner": "postgres",
+        "columns": [
+          {
+            "acl": null,
+            "name": "request_id",
+            "type": "uuid",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "assignment_id",
+            "type": "uuid",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "application_id",
+            "type": "uuid",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "company_id",
+            "type": "uuid",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "worker_id",
+            "type": "uuid",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "decision",
+            "type": "text",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "reason",
+            "type": "text",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "corrected_check_in_at",
+            "type": "timestamp with time zone",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "corrected_check_out_at",
+            "type": "timestamp with time zone",
+            "default": null,
+            "not_null": false
+          },
+          {
+            "acl": null,
+            "name": "original_attendance",
+            "type": "jsonb",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "original_assignment_status",
+            "type": "text",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "reviewed_version",
+            "type": "text",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "resolved_by",
+            "type": "uuid",
+            "default": null,
+            "not_null": true
+          },
+          {
+            "acl": null,
+            "name": "resolved_at",
+            "type": "timestamp with time zone",
+            "default": "clock_timestamp()",
+            "not_null": true
+          }
+        ],
+        "present": true,
+        "policies": [],
+        "force_rls": false,
+        "constraints": [
+          {
+            "kind": "f",
+            "name": "work_attendance_resolutions_application_id_fkey",
+            "validated": true,
+            "deferrable": false,
+            "definition": "FOREIGN KEY (application_id) REFERENCES job_applications(application_id) ON DELETE RESTRICT"
+          },
+          {
+            "kind": "f",
+            "name": "work_attendance_resolutions_assignment_id_fkey",
+            "validated": true,
+            "deferrable": false,
+            "definition": "FOREIGN KEY (assignment_id) REFERENCES work_assignments(assignment_id) ON DELETE RESTRICT"
+          },
+          {
+            "kind": "u",
+            "name": "work_attendance_resolutions_assignment_id_key",
+            "validated": true,
+            "deferrable": false,
+            "definition": "UNIQUE (assignment_id)"
+          },
+          {
+            "kind": "c",
+            "name": "work_attendance_resolutions_check",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (decision = 'confirmed_absent'::text AND corrected_check_in_at IS NULL AND corrected_check_out_at IS NULL OR decision = 'corrected'::text AND corrected_check_in_at IS NOT NULL AND corrected_check_out_at IS NOT NULL AND isfinite(corrected_check_in_at) AND isfinite(corrected_check_out_at) AND corrected_check_out_at >= corrected_check_in_at AND corrected_check_out_at <= resolved_at)"
+          },
+          {
+            "kind": "f",
+            "name": "work_attendance_resolutions_company_id_fkey",
+            "validated": true,
+            "deferrable": false,
+            "definition": "FOREIGN KEY (company_id) REFERENCES companies(company_id) ON DELETE RESTRICT"
+          },
+          {
+            "kind": "c",
+            "name": "work_attendance_resolutions_decision_check",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (decision = ANY (ARRAY['confirmed_absent'::text, 'corrected'::text]))"
+          },
+          {
+            "kind": "p",
+            "name": "work_attendance_resolutions_pkey",
+            "validated": true,
+            "deferrable": false,
+            "definition": "PRIMARY KEY (request_id)"
+          },
+          {
+            "kind": "c",
+            "name": "work_attendance_resolutions_reason_check",
+            "validated": true,
+            "deferrable": false,
+            "definition": "CHECK (reason = btrim(reason) AND reason ~ '[^[:space:]]'::text AND char_length(reason) <= 2000)"
+          },
+          {
+            "kind": "f",
+            "name": "work_attendance_resolutions_resolved_by_fkey",
+            "validated": true,
+            "deferrable": false,
+            "definition": "FOREIGN KEY (resolved_by) REFERENCES users(user_id) ON DELETE RESTRICT"
+          },
+          {
+            "kind": "f",
+            "name": "work_attendance_resolutions_worker_id_fkey",
+            "validated": true,
+            "deferrable": false,
+            "definition": "FOREIGN KEY (worker_id) REFERENCES users(user_id) ON DELETE RESTRICT"
+          }
+        ]
+      }
+    }
+  ],
+  "routines": [
+    {
+      "name": "private.attendance_resolution_checkout_allowed(timestamp with time zone,timestamp with time zone)",
+      "catalog": {
+        "acl": "{postgres=X/postgres}",
+        "owner": "postgres",
+        "execute": [
+          {
+            "role": "anon",
+            "allowed": false
+          },
+          {
+            "role": "authenticated",
+            "allowed": false
+          },
+          {
+            "role": "service_role",
+            "allowed": false
+          }
+        ],
+        "settings": [
+          "search_path=\"\""
+        ],
+        "definition": "CREATE OR REPLACE FUNCTION private.attendance_resolution_checkout_allowed(p_scheduled_end timestamp with time zone, p_server_time timestamp with time zone)\n RETURNS boolean\n LANGUAGE sql\n IMMUTABLE\n SET search_path TO ''\nAS $function$\r\n SELECT p_server_time <= p_scheduled_end + interval '24 hours'\r\n$function$\n",
+        "volatility": "i",
+        "security_definer": false
+      }
+    },
+    {
+      "name": "private.attendance_resolution_version(uuid)",
+      "catalog": {
+        "acl": "{postgres=X/postgres}",
+        "owner": "postgres",
+        "execute": [
+          {
+            "role": "anon",
+            "allowed": false
+          },
+          {
+            "role": "authenticated",
+            "allowed": false
+          },
+          {
+            "role": "service_role",
+            "allowed": false
+          }
+        ],
+        "settings": [
+          "search_path=\"\""
+        ],
+        "definition": "CREATE OR REPLACE FUNCTION private.attendance_resolution_version(p_assignment_id uuid)\n RETURNS text\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\r\n SELECT md5(jsonb_build_array(a.assignment_id,a.application_id,a.worker_id,a.company_id,a.job_id,\r\n   a.status,a.verification_status,a.verified_at,a.scheduled_start,a.scheduled_end,a.updated_at,\r\n   to_jsonb(att),r.request_id,\r\n   EXISTS(SELECT 1 FROM public.job_engagement_closures c WHERE c.application_id=a.application_id))::text)\r\n FROM public.work_assignments a LEFT JOIN public.work_attendance att ON att.assignment_id=a.assignment_id\r\n LEFT JOIN public.work_attendance_resolutions r ON r.assignment_id=a.assignment_id\r\n WHERE a.assignment_id=p_assignment_id;\r\n$function$\n",
+        "volatility": "s",
+        "security_definer": true
+      }
+    },
+    {
+      "name": "private.guard_attendance_resolution_assignment()",
+      "catalog": {
+        "acl": "{postgres=X/postgres}",
+        "owner": "postgres",
+        "execute": [
+          {
+            "role": "anon",
+            "allowed": false
+          },
+          {
+            "role": "authenticated",
+            "allowed": false
+          },
+          {
+            "role": "service_role",
+            "allowed": false
+          }
+        ],
+        "settings": [
+          "search_path=\"\""
+        ],
+        "definition": "CREATE OR REPLACE FUNCTION private.guard_attendance_resolution_assignment()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\r\nDECLARE v_decision text;\r\nBEGIN\r\n IF current_setting('transaction_isolation')<>'read committed' THEN\r\n   RAISE EXCEPTION 'Assignment lifecycle writes require READ COMMITTED.' USING ERRCODE='22023';\r\n END IF;\r\n SELECT r.decision INTO v_decision FROM public.work_attendance_resolutions r WHERE r.assignment_id=OLD.assignment_id;\r\n IF FOUND THEN\r\n   IF (NEW.application_id,NEW.worker_id,NEW.company_id,NEW.job_id,NEW.scheduled_start,NEW.scheduled_end)\r\n      IS DISTINCT FROM (OLD.application_id,OLD.worker_id,OLD.company_id,OLD.job_id,OLD.scheduled_start,OLD.scheduled_end)\r\n      OR (v_decision='confirmed_absent' AND (NEW.status,NEW.verification_status,NEW.verified_at)\r\n        IS DISTINCT FROM (OLD.status,OLD.verification_status,OLD.verified_at))\r\n      OR (v_decision='corrected' AND NEW.status NOT IN ('awaiting_verification','completed','disputed')) THEN\r\n     RAISE EXCEPTION 'Resolved attendance cannot be relinked, rescheduled or reopened.' USING ERRCODE='42501';\r\n   END IF;\r\n END IF;\r\n RETURN NEW;\r\nEND;\r\n$function$\n",
+        "volatility": "v",
+        "security_definer": true
+      }
+    },
+    {
+      "name": "private.guard_attendance_resolution_immutable()",
+      "catalog": {
+        "acl": "{postgres=X/postgres}",
+        "owner": "postgres",
+        "execute": [
+          {
+            "role": "anon",
+            "allowed": false
+          },
+          {
+            "role": "authenticated",
+            "allowed": false
+          },
+          {
+            "role": "service_role",
+            "allowed": false
+          }
+        ],
+        "settings": [
+          "search_path=\"\""
+        ],
+        "definition": "CREATE OR REPLACE FUNCTION private.guard_attendance_resolution_immutable()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\r\nBEGIN RAISE EXCEPTION 'Attendance resolution audit is immutable.' USING ERRCODE='42501'; END;\r\n$function$\n",
+        "volatility": "v",
+        "security_definer": true
+      }
+    },
+    {
+      "name": "private.guard_attendance_resolution_originals()",
+      "catalog": {
+        "acl": "{postgres=X/postgres}",
+        "owner": "postgres",
+        "execute": [
+          {
+            "role": "anon",
+            "allowed": false
+          },
+          {
+            "role": "authenticated",
+            "allowed": false
+          },
+          {
+            "role": "service_role",
+            "allowed": false
+          }
+        ],
+        "settings": [
+          "search_path=\"\""
+        ],
+        "definition": "CREATE OR REPLACE FUNCTION private.guard_attendance_resolution_originals()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\r\nBEGIN\r\n IF current_setting('transaction_isolation')<>'read committed' THEN\r\n   RAISE EXCEPTION 'Attendance writes require READ COMMITTED.' USING ERRCODE='22023';\r\n END IF;\r\n -- Trusted direct writers must not race an assignment-scoped resolution. NOWAIT\r\n -- avoids an attendance->assignment wait cycle with the normal RPC lock order.\r\n PERFORM 1 FROM public.work_assignments a\r\n WHERE a.assignment_id=CASE WHEN TG_OP='INSERT' THEN NEW.assignment_id ELSE OLD.assignment_id END\r\n FOR UPDATE NOWAIT;\r\n IF TG_OP='UPDATE' AND NEW.assignment_id IS DISTINCT FROM OLD.assignment_id THEN\r\n   RAISE EXCEPTION 'Attendance identity cannot be changed.' USING ERRCODE='42501';\r\n END IF;\r\n IF EXISTS(SELECT 1 FROM public.work_attendance_resolutions r\r\n   WHERE r.assignment_id=CASE WHEN TG_OP='INSERT' THEN NEW.assignment_id ELSE OLD.assignment_id END)\r\n   OR (TG_OP='UPDATE' AND EXISTS(SELECT 1 FROM public.work_attendance_resolutions r WHERE r.assignment_id=NEW.assignment_id)) THEN\r\n   RAISE EXCEPTION 'Original attendance is preserved after employer resolution.' USING ERRCODE='42501';\r\n END IF;\r\n IF TG_OP='DELETE' THEN RETURN OLD; END IF;\r\n RETURN NEW;\r\nEND;\r\n$function$\n",
+        "volatility": "v",
+        "security_definer": true
+      }
+    },
+    {
+      "name": "read_work_attendance_resolution(uuid)",
+      "catalog": {
+        "acl": "{postgres=X/postgres,authenticated=X/postgres}",
+        "owner": "postgres",
+        "execute": [
+          {
+            "role": "anon",
+            "allowed": false
+          },
+          {
+            "role": "authenticated",
+            "allowed": true
+          },
+          {
+            "role": "service_role",
+            "allowed": false
+          }
+        ],
+        "settings": [
+          "search_path=\"\""
+        ],
+        "definition": "CREATE OR REPLACE FUNCTION public.read_work_attendance_resolution(p_assignment_id uuid)\n RETURNS jsonb\n LANGUAGE plpgsql\n STABLE SECURITY DEFINER\n SET search_path TO ''\nAS $function$\r\nDECLARE a public.work_assignments; r public.work_attendance_resolutions;\r\n v_employer boolean; v_worker boolean; v_eligible boolean; v_absent boolean; v_now timestamptz:=statement_timestamp();\r\nBEGIN\r\n IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required.' USING ERRCODE='28000'; END IF;\r\n SELECT * INTO a FROM public.work_assignments WHERE assignment_id=p_assignment_id;\r\n IF NOT FOUND THEN RAISE EXCEPTION 'Attendance access denied.' USING ERRCODE='42501'; END IF;\r\n v_employer:=public.can_manage_company_jobs(a.company_id) IS TRUE;\r\n v_worker:=a.worker_id=auth.uid() AND EXISTS(SELECT 1 FROM public.users u WHERE u.user_id=auth.uid() AND u.role='job_seeker' AND u.status='active');\r\n IF NOT v_worker AND NOT v_employer THEN RAISE EXCEPTION 'Attendance access denied.' USING ERRCODE='42501'; END IF;\r\n SELECT * INTO r FROM public.work_attendance_resolutions WHERE assignment_id=p_assignment_id;\r\n v_eligible:=r.request_id IS NULL AND a.status IN ('scheduled','active','awaiting_verification')\r\n  AND a.verification_status='not_submitted' AND a.verified_at IS NULL AND v_now>a.scheduled_end\r\n  AND EXISTS(SELECT 1 FROM public.job_applications j JOIN public.job_postings p ON p.job_id=j.job_id\r\n    WHERE j.application_id=a.application_id AND j.status='hired' AND j.applicant_id=a.worker_id AND j.job_id=a.job_id AND p.company_id=a.company_id)\r\n  AND NOT EXISTS(SELECT 1 FROM public.job_engagement_closures c WHERE c.application_id=a.application_id)\r\n  AND NOT EXISTS(SELECT 1 FROM public.work_evidence e WHERE e.assignment_id=a.assignment_id)\r\n  AND NOT EXISTS(SELECT 1 FROM public.work_evidence_submissions s WHERE s.assignment_id=a.assignment_id)\r\n  AND NOT EXISTS(SELECT 1 FROM public.work_evidence_submission_attempts t WHERE t.assignment_id=a.assignment_id)\r\n  AND NOT EXISTS(SELECT 1 FROM public.disputes d WHERE d.status IN ('open','investigating','pending_information') AND (d.application_id=a.application_id OR d.assignment_id=a.assignment_id));\r\n v_absent:=a.status='scheduled' AND NOT EXISTS(SELECT 1 FROM public.work_attendance att\r\n   WHERE att.assignment_id=a.assignment_id AND (att.check_in_at IS NOT NULL OR att.check_out_at IS NOT NULL\r\n     OR att.check_in_location_status IS NOT NULL OR att.check_out_location_status IS NOT NULL\r\n     OR att.check_in_latitude IS NOT NULL OR att.check_in_longitude IS NOT NULL\r\n     OR att.check_out_latitude IS NOT NULL OR att.check_out_longitude IS NOT NULL));\r\n RETURN jsonb_build_object('contract_version',2,'assignment_id',a.assignment_id,\r\n   'version',private.attendance_resolution_version(a.assignment_id),\r\n   'can_confirm_absence',v_employer AND v_eligible AND v_absent,\r\n   'can_correct',v_employer AND v_eligible,'checkout_recovery_enforced',true,\r\n   'original_location',(SELECT jsonb_build_object('check_in_status',att.check_in_location_status,\r\n      'check_out_status',att.check_out_location_status) FROM public.work_attendance att WHERE att.assignment_id=a.assignment_id),\r\n   'recovery_cutoff',a.scheduled_end+interval '24 hours',\r\n   'resolution',CASE WHEN r.request_id IS NULL THEN NULL ELSE jsonb_build_object(\r\n     'request_id',r.request_id,'decision',r.decision,'reason',r.reason,'resolved_by',r.resolved_by,\r\n     'resolved_at',r.resolved_at,'corrected_check_in_at',r.corrected_check_in_at,\r\n     'corrected_check_out_at',r.corrected_check_out_at) END);\r\nEND;\r\n$function$\n",
+        "volatility": "s",
+        "security_definer": true
+      }
+    },
+    {
+      "name": "resolve_work_attendance(uuid,uuid,text,text,text,timestamp with time zone,timestamp with time zone)",
+      "catalog": {
+        "acl": "{postgres=X/postgres,authenticated=X/postgres}",
+        "owner": "postgres",
+        "execute": [
+          {
+            "role": "anon",
+            "allowed": false
+          },
+          {
+            "role": "authenticated",
+            "allowed": true
+          },
+          {
+            "role": "service_role",
+            "allowed": false
+          }
+        ],
+        "settings": [
+          "search_path=\"\""
+        ],
+        "definition": "CREATE OR REPLACE FUNCTION public.resolve_work_attendance(p_assignment_id uuid, p_request_id uuid, p_expected_version text, p_decision text, p_reason text, p_check_in_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_check_out_at timestamp with time zone DEFAULT NULL::timestamp with time zone)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\r\nDECLARE a public.work_assignments; r public.work_attendance_resolutions;\r\n v_app uuid; v_context jsonb; v_now timestamptz; v_original jsonb;\r\nBEGIN\r\n IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required.' USING ERRCODE='28000'; END IF;\r\n IF current_setting('transaction_isolation')<>'read committed' THEN\r\n   RAISE EXCEPTION 'Attendance resolution requires READ COMMITTED.' USING ERRCODE='22023';\r\n END IF;\r\n SELECT application_id INTO v_app FROM public.work_assignments\r\n WHERE assignment_id=p_assignment_id AND public.can_manage_company_jobs(company_id) IS TRUE;\r\n IF NOT FOUND THEN RAISE EXCEPTION 'Attendance access denied.' USING ERRCODE='42501'; END IF;\r\n PERFORM 1 FROM public.job_applications WHERE application_id=v_app FOR UPDATE;\r\n SELECT * INTO a FROM public.work_assignments WHERE assignment_id=p_assignment_id FOR UPDATE;\r\n IF NOT FOUND OR a.application_id IS DISTINCT FROM v_app OR public.can_manage_company_jobs(a.company_id) IS NOT TRUE THEN\r\n   RAISE EXCEPTION 'Attendance access denied.' USING ERRCODE='42501';\r\n END IF;\r\n PERFORM 1 FROM public.work_attendance WHERE assignment_id=p_assignment_id FOR UPDATE;\r\n IF p_request_id IS NULL OR p_expected_version IS NULL OR p_decision IS NULL OR p_decision NOT IN ('confirmed_absent','corrected')\r\n  OR p_reason IS NULL OR p_reason !~ '[^[:space:]]' OR char_length(btrim(p_reason))>2000 THEN\r\n   RAISE EXCEPTION 'Choose a decision and provide a reason of 1 to 2000 characters.' USING ERRCODE='22023';\r\n END IF;\r\n SELECT * INTO r FROM public.work_attendance_resolutions WHERE request_id=p_request_id OR assignment_id=p_assignment_id;\r\n IF FOUND THEN\r\n   IF r.request_id=p_request_id AND r.assignment_id=p_assignment_id AND r.resolved_by=auth.uid()\r\n    AND r.decision=p_decision AND r.reason=btrim(p_reason) AND r.reviewed_version=p_expected_version\r\n    AND r.corrected_check_in_at IS NOT DISTINCT FROM p_check_in_at AND r.corrected_check_out_at IS NOT DISTINCT FROM p_check_out_at THEN\r\n     RETURN public.read_work_attendance_resolution(p_assignment_id);\r\n   END IF;\r\n   RAISE EXCEPTION 'Attendance was already resolved or this request conflicts. Refresh.' USING ERRCODE='22023';\r\n END IF;\r\n v_context:=public.read_work_attendance_resolution(p_assignment_id);\r\n IF v_context->>'version' IS DISTINCT FROM p_expected_version\r\n    OR (p_decision='confirmed_absent' AND (v_context->>'can_confirm_absence')::boolean IS NOT TRUE)\r\n    OR (p_decision='corrected' AND (v_context->>'can_correct')::boolean IS NOT TRUE) THEN\r\n   RAISE EXCEPTION 'Attendance changed or is no longer eligible. Refresh before reviewing.' USING ERRCODE='22023';\r\n END IF;\r\n v_now:=clock_timestamp();\r\n IF p_decision='confirmed_absent' AND (p_check_in_at IS NOT NULL OR p_check_out_at IS NOT NULL) THEN\r\n   RAISE EXCEPTION 'Absence must not include attendance timestamps.' USING ERRCODE='22023';\r\n ELSIF p_decision='corrected' AND (p_check_in_at IS NULL OR p_check_out_at IS NULL\r\n   OR NOT isfinite(p_check_in_at) OR NOT isfinite(p_check_out_at)\r\n   OR p_check_in_at<a.scheduled_start-interval '60 minutes' OR p_check_in_at>a.scheduled_end\r\n   OR p_check_out_at<p_check_in_at\r\n   OR p_check_in_at>v_now OR p_check_out_at>v_now) THEN\r\n   RAISE EXCEPTION 'Corrected times must be chronological, not future, with check-in inside its allowed window.' USING ERRCODE='22023';\r\n END IF;\r\n SELECT to_jsonb(att) INTO v_original FROM public.work_attendance att WHERE att.assignment_id=a.assignment_id;\r\n INSERT INTO public.work_attendance_resolutions(request_id,assignment_id,application_id,company_id,worker_id,\r\n  decision,reason,corrected_check_in_at,corrected_check_out_at,original_attendance,original_assignment_status,\r\n  reviewed_version,resolved_by,resolved_at)\r\n VALUES(p_request_id,a.assignment_id,a.application_id,a.company_id,a.worker_id,p_decision,btrim(p_reason),\r\n  p_check_in_at,p_check_out_at,coalesce(v_original,'null'::jsonb),a.status,p_expected_version,auth.uid(),v_now);\r\n IF p_decision='corrected' THEN\r\n   UPDATE public.work_assignments SET status='awaiting_verification',updated_at=v_now WHERE assignment_id=a.assignment_id;\r\n END IF;\r\n RETURN public.read_work_attendance_resolution(p_assignment_id);\r\nEND;\r\n$function$\n",
+        "volatility": "v",
+        "security_definer": true
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "public.work_attendance.attendance_resolution_preserve_originals",
+      "catalog": {
+        "enabled": "O",
+        "function": "private.guard_attendance_resolution_originals()",
+        "definition": "CREATE TRIGGER attendance_resolution_preserve_originals BEFORE INSERT OR DELETE OR UPDATE ON work_attendance FOR EACH ROW EXECUTE FUNCTION private.guard_attendance_resolution_originals()"
+      }
+    },
+    {
+      "name": "public.work_attendance_resolutions.attendance_resolution_immutable",
+      "catalog": {
+        "enabled": "O",
+        "function": "private.guard_attendance_resolution_immutable()",
+        "definition": "CREATE TRIGGER attendance_resolution_immutable BEFORE DELETE OR UPDATE ON work_attendance_resolutions FOR EACH ROW EXECUTE FUNCTION private.guard_attendance_resolution_immutable()"
+      }
+    }
+  ],
+  "trigger_evidence_note": "Latest supplied export confirms Attendance originals guard and Resolution immutable guard. Assignment guard attachment was confirmed in earlier same-project catalog evidence supplied in this conversation; current preflight rechecks it."
+}

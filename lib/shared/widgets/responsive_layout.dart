@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../theme/jobmate_theme.dart';
+
 /// Shared screen-size rules for JobMate.
 ///
 /// Flutter layouts should react to the available width, not a particular phone
@@ -10,10 +12,21 @@ import 'package:flutter/rendering.dart';
 /// same compact layout without separate device-specific code.
 enum JobMateScreenSize { compact, medium, expanded }
 
+/// Opt-in content sizing, measured inside the workspace after its sidebar.
+/// Existing explicit maxWidth values continue to work unchanged.
+enum ContentWidth {
+  fluid(double.infinity),
+  detail(880),
+  form(JobMateTheme.formMaxWidth);
+
+  const ContentWidth(this.maxWidth);
+  final double maxWidth;
+}
+
 abstract final class ResponsiveLayout {
-  static const double cardGap = 16;
-  static const double actionGap = 8;
-  static const double actionHeight = 48;
+  static const double cardGap = JobMateTheme.space16;
+  static const double actionGap = JobMateTheme.actionGap;
+  static const double actionHeight = JobMateTheme.actionHeight;
   static const double compactBreakpoint = 600;
   static const double expandedBreakpoint = 840;
   static const double wideBreakpoint = 1200;
@@ -61,11 +74,13 @@ class ResponsiveContent extends StatelessWidget {
     super.key,
     required this.child,
     this.maxWidth = 840,
+    this.widthPolicy,
     this.alignment = Alignment.topCenter,
   });
 
   final Widget child;
   final double maxWidth;
+  final ContentWidth? widthPolicy;
   final Alignment alignment;
 
   @override
@@ -73,7 +88,9 @@ class ResponsiveContent extends StatelessWidget {
     return Align(
       alignment: alignment,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
+        constraints: BoxConstraints(
+          maxWidth: widthPolicy?.maxWidth ?? maxWidth,
+        ),
         child: SizedBox(width: double.infinity, child: child),
       ),
     );

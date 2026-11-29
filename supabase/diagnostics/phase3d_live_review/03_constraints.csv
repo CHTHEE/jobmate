@@ -1,0 +1,50 @@
+table_name,constraint_name,constraint_type,constraint_definition
+companies,companies_company_name_check,c,CHECK (char_length(btrim(company_name::text)) > 0)
+companies,companies_created_by_fkey,f,FOREIGN KEY (created_by) REFERENCES users(user_id)
+companies,companies_established_year_check,c,CHECK (established_year >= 1 AND established_year <= 9999)
+companies,companies_latitude_check,c,CHECK (latitude >= '-90'::integer::numeric AND latitude <= 90::numeric)
+companies,companies_longitude_check,c,CHECK (longitude >= '-180'::integer::numeric AND longitude <= 180::numeric)
+companies,companies_pkey,p,PRIMARY KEY (company_id)
+company_restrictions,company_restrictions_changed_by_fkey,f,FOREIGN KEY (changed_by) REFERENCES users(user_id) ON DELETE RESTRICT
+company_restrictions,company_restrictions_check,c,CHECK (restriction_status = 'active'::text AND restriction_reason IS NULL OR restriction_status = 'restricted'::text AND restriction_reason ~ '[^[:space:]]'::text AND length(btrim(restriction_reason)) >= 1 AND length(btrim(restriction_reason)) <= 2000 AND changed_by IS NOT NULL)
+company_restrictions,company_restrictions_company_id_fkey,f,FOREIGN KEY (company_id) REFERENCES companies(company_id) ON DELETE RESTRICT
+company_restrictions,company_restrictions_pkey,p,PRIMARY KEY (company_id)
+company_restrictions,company_restrictions_restriction_status_check,c,"CHECK (restriction_status = ANY (ARRAY['active'::text, 'restricted'::text]))"
+job_applications,job_applications_applicant_id_fkey,f,FOREIGN KEY (applicant_id) REFERENCES users(user_id)
+job_applications,job_applications_cover_note_length_check,c,CHECK (cover_note IS NULL OR length(cover_note) <= 3000)
+job_applications,job_applications_job_id_fkey,f,FOREIGN KEY (job_id) REFERENCES job_postings(job_id)
+job_applications,job_applications_pkey,p,PRIMARY KEY (application_id)
+job_applications,job_applications_resume_id_fkey,f,FOREIGN KEY (resume_id) REFERENCES personal_resumes(resume_id)
+job_applications,job_applications_status_check,c,"CHECK (status = ANY (ARRAY['submitted'::text, 'shortlisted'::text, 'interview'::text, 'offered'::text, 'hired'::text, 'rejected'::text, 'declined'::text, 'withdrawn'::text]))"
+job_applications,job_applications_unique_job_applicant,u,"UNIQUE (job_id, applicant_id)"
+job_postings,job_coordinates_valid,c,CHECK ((latitude IS NULL OR latitude >= '-90'::integer::numeric AND latitude <= 90::numeric) AND (longitude IS NULL OR longitude >= '-180'::integer::numeric AND longitude <= 180::numeric) AND (latitude IS NULL) = (longitude IS NULL))
+job_postings,job_postings_company_id_fkey,f,FOREIGN KEY (company_id) REFERENCES companies(company_id)
+job_postings,job_postings_created_by_fkey,f,FOREIGN KEY (created_by) REFERENCES users(user_id)
+job_postings,job_postings_employment_type_check,c,"CHECK (employment_type = ANY (ARRAY['full_time'::text, 'part_time'::text, 'internship'::text, 'contract'::text]))"
+job_postings,job_postings_pkey,p,PRIMARY KEY (job_id)
+job_postings,job_postings_salary_period_check,c,"CHECK (salary_period = ANY (ARRAY['hourly'::text, 'daily'::text, 'monthly'::text]))"
+job_postings,job_postings_status_check,c,"CHECK (status = ANY (ARRAY['draft'::text, 'published'::text, 'closed'::text]))"
+job_postings,job_postings_work_arrangement_check,c,"CHECK (work_arrangement = ANY (ARRAY['on_site'::text, 'hybrid'::text, 'remote'::text]))"
+job_postings,job_salary_valid,c,CHECK ((salary_min IS NULL OR salary_min >= 0::numeric) AND (salary_max IS NULL OR salary_max >= 0::numeric) AND (salary_min IS NULL OR salary_max IS NULL OR salary_max >= salary_min) AND (salary_min IS NULL AND salary_max IS NULL OR salary_period IS NOT NULL))
+job_postings,job_title_not_blank,c,CHECK (length(btrim(title::text)) > 0)
+job_postings,job_vacancies_positive,c,CHECK (vacancies > 0)
+work_assignment_creation_requests,work_assignment_creation_requ_actor_id_application_id_sched_key,u,"UNIQUE (actor_id, application_id, scheduled_start, scheduled_end)"
+work_assignment_creation_requests,work_assignment_creation_requests_actor_id_fkey,f,FOREIGN KEY (actor_id) REFERENCES users(user_id)
+work_assignment_creation_requests,work_assignment_creation_requests_application_id_fkey,f,FOREIGN KEY (application_id) REFERENCES job_applications(application_id)
+work_assignment_creation_requests,work_assignment_creation_requests_assignment_id_fkey,f,FOREIGN KEY (assignment_id) REFERENCES work_assignments(assignment_id)
+work_assignment_creation_requests,work_assignment_creation_requests_assignment_id_key,u,UNIQUE (assignment_id)
+work_assignment_creation_requests,work_assignment_creation_requests_check,c,CHECK (scheduled_end > scheduled_start)
+work_assignment_creation_requests,work_assignment_creation_requests_company_id_fkey,f,FOREIGN KEY (company_id) REFERENCES companies(company_id)
+work_assignment_creation_requests,work_assignment_creation_requests_pkey,p,PRIMARY KEY (request_id)
+work_assignment_creation_requests,work_assignment_creation_requests_workplace_location_check,c,CHECK (length(workplace_location) >= 1 AND length(workplace_location) <= 500)
+work_assignments,valid_assignment_schedule,c,CHECK (scheduled_end > scheduled_start)
+work_assignments,verified_assignment_consistency,c,CHECK (verification_status <> 'verified'::text OR status = 'completed'::text AND verified_at IS NOT NULL)
+work_assignments,work_assignments_application_id_fkey,f,FOREIGN KEY (application_id) REFERENCES job_applications(application_id)
+work_assignments,work_assignments_company_id_fkey,f,FOREIGN KEY (company_id) REFERENCES companies(company_id)
+work_assignments,work_assignments_created_by_fkey,f,FOREIGN KEY (created_by) REFERENCES users(user_id)
+work_assignments,work_assignments_job_id_fkey,f,FOREIGN KEY (job_id) REFERENCES job_postings(job_id)
+work_assignments,work_assignments_no_worker_overlap,x,"EXCLUDE USING gist (worker_id WITH =, tstzrange(scheduled_start, scheduled_end, '[)'::text) WITH &&) WHERE (status <> 'cancelled'::text)"
+work_assignments,work_assignments_pkey,p,PRIMARY KEY (assignment_id)
+work_assignments,work_assignments_status_check,c,"CHECK (status = ANY (ARRAY['scheduled'::text, 'active'::text, 'awaiting_verification'::text, 'completed'::text, 'cancelled'::text, 'disputed'::text]))"
+work_assignments,work_assignments_verification_status_check,c,"CHECK (verification_status = ANY (ARRAY['not_submitted'::text, 'pending_review'::text, 'more_evidence_required'::text, 'verified'::text, 'disputed'::text]))"
+work_assignments,work_assignments_worker_id_fkey,f,FOREIGN KEY (worker_id) REFERENCES users(user_id)

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../evaluations/radar_chart.dart';
 import '../evaluations/rating_display.dart';
@@ -51,7 +52,7 @@ class _RatingSummary extends StatelessWidget {
       children: [
         Text(
           rating == null ? 'No ratings yet' : formatRating(rating),
-          style: Theme.of(context).textTheme.headlineSmall,
+          style: JobMateTheme.numberText,
         ),
         if (rating != null) RatingStars(rating: rating),
         const SizedBox(height: 8),
@@ -116,11 +117,19 @@ class WorkerReputationSummary extends StatelessWidget {
     final breakdown = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final criterion in criteria)
-          RatingBreakdownRow(
-            label: criterion.label,
-            rating: criterion.score,
-            unratedLabel: 'Not rated',
+        for (final (index, criterion) in criteria.indexed)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 24, child: Text('${index + 1}')),
+              Expanded(
+                child: RatingBreakdownRow(
+                  label: criterion.label,
+                  rating: criterion.score,
+                  unratedLabel: 'Not rated',
+                ),
+              ),
+            ],
           ),
       ],
     );
@@ -129,22 +138,23 @@ class WorkerReputationSummary extends StatelessWidget {
       children: [
         ResponsiveGrid(
           maxColumns: 2,
-          equalRowHeight: true,
           children: [
             WorkspaceCard(
               title: 'Evaluation Rating',
+              variant: WorkspaceCardVariant.summary,
               leading: const Icon(Icons.rate_review_outlined),
               child: _RatingSummary(row),
             ),
             WorkspaceCard(
               title: 'Verified Work',
+              variant: WorkspaceCardVariant.summary,
               leading: const Icon(Icons.verified_outlined),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     _count(row, 'verified_completed_shift_count').toString(),
-                    style: Theme.of(context).textTheme.headlineSmall,
+                    style: JobMateTheme.numberText,
                   ),
                   const SizedBox(height: 8),
                   const Text('Verified completed shifts'),
@@ -164,9 +174,12 @@ class WorkerReputationSummary extends StatelessWidget {
               ? const Text('No published skill ratings are available yet.')
               : LayoutBuilder(
                   builder: (context, constraints) {
-                    final chart = EvaluationRadarChart(criteria: criteria);
+                    final chart = EvaluationRadarChart(
+                      criteria: criteria,
+                      showLegend: false,
+                    );
                     return constraints.maxWidth >=
-                            600 *
+                            760 *
                                 MediaQuery.textScalerOf(context).scale(14) /
                                 14
                         ? Row(
@@ -319,7 +332,17 @@ class CompanyReputationSummary extends StatelessWidget {
     final criteria = (row['criteria_averages'] as List? ?? const []).map(
       (item) => Map<String, dynamic>.from(item as Map),
     );
-    final radarCriteria = _coreRadarCriteria(row);
+    final observed = {
+      for (final axis in _coreRadarCriteria(row)) axis.id: axis,
+    };
+    final radarCriteria = [
+      for (final (id, label) in [
+        ('communication', 'Communication'),
+        ('responsibility', 'Responsibility'),
+        ('professionalism', 'Professionalism'),
+      ])
+        observed[id] ?? RadarChartCriterion(id: id, label: label, score: null),
+    ];
     return WorkspaceCard(
       title: row['company_name'] as String? ?? 'Company',
       subtitle: 'Evaluation Rating',

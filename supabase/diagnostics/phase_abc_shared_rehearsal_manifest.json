@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "scope": "isolated rehearsal only",
+  "patches": [
+    {
+      "order": 1,
+      "path": "supabase/patches/job_engagement_closure_production_candidate_phase_a.sql",
+      "sha256": "960d26fab64daed4f029a717e4c8be49e7fd6ffaeb5b0d77ec8a2db48a6c3c31"
+    },
+    {
+      "order": 2,
+      "path": "supabase/patches/job_engagement_closure_status_read.sql",
+      "sha256": "3c457236fb44ddd35fd2127bcd7bc7bc90cbb4e433ffd41f148f2c89a2694a48"
+    },
+    {
+      "order": 3,
+      "path": "supabase/patches/soft_skill_evaluations_application_phase_b.sql",
+      "sha256": "c4d36ea428c977b7dea6152ad1bbcdce1c57e941d9a395461ae0bc294cd8d41c"
+    },
+    {
+      "order": 4,
+      "path": "supabase/patches/reputation_mvp_phase_c.sql",
+      "sha256": "441cfccde6e46b0d9c86f2511aeb84ea04d4ae02492b02455a07aca6defaf022"
+    }
+  ]
+}

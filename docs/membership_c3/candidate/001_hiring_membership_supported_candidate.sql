@@ -16,6 +16,21 @@ END;
 $candidate_approval_guard$;
 -- Proposed operator-only session acknowledgement is NOT evidence of approval.
 -- It must not be supplied until exact artifacts, compatibility and tests are signed off.
+DO $p03_collision_guard$
+BEGIN
+  IF pg_catalog.to_regprocedure('public.accept_application_compensation_offer_v1(uuid,uuid,integer)') IS NOT NULL
+     OR pg_catalog.to_regclass('private.application_compensation_offers_v1') IS NOT NULL
+     OR pg_catalog.to_regclass('private.application_compensation_offer_events_v1') IS NOT NULL
+     OR EXISTS (
+       SELECT 1 FROM pg_catalog.pg_attribute a
+       WHERE a.attrelid=pg_catalog.to_regclass('public.job_applications')
+         AND a.attname IN ('current_compensation_offer_id','accepted_compensation_offer_id')
+         AND a.attnum>0 AND NOT a.attisdropped
+     ) THEN
+    RAISE EXCEPTION 'P03 Offer objects are present; do not replace Application acceptance without an integrated exact-version contract.';
+  END IF;
+END;
+$p03_collision_guard$;
 
 -- Source: 01_schema.sql (exact function/policy bodies retained).
 -- DRAFT / NOT APPROVED FOR DEPLOYMENT. UNEXECUTED REVIEW SQL.

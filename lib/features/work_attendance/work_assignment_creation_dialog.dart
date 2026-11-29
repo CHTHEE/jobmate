@@ -1257,7 +1257,7 @@ class _BeforeSchedulingNotice extends StatelessWidget {
                       'Before you schedule',
                       style: theme.textTheme.titleSmall!.copyWith(
                         color: amber.onPrimaryContainer,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 4),

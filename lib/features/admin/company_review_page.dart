@@ -185,7 +185,7 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
 
   Widget _requestCard(Map<String, dynamic> request) => Card.outlined(
     child: Padding(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

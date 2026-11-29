@@ -189,7 +189,7 @@ void main() {
       expect(find.text('Membership: Revoked'), findsOneWidget);
       expect(source.responses, hasLength(1));
       // Parent refresh re-reads application AND membership without new acceptance.
-      await tester.tap(find.byTooltip('Refresh application'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(source.reads, 3);
       source.rows = [];

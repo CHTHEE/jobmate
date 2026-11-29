@@ -166,7 +166,7 @@ class _UniversalSearchPageState extends State<UniversalSearchPage> {
               const Expanded(
                 child: Text(
                   'Search JobMate',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
                 ),
               ),
               IconButton(
@@ -246,7 +246,7 @@ class _UniversalSearchPageState extends State<UniversalSearchPage> {
             const Expanded(
               child: Text(
                 'Recent',
-                style: TextStyle(fontWeight: FontWeight.w700),
+                style: TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
             if (_recent.isNotEmpty)

@@ -1,0 +1,7 @@
+table_name,table_owner,rls_enabled,table_acl,anon_select,authenticated_select,authenticated_insert,authenticated_update,authenticated_delete
+companies,postgres,true,"{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres,authenticated=r/postgres}",false,true,false,false,false
+company_restrictions,postgres,true,{postgres=arwdDxtm/postgres},false,false,false,false,false
+job_applications,postgres,true,"{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}",true,true,true,true,true
+job_postings,postgres,true,"{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres,authenticated=awd/postgres}",false,false,true,true,true
+work_assignment_creation_requests,postgres,true,"{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}",false,false,false,false,false
+work_assignments,postgres,true,"{postgres=arwdDxtm/postgres,service_role=arwdDxtm/postgres}",false,false,false,false,false

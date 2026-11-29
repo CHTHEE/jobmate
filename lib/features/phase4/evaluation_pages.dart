@@ -1,3 +1,5 @@
+import '../../shared/theme/jobmate_theme.dart';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -249,9 +251,9 @@ class _EvaluationFormPageState extends State<EvaluationFormPage> {
                       child: Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
+                          color: JobMateTheme.background,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          border: Border.all(color: JobMateTheme.divider),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -563,6 +565,6 @@ Color ratingColor(int score) => switch (score) {
   1 => const Color(0xFFEF4444),
   2 => const Color(0xFFF97316),
   3 => const Color(0xFFF59E0B),
-  4 => const Color(0xFF14B8A6),
+  4 => JobMateTheme.primary,
   _ => const Color(0xFF22C55E),
 };

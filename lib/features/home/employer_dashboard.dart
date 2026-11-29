@@ -315,14 +315,13 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
         : (name.isEmpty ? 'Your hiring dashboard' : name);
     final notice = _companyNotice;
     return ResponsiveContent(
-      maxWidth: 1200,
+      widthPolicy: ContentWidth.fluid,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Welcome back,'),
           PageHeading(
             title: title,
-            description: "Here's an overview of your hiring activity.",
+            description: 'Hiring, people and the work ahead.',
             fontSize: 24,
             actions: [
               if (widget.onRefresh != null)
@@ -351,13 +350,13 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
           _postingStats(context),
           if (_authorized) ...[
             const SizedBox(height: 20),
-            _sectionHeading(context, 'Quick Actions'),
+            _sectionHeading(context, 'Hiring shortcuts'),
             _quickActions(context),
           ],
           const SizedBox(height: 20),
           _sectionHeading(
             context,
-            'Active Job Posts',
+            'Active job posts',
             action: _authorized ? 'View all' : null,
             onPressed: () => _open(AppRoutes.jobPostings),
           ),
@@ -425,28 +424,36 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
           ),
           const SizedBox(height: 8),
         ],
-        ResponsiveGrid(
-          minItemWidth: 160,
-          maxColumns: 4,
-          children: [
-            for (final (status, title, icon, color) in [
-              ('', 'Total Jobs', Icons.work_outline, JobMateTheme.darkTeal),
-              (
-                'published',
-                'Published',
-                Icons.public_outlined,
-                Colors.blue.shade800,
-              ),
-              (
-                'draft',
-                'Draft',
-                Icons.edit_note_outlined,
-                Colors.brown.shade700,
-              ),
-              ('closed', 'Closed', Icons.task_alt, Colors.blueGrey.shade800),
-            ])
-              _DashboardCard(
-                child: _Metric(
+        Container(
+          key: const ValueKey('posting-metrics-band'),
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: JobMateTheme.surface,
+            borderRadius: BorderRadius.circular(JobMateTheme.cardRadius),
+            border: Border.all(color: JobMateTheme.divider),
+          ),
+          child: ResponsiveGrid(
+            minItemWidth: 160,
+            maxColumns: 4,
+            children: [
+              for (final (status, title, icon, color) in [
+                ('', 'Total jobs', Icons.work_outline, JobMateTheme.darkTeal),
+                (
+                  'published',
+                  'Published',
+                  Icons.public_outlined,
+                  JobMateTheme.darkTeal,
+                ),
+                (
+                  'draft',
+                  'Draft',
+                  Icons.edit_note_outlined,
+                  JobMateTheme.secondary,
+                ),
+                ('closed', 'Closed', Icons.task_alt, JobMateTheme.secondary),
+              ])
+                _Metric(
+                  key: ValueKey('dashboard-posting-metric-$status'),
                   value: rows == null
                       ? '—'
                       : '${status.isEmpty ? rows.length : rows.where((row) => row['status'] == status).length}',
@@ -454,8 +461,8 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
                   icon: icon,
                   color: color,
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
         if (rows == null) _postingState(),
       ],
@@ -951,18 +958,12 @@ class _DashboardCard extends StatelessWidget {
   final Widget? footer;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: footer == null
-          ? child
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [child, footer!],
-            ),
-    ),
+  Widget build(BuildContext context) => WorkspaceCard(
+    variant: footer == null
+        ? WorkspaceCardVariant.summary
+        : WorkspaceCardVariant.listing,
+    footer: footer,
+    child: child,
   );
 }
 
@@ -973,20 +974,12 @@ class _TileIcon extends StatelessWidget {
   final Color color;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(8),
-      child: Icon(icon, color: color, size: 20),
-    ),
-  );
+  Widget build(BuildContext context) => Icon(icon, color: color, size: 20);
 }
 
 class _Metric extends StatelessWidget {
   const _Metric({
+    super.key,
     required this.label,
     required this.value,
     required this.icon,
@@ -1005,11 +998,7 @@ class _Metric extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              value,
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(color: color),
-            ),
+            Text(value, style: JobMateTheme.numberText.copyWith(fontSize: 32)),
             Text(label),
           ],
         ),

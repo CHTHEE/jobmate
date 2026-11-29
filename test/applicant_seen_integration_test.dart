@@ -128,7 +128,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No applicants yet'), findsOneWidget);
     h.source.fetchApplicants = (_) async => throw StateError('List failed');
-    await tester.tap(find.byTooltip('Refresh applicants'));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(find.text('Unable to load applicants'), findsOneWidget);
     expect(h.writes, isEmpty);
@@ -183,7 +183,7 @@ void main() {
 
     final secondGate = Completer<int>();
     h.send = (_) => secondGate.future;
-    await tester.tap(find.byTooltip('Refresh applicants'));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(h.writes, hasLength(3));
     h.controller.enterWorkspace(
@@ -217,7 +217,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.writes, hasLength(1));
       h.send = (ids) async => ids.length;
-      await tester.tap(find.byTooltip('Refresh applicants'));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(h.writes.last.$2, [id(101)]);
       expect(h.reads, 2);

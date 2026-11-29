@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:jobmate/features/jobs/job_ai_formatter.dart';
+import 'package:jobmate/features/jobs/employer_job_card.dart';
 
 import 'package:jobmate/features/jobs/job_validation.dart';
 import 'package:jobmate/features/jobs/job_display.dart';
@@ -24,6 +25,30 @@ import 'package:jobmate/features/location/location_pages.dart';
 import 'package:jobmate/features/jobs/job_postings_page.dart';
 import 'package:jobmate/features/jobs/job_postings_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+Future<void> tapPostingMenuAction(
+  WidgetTester tester,
+  String label, {
+  Finder? card,
+}) async {
+  final edit = find.descendant(
+    of: card ?? find.byType(EmployerJobCard),
+    matching: find.byKey(const ValueKey('posting-edit')),
+  );
+  await tester.ensureVisible(edit);
+  await tester.pumpAndSettle();
+  await tester.tap(edit);
+  await tester.pumpAndSettle();
+  if (label == 'Edit Job') return;
+  final actionLabel = switch (label) {
+    'Preview Job' => 'Preview unsaved changes',
+    _ => label,
+  };
+  final action = find.text(actionLabel);
+  await tester.ensureVisible(action);
+  await tester.tap(action);
+  await tester.pumpAndSettle();
+}
 
 class TestJobs extends JobPostingsRepository {
   TestJobs()
@@ -834,7 +859,7 @@ void main() {
         await tester.tap(
           find.descendant(
             of: find.byType(AlertDialog),
-            matching: find.text('Cancel'),
+            matching: find.widgetWithText(TextButton, 'Cancel'),
           ),
         );
         await tester.pumpAndSettle();
@@ -1121,7 +1146,10 @@ void main() {
       ]) {
         expect(field(tester, label).text, 'First line\nSecond line');
       }
-      final preview = find.text('Preview unsaved changes');
+      final preview = find.descendant(
+        of: find.byType(JobFormPage),
+        matching: find.widgetWithText(TextButton, 'Preview unsaved changes'),
+      );
       await tester.ensureVisible(preview);
       await tester.tap(preview);
       await tester.pumpAndSettle();
@@ -1178,6 +1206,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Close job form'));
       await tester.pumpAndSettle();
+      expect(find.byType(JobFormPage), findsNothing);
       repo.access = const JobAccess({
         'company_id': 'company',
         'company_name': 'New company name',
@@ -1258,6 +1287,13 @@ void main() {
                 .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All (1)'))
                 .selected,
             true,
+          );
+          expect(
+            find.widgetWithText(
+              ChoiceChip,
+              '${publish ? 'Published' : 'Draft'} (1)',
+            ),
+            findsOneWidget,
           );
           expect(tester.takeException(), isNull);
         },
@@ -1552,9 +1588,9 @@ void main() {
   testWidgets('Unverified company disables creation', (tester) async {
     final repo = TestJobs()
       ..access = const JobAccess(null, 'Company pending verification.');
-    await tester.pumpWidget(
-      MaterialApp(home: JobPostingsPage(repository: repo)),
-    );
+    final router = testRouter(repo, initial: AppRoutes.jobPostings);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.pumpAndSettle();
     expect(find.text('Company pending verification.'), findsOneWidget);
     expect(

@@ -34,14 +34,15 @@ class _LoginPageState extends State<LoginPage> {
       child: Scaffold(
         body: AuthLayout(
           branded: true,
+          showRegistrationLink: true,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('Welcome back', style: AuthStyle.title),
+              const Text('Sign in to JobMate', style: AuthStyle.title),
               const SizedBox(height: 8),
               const Text('Sign in to your JobMate account.'),
-              const SizedBox(height: 18),
+              const SizedBox(height: 20),
               AuthField(
                 label: 'Email',
                 controller: _emailController,

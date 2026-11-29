@@ -171,7 +171,7 @@ class _InviteAdminPageState extends State<InviteAdminPage> {
             const Text(
               'Invitation sent',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 16),
             Text('Name: ${attempt['name']}'),
@@ -215,7 +215,7 @@ class _InviteAdminPageState extends State<InviteAdminPage> {
             children: [
               const Text(
                 'Invite an administrator',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 12),
               const Text(

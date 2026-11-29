@@ -37,7 +37,7 @@ class EmployerJobCard extends StatelessWidget {
     final status = display.text('status');
     final title = job['title'] as String? ?? 'Untitled job';
     final titleStyle = Theme.of(context).textTheme.titleMedium
-        ?.copyWith(fontWeight: FontWeight.w700, height: 1.25);
+        ?.copyWith(fontWeight: FontWeight.w600, height: 1.25);
     final deadline = applicationDeadlineState(
       job['application_deadline'],
       DateTime.now(),
@@ -164,7 +164,7 @@ class EmployerJobCard extends StatelessWidget {
                 Text(
                   marketplaceSalary(display),
                   key: const ValueKey('posting-salary'),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 12),
                 ResponsiveGrid(
@@ -348,7 +348,7 @@ class PostingSummary extends StatelessWidget {
                                 '${counts[items[i].$1] ?? 0}',
                                 style: const TextStyle(
                                   fontSize: 20,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ],

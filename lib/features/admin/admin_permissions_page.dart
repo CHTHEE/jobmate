@@ -1108,7 +1108,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
             children: [
               const Text(
                 'Administrator Management',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               Text(_errorMessage!, textAlign: TextAlign.center),
@@ -1160,7 +1160,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
               children: [
                 const Text(
                   'Administrator Management',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 8),
                 const Text(

@@ -347,7 +347,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
             MyApplicationIdentity(
               application: application,
               titleStyle: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w700,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 16),
@@ -604,7 +604,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
                           applicationOfferAmount(offer),
                           style: Theme.of(context).textTheme.titleLarge
                               ?.copyWith(
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                                 color: JobMateTheme.teal800,
                               ),
                         ),

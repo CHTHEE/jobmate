@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../../shared/navigation/workspace_destinations.dart';
@@ -192,7 +193,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             PageHeading(
               title: 'Platform overview',
               description: 'Manage accounts, review companies and keep JobMate running smoothly.',
-              eyebrow: 'Administration',
+              eyebrow: 'Platform operations',
               actions: [
                 OutlinedButton.icon(
                   onPressed: _loadingAccess ? null : _loadAccess,
@@ -214,26 +215,34 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             if (!_loadingAccess && _error == null)
               ListenableBuilder(
                 listenable: Phase4Store.session,
-                builder: (context, _) => StatGrid(
+                builder: (context, _) => ExpansionTile(
+                  title: const Text('Demonstration workspaces'),
+                  subtitle: const Text(
+                    'Sample records, separate from platform totals',
+                  ),
                   children: [
-                    StatTile(
-                      label: 'Job moderation',
-                      value: '${Phase4Store.session.jobs.length}',
-                      icon: Icons.work_outline,
-                      note: 'DEMO posts',
-                    ),
-                    StatTile(
-                      label: 'Open disputes',
-                      value:
-                          '${Phase4Store.session.disputes.where((d) => !d.state.terminal).length}',
-                      icon: Icons.gavel_outlined,
-                      note: 'DEMO cases',
-                    ),
-                    StatTile(
-                      label: 'Review history',
-                      value: '${Phase4Store.session.audit.length}',
-                      icon: Icons.history,
-                      note: 'DEMO local actions',
+                    StatGrid(
+                      children: [
+                        StatTile(
+                          label: 'Job moderation',
+                          value: '${Phase4Store.session.jobs.length}',
+                          icon: Icons.work_outline,
+                          note: 'DEMO posts',
+                        ),
+                        StatTile(
+                          label: 'Open disputes',
+                          value:
+                              '${Phase4Store.session.disputes.where((d) => !d.state.terminal).length}',
+                          icon: Icons.gavel_outlined,
+                          note: 'DEMO cases',
+                        ),
+                        StatTile(
+                          label: 'Review history',
+                          value: '${Phase4Store.session.audit.length}',
+                          icon: Icons.history,
+                          note: 'DEMO local actions',
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -248,44 +257,12 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
-  Widget _buildOverview(BuildContext context) {
-    final cards = [
-      _OverviewItem(
-        title: 'Registered users',
-        value: _registeredUsers?.toString() ?? (_loadingAccess ? '...' : '--'),
-        detail: 'Job Seekers and Employers',
-        icon: Icons.people_outline,
-        accent: const Color(0xFF0F766E),
-      ),
-      _OverviewItem(
-        title: 'Company reviews',
-        value:
-            _pendingCompanyReviews?.toString() ??
-            (_loadingAccess ? '...' : '--'),
-        detail: 'Documents waiting for review',
-        icon: Icons.business_outlined,
-        accent: const Color(0xFFD97706),
-      ),
-      _OverviewItem(
-        title: 'Admin accounts',
-        value:
-            _administratorAccounts?.toString() ??
-            (_loadingAccess ? '...' : '--'),
-        detail: 'Administrator accounts',
-        icon: Icons.admin_panel_settings_outlined,
-        accent: const Color(0xFF2563EB),
-      ),
-    ];
-
-    return ResponsiveGrid(
-      minItemWidth: 240,
-      equalRowHeight: true,
-      children: [
-        for (final item in cards)
-          _OverviewCard(item: item, loading: _loadingAccess),
-      ],
-    );
-  }
+  Widget _buildOverview(BuildContext context) => AdminPlatformMetrics(
+    registeredUsers: _registeredUsers,
+    pendingReviews: _pendingCompanyReviews,
+    administrators: _administratorAccounts,
+    loading: _loadingAccess,
+  );
 
   Widget _buildTools(BuildContext context) {
     final actions = <Widget>[];
@@ -397,7 +374,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     if (actions.isEmpty) {
       return const Card.outlined(
         child: Padding(
-          padding: EdgeInsets.all(18),
+          padding: EdgeInsets.all(20),
           child: Text(
             'Your account has no additional admin tools assigned. '
             'Contact the Superadmin if you need access.',
@@ -458,29 +435,18 @@ class _OverviewCard extends StatelessWidget {
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        side: const BorderSide(color: JobMateTheme.divider),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: item.accent.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(13),
-              ),
-              child: Icon(item.icon, color: item.accent),
-            ),
-            const SizedBox(height: 16),
             Text(item.title, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(
               loading ? '...' : item.value,
-              style: Theme.of(context).textTheme.headlineMedium
-                  ?.copyWith(color: item.accent, fontWeight: FontWeight.w700),
+              style: JobMateTheme.numberText.copyWith(fontSize: 32),
             ),
             const SizedBox(height: 4),
             Text(item.detail),
@@ -511,18 +477,18 @@ class _ToolCard extends StatelessWidget {
       color: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        side: const BorderSide(color: JobMateTheme.divider),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(20),
           child: Row(
             children: [
               Icon(
                 icon,
-                size: 30,
+                size: 24,
                 color: Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 16),
@@ -542,6 +508,53 @@ class _ToolCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Presentation only; the dashboard retains authorization and metric loading.
+class AdminPlatformMetrics extends StatelessWidget {
+  const AdminPlatformMetrics({
+    super.key,
+    this.registeredUsers,
+    this.pendingReviews,
+    this.administrators,
+    this.loading = false,
+  });
+  final int? registeredUsers, pendingReviews, administrators;
+  final bool loading;
+  @override
+  Widget build(BuildContext context) {
+    final cards = [
+      _OverviewItem(
+        title: 'Registered users',
+        value: registeredUsers?.toString() ?? (loading ? '...' : '--'),
+        detail: 'Job Seekers and Employers',
+        icon: Icons.people_outline,
+        accent: JobMateTheme.darkTeal,
+      ),
+      _OverviewItem(
+        title: 'Company reviews',
+        value: pendingReviews?.toString() ?? (loading ? '...' : '--'),
+        detail: 'Documents waiting for review',
+        icon: Icons.business_outlined,
+        accent: JobMateTheme.secondary,
+      ),
+      _OverviewItem(
+        title: 'Admin accounts',
+        value: administrators?.toString() ?? (loading ? '...' : '--'),
+        detail: 'Administrator accounts',
+        icon: Icons.admin_panel_settings_outlined,
+        accent: JobMateTheme.secondary,
+      ),
+    ];
+
+    return ResponsiveGrid(
+      minItemWidth: 240,
+      equalRowHeight: true,
+      children: [
+        for (final item in cards) _OverviewCard(item: item, loading: loading),
+      ],
     );
   }
 }
