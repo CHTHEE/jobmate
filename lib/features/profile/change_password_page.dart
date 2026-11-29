@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -156,7 +156,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
               children: [
                 if (_passwordChanged) ...[
                   const Text(
-                    'Your password has changed.'
+                    'Your password has changed. '
                     'Complete sign-out before continuing.',
                   ),
                   const SizedBox(height: 16),
@@ -165,10 +165,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     child: const Text('Retry sign-out'),
                   ),
                 ] else ...[
-                  const Text(
-                    'Create a New password',
-                    style: TextStyle(fontSize: 24),
-                  ),
+                  const Text('Create a New password', style: AuthStyle.title),
                   const SizedBox(height: 16),
                   TextField(
                     controller: _passwordController,

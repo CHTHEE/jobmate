@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -192,8 +192,8 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
           children: [
             PageHeading(
               title: 'Platform overview',
-              description: 'Manage accounts, review companies and keep JobMate running smoothly.',
-              eyebrow: 'Platform operations',
+              description:
+                  'Manage accounts, company verification and moderation.',
               actions: [
                 OutlinedButton.icon(
                   onPressed: _loadingAccess ? null : _loadAccess,
@@ -204,14 +204,11 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             ),
             if (_error != null) _buildError(context),
             _buildOverview(context),
-            const SizedBox(height: 24),
-            if (!_loadingAccess && _error == null)
-              BrandPanel(
-                title: 'A clear view of your platform',
-                description: 'User and company metrics are shown above. Use the Admin workspaces to review reports and job postings.',
-                icon: Icons.admin_panel_settings_outlined,
-              ),
-            const SizedBox(height: 20),
+            const SizedBox(height: JobMateTheme.space24),
+            Text('Admin tools', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: JobMateTheme.space12),
+            _buildTools(context),
+            const SizedBox(height: JobMateTheme.space24),
             if (!_loadingAccess && _error == null)
               ListenableBuilder(
                 listenable: Phase4Store.session,
@@ -247,10 +244,6 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                   ],
                 ),
               ),
-            const SizedBox(height: 28),
-            Text('Admin tools', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            _buildTools(context),
           ],
         ),
       ),

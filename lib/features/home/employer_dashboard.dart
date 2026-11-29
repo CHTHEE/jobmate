@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -321,8 +321,7 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
         children: [
           PageHeading(
             title: title,
-            description: 'Hiring, people and the work ahead.',
-            fontSize: 24,
+            description: 'Recruiting and workforce operations',
             actions: [
               if (widget.onRefresh != null)
                 IconButton(
@@ -349,9 +348,16 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
           ],
           _postingStats(context),
           if (_authorized) ...[
-            const SizedBox(height: 20),
+            const SizedBox(height: JobMateTheme.space24),
             _sectionHeading(context, 'Hiring shortcuts'),
             _quickActions(context),
+            const SizedBox(height: JobMateTheme.space24),
+            ListenableBuilder(
+              listenable: _data!.work,
+              builder: (context, _) => _authorized
+                  ? _workSections(context)
+                  : const SizedBox.shrink(),
+            ),
           ],
           const SizedBox(height: 20),
           _sectionHeading(
@@ -361,15 +367,6 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
             onPressed: () => _open(AppRoutes.jobPostings),
           ),
           _activePosts(context),
-          if (_authorized) ...[
-            const SizedBox(height: 20),
-            ListenableBuilder(
-              listenable: _data!.work,
-              builder: (context, _) => _authorized
-                  ? _workSections(context)
-                  : const SizedBox.shrink(),
-            ),
-          ],
           const SizedBox(height: 20),
           ResponsiveGrid(
             minItemWidth: 350,

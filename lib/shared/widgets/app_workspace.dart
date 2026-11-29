@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -309,6 +309,9 @@ class AppWorkspace extends StatelessWidget {
             path == settingsPath ||
             (role == 'employer' && path == AppRoutes.employerReputation);
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final tabWidth =
+            constraints.maxWidth / (primary.length + (showAccountMenu ? 2 : 1));
+        final tabSpace = tabWidth / textScale;
         return Scaffold(
           drawer: kIsWeb && !sidebar
               ? Drawer(
@@ -349,7 +352,8 @@ class AppWorkspace extends StatelessWidget {
                               ? Icons.work_outline
                               : item.$3,
                         ),
-                        label: _primaryLabel(item.$1),
+                        label: _primaryLabel(item.$1, tabSpace),
+                        tooltip: _primaryLabel(item.$1),
                       ),
                     if (showAccountMenu)
                       NavigationDestination(
@@ -357,7 +361,8 @@ class AppWorkspace extends StatelessWidget {
                           name: accountName,
                           avatarUrl: accountAvatarUrl,
                         ),
-                        label: 'Account',
+                        label: tabSpace < 46 ? 'Me' : 'Account',
+                        tooltip: 'Account',
                       ),
                     const NavigationDestination(
                       icon: Icon(Icons.more_horiz),
@@ -592,16 +597,20 @@ class _AdminNavigationPermissionsState
   );
 }
 
-String _primaryLabel(String path) => switch (path) {
-  AppRoutes.home => 'Home',
-  AppRoutes.browseJobs => 'Jobs',
-  AppRoutes.jobPostings => 'Posts',
-  AppRoutes.applications => 'Applications',
-  AppRoutes.workVerification => 'Work',
-  AppRoutes.adminUsers => 'Users',
-  AppRoutes.adminPayments => 'Payments',
-  _ => 'Profile',
-};
+String _primaryLabel(String path, [double space = double.infinity]) =>
+    switch (path) {
+      AppRoutes.home => 'Home',
+      AppRoutes.browseJobs => 'Jobs',
+      AppRoutes.jobPostings => 'Posts',
+      AppRoutes.applications when space < 43 => 'Sent',
+      AppRoutes.applications when space < 78 => 'Applied',
+      AppRoutes.applications => 'Applications',
+      AppRoutes.workVerification => 'Work',
+      AppRoutes.adminUsers => 'Users',
+      AppRoutes.adminPayments when space < 55 => 'Pay',
+      AppRoutes.adminPayments => 'Payments',
+      _ => 'Profile',
+    };
 
 /// One grouped menu shared by wide Web, narrow Web and the native More sheet.
 class _WorkspaceMenu extends StatefulWidget {
@@ -664,7 +673,9 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
     selected: widget.selected == item.$1,
     selectedTileColor: JobMateTheme.highlight,
     selectedColor: JobMateTheme.navigation,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+    ),
     textColor: JobMateTheme.onNavigation,
     iconColor: JobMateTheme.navigationMuted,
     leading:
@@ -1002,10 +1013,10 @@ class WorkspaceStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (value) {
-      'verified' || 'active' || 'published' => AuthStyle.darkTeal,
-      'pending' => const Color(0xFF92400E),
-      'rejected' || 'suspended' || 'deactivated' => AuthStyle.error,
-      _ => AuthStyle.body,
+      'verified' || 'active' || 'published' => JobMateTheme.success,
+      'pending' => JobMateTheme.warning,
+      'rejected' || 'suspended' || 'deactivated' => JobMateTheme.error,
+      _ => JobMateTheme.body,
     };
     return WorkspaceStatusLabel(
       label: workspaceLabel(value),

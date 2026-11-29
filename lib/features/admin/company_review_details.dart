@@ -1,8 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../shared/widgets/app_workspace.dart';
 import 'company_review_gateway.dart';
 
 String companySubmissionDate(BuildContext context, dynamic value) {
@@ -145,7 +146,7 @@ class _CompanyReviewDetailsState extends State<CompanyReviewDetails> {
           children: [
             const Align(
               alignment: Alignment.centerLeft,
-              child: Chip(label: Text('Pending review')),
+              child: WorkspaceStatus('pending'),
             ),
             _field(
               'Company ID',
@@ -155,7 +156,12 @@ class _CompanyReviewDetailsState extends State<CompanyReviewDetails> {
               'Submitted',
               companySubmissionDate(context, request['submitted_at']),
             ),
-            const Divider(),
+            const Divider(height: 24),
+            Text(
+              'Submitted company profile',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: 8),
             if (details.isEmpty)
               const Text('No company snapshot details were provided.'),
             for (final entry in details.entries)

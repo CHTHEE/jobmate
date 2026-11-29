@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/shared/navigation/app_routes.dart';
@@ -130,7 +130,16 @@ void main() {
               find.byKey(const ValueKey('workspace-account-menu')),
               kIsWeb ? findsOneWidget : findsNothing,
             );
-            if (!kIsWeb) expect(find.text('Account'), findsOneWidget);
+            if (!kIsWeb) {
+              expect(
+                find.byWidgetPredicate(
+                  (widget) =>
+                      widget is NavigationDestination &&
+                      widget.tooltip == 'Account',
+                ),
+                findsOneWidget,
+              );
+            }
             if (kIsWeb) {
               final home = find.widgetWithText(ListTile, 'Dashboard');
               await tester.scrollUntilVisible(

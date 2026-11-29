@@ -1,13 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jobmate/features/payments/application_payment_page.dart';
 import 'package:jobmate/features/payments/application_payment_repository.dart';
 import 'package:jobmate/features/payments/payment_feature_gate.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'application_payment_repository_test.dart' show paymentRow;
+import 'fixtures/application_payment_fixture.dart';
 
 class _Source implements ApplicationPaymentSource {
   String? actor = 'test-account';

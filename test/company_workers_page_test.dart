@@ -2,7 +2,7 @@ import 'support/workspace_navigation_test_helper.dart';
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/work_attendance/company_workers_page.dart';

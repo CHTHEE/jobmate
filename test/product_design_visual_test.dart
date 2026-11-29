@@ -1,12 +1,13 @@
 import 'package:jobmate/features/admin/admin_dashboard_page.dart';
 import 'package:jobmate/features/disputes/dispute_page.dart';
+import 'package:jobmate/features/payments/application_payment_page.dart';
 import 'package:jobmate/features/payments/payment_simulation_pages.dart';
 import 'package:jobmate/features/payments/payment_simulation_gateway.dart';
 import 'package:jobmate/features/payments/application_payment_repository.dart';
 import 'package:jobmate/shared/widgets/design_primitives.dart';
 
-import 'dispute_page_test.dart' show FakeGateway;
-import 'application_payment_repository_test.dart' show paymentRow;
+import 'fixtures/dispute_gateway_fixture.dart';
+import 'fixtures/application_payment_fixture.dart';
 import 'fixtures/payment_simulation_gateway_fixture.dart';
 
 import 'dart:io';
@@ -21,7 +22,7 @@ import 'work_attendance_lifecycle_test.dart' show lifecycleRow;
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +33,9 @@ import 'package:jobmate/features/applications/module2_widgets.dart';
 import 'package:jobmate/features/home/employer_dashboard.dart';
 import 'package:jobmate/features/jobs/job_form_page.dart';
 import 'package:jobmate/features/jobs/job_postings_repository.dart';
+import 'package:jobmate/features/jobs/job_postings_page.dart';
 import 'package:jobmate/features/work_attendance/work_attendance_repository.dart';
+import 'package:jobmate/features/work_attendance/work_verification_pages.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
 import 'package:jobmate/shared/widgets/app_workspace.dart';
 
@@ -76,6 +79,9 @@ void main() {
     const Size(390, 844),
     const Size(1024, 480),
     const Size(320, 720),
+    const Size(360, 800),
+    const Size(840, 900),
+    const Size(1920, 1080),
   ]) {
     for (final screen in [
       'admin',
@@ -87,8 +93,22 @@ void main() {
       'listing',
       'operational',
       'form',
+      'edit-form',
+      'postings',
+      'settlement',
+      'verification',
       'dialog',
     ]) {
+      if (size.width == 360 || size.width == 840 || size.width == 1920) {
+        if (!const {
+          'landing',
+          'dashboard',
+          'seeker',
+          'listing',
+        }.contains(screen)) {
+          continue;
+        }
+      }
       testWidgets('Product renders $screen at $size', (tester) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
@@ -116,7 +136,13 @@ void main() {
         addTearDown(source.changes.close);
         addTearDown(gateway.changes.close);
         addTearDown(work.changes.close);
-        final jobs = TestJobs();
+        final draft = {
+          ...completeJob(),
+          'job_id': 'fixture-draft',
+          'title': 'Retail Operations Assistant',
+          'status': 'draft',
+        };
+        final jobs = TestJobs()..records.add(draft);
         final applications = ProductApplicationsFixture()
           ..rows = [
             {
@@ -134,8 +160,15 @@ void main() {
           'industry': 'Retail',
           'location': 'Shah Alam',
         };
+        jobs.access = const JobAccess(company, null);
+        final payment = ApplicationPaymentRepository(
+          const _SettlementFixture(),
+        );
+        final verification = WorkAttendanceRepository(work);
+        addTearDown(payment.dispose);
+        addTearDown(verification.dispose);
         final key = GlobalKey();
-        final dispute = FakeGateway()
+        final dispute = DisputeListFixture()
           ..result.complete([
             {
               'dispute_id': 'fixture-case',
@@ -226,6 +259,17 @@ void main() {
           'operational' => WorkAttendancePage(
             repository: WorkAttendanceRepository(work),
           ),
+          'verification' => WorkVerificationPage(
+            repository: verification,
+            companyId: id,
+            loadAccess: () async => const JobAccess(company, null),
+            overview: true,
+          ),
+          'settlement' => ApplicationPaymentPage(
+            role: 'employer',
+            applicationId: paymentRow['application_id'] as String,
+            repository: payment,
+          ),
           'seeker' => AppWorkspace(
             title: 'Dashboard',
             path: '/',
@@ -257,6 +301,8 @@ void main() {
           ),
           'listing' => BrowseJobsPage(repository: repository),
           'form' => JobFormPage(repository: jobs),
+          'edit-form' => JobFormPage(repository: jobs, jobId: 'fixture-draft'),
+          'postings' => JobPostingsPage(repository: jobs),
           'dashboard' => AppWorkspace(
             title: 'Dashboard',
             path: '/',
@@ -316,6 +362,7 @@ void main() {
             key: key,
             child: MaterialApp(
               theme: JobMateTheme.light(),
+              debugShowCheckedModeBanner: false,
               home: root,
               builder: (context, child) => MediaQuery(
                 data: MediaQuery.of(context).copyWith(
@@ -357,6 +404,30 @@ void main() {
       });
     }
   }
+}
+
+class _SettlementFixture implements ApplicationPaymentSource {
+  const _SettlementFixture();
+
+  @override
+  String get userId => 'fixture-employer';
+
+  @override
+  Stream<String?> get accountChanges => const Stream.empty();
+
+  @override
+  Future<List<ApplicationPaymentSummary>> list() async => [
+    ApplicationPaymentSummary.fromJson({
+      ...paymentRow,
+      'proposal_id': '22222222-2222-4222-8222-222222222222',
+      'proposal_version': 1,
+      'proposed_base_sen': 8000,
+      'proposal_status': 'pending',
+    }),
+  ];
+
+  @override
+  Never noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class ProductPaymentFixture extends PaymentSimulationGatewayFixture {

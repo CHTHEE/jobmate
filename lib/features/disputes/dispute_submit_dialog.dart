@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'dispute_gateway.dart';
@@ -188,6 +188,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
       else ...[
         DropdownButtonFormField<String>(
           initialValue: category,
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Dispute type'),
           items: const [
             DropdownMenuItem(

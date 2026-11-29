@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../shared/theme/jobmate_theme.dart';
 import 'work_attendance_models.dart';
 import '../../shared/widgets/responsive_layout.dart';
 
@@ -215,15 +216,15 @@ AttendanceTone attendanceTone(AttendanceLifecycle state) => switch (state) {
     AttendanceTone.positive =>
       theme.brightness == Brightness.dark
           ? (const Color(0xFF14532D), const Color(0xFFDCFCE7))
-          : (const Color(0xFFDCFCE7), const Color(0xFF166534)),
+          : (JobMateTheme.teal50, JobMateTheme.success),
     AttendanceTone.information =>
       theme.brightness == Brightness.dark
           ? (const Color(0xFF134E4A), const Color(0xFFCCFBF1))
-          : (const Color(0xFFF0FDFA), const Color(0xFF0F766E)),
-    AttendanceTone.pending => (
-      amber.primaryContainer,
-      amber.onPrimaryContainer,
-    ),
+          : (const Color(0xFFEBF3FA), JobMateTheme.information),
+    AttendanceTone.pending =>
+      theme.brightness == Brightness.dark
+          ? (amber.primaryContainer, amber.onPrimaryContainer)
+          : (const Color(0xFFFFF5E8), JobMateTheme.warning),
     AttendanceTone.issue => (colors.errorContainer, colors.onErrorContainer),
   };
 }

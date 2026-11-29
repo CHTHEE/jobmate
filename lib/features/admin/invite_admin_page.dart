@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../shared/widgets/auth_layout.dart';
+import '../../shared/widgets/auth_style.dart';
 import '../../shared/widgets/loading_overlay.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import 'admin_invitation_gateway.dart';
@@ -164,14 +165,14 @@ class _InviteAdminPageState extends State<InviteAdminPage> {
           children: [
             const Icon(
               Icons.mark_email_read_outlined,
-              size: 56,
-              color: Colors.green,
+              size: 36,
+              color: AuthStyle.success,
             ),
             const SizedBox(height: 16),
             const Text(
               'Invitation sent',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+              style: AuthStyle.title,
             ),
             const SizedBox(height: 16),
             Text('Name: ${attempt['name']}'),
@@ -213,10 +214,7 @@ class _InviteAdminPageState extends State<InviteAdminPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                'Invite an administrator',
-                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
-              ),
+              const Text('Invite an administrator', style: AuthStyle.title),
               const SizedBox(height: 12),
               const Text(
                 'Enter the name and email of someone who '

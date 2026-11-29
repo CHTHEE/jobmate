@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:jobmate/shared/widgets/app_startup.dart';
 
 void main() {
@@ -41,6 +42,41 @@ void main() {
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('Ready'), findsOneWidget);
+  });
+
+  testWidgets('Startup leaves the initial platform route for the app router', (
+    tester,
+  ) async {
+    final ready = Completer<void>();
+    tester.platformDispatcher.defaultRouteNameTestValue = '/sign-up';
+    addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+    late GoRouter router;
+    await tester.pumpWidget(
+      AppStartup(
+        initialize: () async {
+          await ready.future;
+          router = GoRouter(
+            routes: [
+              GoRoute(path: '/', builder: (_, _) => const Text('Sign in')),
+              GoRoute(
+                path: '/sign-up',
+                builder: (_, _) => const Text('Registration'),
+              ),
+            ],
+          );
+          addTearDown(router.dispose);
+        },
+        builder: (_) => MaterialApp.router(routerConfig: router),
+      ),
+    );
+    expect(find.text('Starting JobMate…'), findsOneWidget);
+    expect(find.byType(Navigator), findsNothing);
+
+    ready.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Registration'), findsOneWidget);
+    expect(find.text('Sign in'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(

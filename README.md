@@ -137,18 +137,6 @@ Phase 2C.2 end-to-end integration testing is paused while Job Posting/Applicatio
 Recommendation, and Attendance/Work Verification modules are still in development.
 The Dispute module is not considered complete or production-ready.
 
-The signed-in Job Seeker and Employer Dispute workspace now presents friendly
-category/status labels, MYT timestamps, responsive case cards, modal case
-details and a progress indicator based on recorded case status and history.
-Application details, applicant cards, shifts, attendance history, work evidence
-and work verification can open the shared submission
-form with the exact Application or Assignment identity fixed in place. The
-current backend does not expose a Payment/Settlement-ID dispute association or
-an authorized unresolved-case lookup, so Payment cards do not offer a
-misleading contextual action and duplicate active cases remain server-enforced.
-Accurate all-page summary totals and non-Admin server-side filters are likewise
-omitted because the current paged list RPC does not return those contracts.
-
 ### Company Management Phase 2D (prepared, not deployed)
 
 The Admin Company Management workspace uses the existing Companies and
@@ -812,10 +800,9 @@ recent applications, and recommendation exclusion. Recommendations use the
 existing deterministic matcher and appear only when the application RPC snapshot
 can be verified complete. A partial published catalogue is labeled, and For You
 remains available. The dashboard makes no recommendation insight requests.
-My Work and the My Account Reputation section load independently from their
-existing authorized sources. The worker reputation card uses released
-evaluations and verified completed shifts. Dashboard demo state remains
-available to the legacy demo routes.
+My Work and My Reputation load independently from their existing authorized
+sources. The worker reputation card uses released evaluations and verified
+completed shifts. Dashboard demo state remains available to the legacy demo routes.
 
 ### Real-data Employer dashboard
 
@@ -858,7 +845,7 @@ return actions; they do not get a second workspace shell.
 
 ### Web requirements
 
-- Use the shared left sidebar on Web: persistent from 840 logical pixels, an off-canvas left drawer below that. Never render Android bottom navigation on Web. Operational workspaces and listings use available content width after the sidebar; details and forms retain their feature-specific limits. Do not apply a universal 1280-pixel cap.
+- Use the shared left sidebar on Web: persistent from 840 logical pixels, an off-canvas left drawer below that. Never render Android bottom navigation on Web. General content can grow to 1280 logical pixels; forms retain their narrower feature-specific limits.
 - Job Seeker and Employer workspace pages place the account avatar/menu at the top right of the AppBar, matching the Admin dashboard. Wide layouts show the person's name and role; compact layouts show the avatar and chevron. The menu opens Personal profile, Account settings and Sign out. The Job Seeker's clearly labeled reputation demo is embedded alongside the real personal profile on wide layouts and below it on compact layouts; the existing reputation URL remains available. Employer company reputation remains a separate demo reachable from the account menu. Payments (sandbox) stays in the sidebar/More menu for both roles. Sidebar destinations use expandable categories; the active category opens automatically and Dashboard remains directly available. Admin also reaches Personal profile and Account settings from its top-right menu.
 - The Job Seeker dashboard keeps search beside notifications in the top bar, a compact profile-completion checklist, demo applied-company cards, and a future-evaluations placeholder. The checklist disappears when name, email, phone and photo are all present; the Employer's completion progress also disappears at 100%. Demo applications remain clearly labeled and separate from real account data; no evaluation score is shown until that feature exists. On Web and Android, the dashboard search button opens a panel near the top center with a light background dim, without changing the URL; Web notifications open a compact panel at the upper right. The Admin dashboard uses the same Web notification panel. Search history is kept only while that panel is open; it starts empty. Android notifications retain the existing focused page. The Jobs action opens the real Browse Jobs catalogue at `/jobs` with the optional keyword in the URL. The old `/search` URL redirects to Browse Jobs, and `/notifications` remains available. Companies calls `search_public_companies` for verified company name, industry and location only, once the new migration is reviewed and applied; People shows no results until public/private profile controls exist. The company function does not expose documents or private logos.
 - Do not stretch mobile-style full-width forms across large desktop screens. Size forms and dialogs appropriately for desktop.
@@ -890,47 +877,47 @@ Check unsaved-change handling before changing back navigation. The job form conf
 
 ### Phase 1 UI foundation
 
-`lib/shared/theme/jobmate_theme.dart` owns the shared teal/neutral palette and
+The professional redesign uses navy workspace navigation, emerald primary
+actions, a cool neutral canvas and white content surfaces. `JobMateTheme` owns
+the palette, semantic foreground colors, input outlines, focus and disabled
+states. Outfit remains the workspace typeface. The public landing uses bundled
+DM Serif Display, and selected operational metrics use bundled DM Mono.
+
+At compact widths and larger text scales, search and Filters stack, short edit
+sheets size to their content, and native tabs use shorter visible labels when
+needed. The Applications tab keeps its full tooltip. Web continues to use a
+drawer below 840 logical pixels and a persistent sidebar at and above 840.
+Catalogue and operational pages use the space inside the shell. Focused forms
+and details use their own width limits.
+
+Run `flutter test --no-pub test/product_design_test.dart
+test/product_design_visual_test.dart` for design checks and offline PNGs under
+`build/product-design/current/`. The PNGs use synthetic records and supplement
+the existing profile and workspace visual suites. This redesign requires no
+Supabase Dashboard or deployment step.
+
+`android/settings.gradle.kts` pins Android Gradle Plugin 9.1.1, the minimum
+accepted by the project's Flutter 3.50.1 toolchain.
+
+The startup screen leaves the incoming URL available for GoRouter when
+configuration finishes. This preserves direct URLs on Web during cold start
+and refresh.
+
+Administrative queues use aligned records on wide layouts and stack status
+with each record at compact widths or large text sizes. The Users directory
+keeps the selection inline on compact screens. The Companies directory opens
+a focused company record on compact screens and retains the split view when
+space permits. Case and restriction history label the actor, reason and recorded
+status separately where supplied. The offline
+`test/final_polish_acceptance_test.dart` suite renders the refined screens
+under `build/final-polish/current/` and checks selected compact workflows.
+
+`lib/shared/theme/jobmate_theme.dart` owns the shared palette and
 Material input, button, card and dialog defaults. `AuthStyle` layers the existing
 authentication typography and full-width primary actions over these defaults;
 `AppWorkspace` reuses that layer and the existing responsive padding helper.
-Buttons have a 48 logical-pixel minimum target; controls use 8 px corners,
-cards use 12 px and dialogs use 16 px. Existing feature overrides remain supported.
-
-The November 28 shared-design pass retains the teal brand and local Outfit,
-DM Serif Display and DM Mono assets. `JobMateTheme` now defines semantic text
-roles, secondary text, numeric typography with tabular figures, the complete
-spacing scale, 8 px control / 12 px card / 16 px dialog geometry, and visible
-keyboard-focus button outlines. Bright teal is a brand accent; dark teal is
-the action/text colour. Essential text/action contrast pairs are tested.
-Authentication keeps its intentional full-width button treatment and uses the
-same readable label/hint colours.
-
-`WorkspaceContent` and `ResponsiveContent` accept an optional `ContentWidth`:
-`fluid` uses the available inner workspace, `detail` caps at 880 and `form` at
-640 logical pixels. Explicit existing `maxWidth` values still work when no
-policy is selected. Do not use a focused-form policy on operational listings
-or evaluation split panes. Grids continue to size from their local constraints.
-
-`WorkspaceCard` supports summary, listing, form and detail presentation with
-an optional separated action footer and natural content height. Shared headings,
-status badges, information rows and metric tiles use semantic typography.
-`ModalBody` retains existing caller-owned guards and dismissal rules. Its
-optional Close action delegates to the caller; title/footer remain outside the
-scrolling body when space permits, with a whole-panel scrolling fallback for
-short viewports and large text. `ActionButtonLabel` adds loading feedback only;
-callers still disable duplicate submissions.
-
-Representative adoption is limited to Employer Dashboard, Browse Jobs/cards,
-the existing job form sections/actions, and the Apply dialog. Navigation,
-backend contracts and business calculations are unchanged. Flutter fixture
-captures are generated by `test/shared_design_system_phase1_visual_test.dart`
-under `build/phase1-design/current/`; before captures are kept separately during
-review. These are Flutter-rendered local fixtures, not browser/device or live
-Supabase acceptance evidence. Behavioural regressions are covered by
-`test/shared_design_system_phase1_test.dart` and the existing focused suites.
-Design direction adapts Unslop by Damir Sokolovsky (@heydamir), CC BY 4.0,
-and Flutter Unslop, using native Flutter/Dart only.
+Buttons have a 48 logical-pixel minimum target; cards/controls use 12 px corners
+and dialogs use 16 px corners. Existing feature overrides remain supported.
 
 The audit found reusable `AuthField`, `AuthWordmark`, `WorkspaceCard`,
 `WorkspaceStatus`, `WorkspaceInfo`, `LoadingOverlay`, `ResponsiveContent` and
@@ -938,123 +925,17 @@ job preview/confirmation patterns. These remain in use rather than adding a
 parallel component library. The existing GoRouter sidebar/drawer navigation,
 mobile profile entries and job dirty-form guards remain unchanged.
 
-`JOBMATE_FIGMA_UI_SPEC.md` is a visual reference only. Current Flutter width
-classes start at 600, 840 and 1200 logical pixels; the Web sidebar starts at 840.
-The branded font assets are bundled locally. Broader feature-specific layout
-and modal migrations remain deferred. No prototype data, simulated
+`JOBMATE_FIGMA_UI_SPEC.md` is a visual reference only. Flutter retains its
+600/1024 breakpoints rather than adopting the prototype's 768 px sidebar switch.
+Outfit, DM Serif Display and DM Mono are not bundled in this checkout; existing
+font requests use available platform fallbacks. Exact font assets, broader
+feature heading/stat/error-state consolidation, responsive modal presentation
+and remaining module layouts are deferred. No prototype data, simulated
 authentication/AI, backend contracts or new modules are introduced by this pass.
 
-### Phase 2 account, profile and evaluation presentation
-
-My Account retains its role-specific sections and unified navigation. Its compact
-identity header uses the existing teal palette. `AccountSectionStack` keeps all
-sections mounted, excludes hidden sections from focus and layout height, and lets
-the active section determine page height without losing drafts.
-
-`ProfileEditorDialog` reuses `ModalBody` for personal details and Job Seeker and
-Employer profile editors. Callers retain ownership checks, validation, uploads
-and saves. Cancel, Close, Escape and route Back share a discard confirmation for
-text, dates, selections and staged attachments. In-flight saves disable actions
-and input; failed saves retain the draft and show an inline error. This does not
-provide browser refresh/tab-close protection or a general guard for Company forms.
-
-Reputation uses the same aggregate snapshot in compact and full views. Summary
-cards have natural heights; desktop skill profiles place the chart alongside the
-numeric breakdown. Compact/narrow radars use numbered axes with full-name rating
-keys, while wide detail charts retain full axis names. Missing/Not Observed values
-remain missing; existing observed points, segments, criteria and calculations are
-preserved. Evaluation listings reuse listing cards, the existing form retains its
-independent criteria scroll and fixed desktop preview, and read-only evaluation
-and public Company details reuse the shared modal. Existing image projections and
-cached company logos are retained; no worker-photo field is invented.
-
-`test/profile_design_phase2_visual_test.dart` renders ten fixture categories at
-1440x1000, 840x900, 390x844, 1024x480 and 320x720 (1.6x text on the last size).
-Artifacts live in `build/phase2-design/before/` and `current/`. Account/profile
-fixtures compose production presentation components with synthetic data;
-evaluation fixtures mount the production pages, and Company fixtures open the
-public profile dialog with injected repositories. They are not authenticated
-browser or Android device acceptance. Focused behavior and modal checks live in
-`test/profile_design_phase2_test.dart` and the existing profile/evaluation suites.
-This phase changes no backend contracts, eligibility, release rules or business
-calculations, adds no dependencies, and requires no Supabase Dashboard steps.
-
-### Product design experiment: the working day
-
-The `design/jobmate-working-day` branch evolves the Phase 1 foundation into a
-forest-ink and warm-stone identity. JobMate connects finding a role, recruiting a
-team and managing the working day through verification, pay records and feedback.
-The public entry explains that journey next to the existing sign-in form, with
-registration, recovery, Terms and Privacy still using their existing routes.
-This is native Flutter/Dart; it introduces no alternative frontend or dependencies.
-
-The direction is assured, practical and human. Quiet operational surfaces keep
-attention on actual jobs, people, shifts, amounts and evaluation results. The
-signature is a restrained work-progress line with numbered stages. The public
-introduction uses typography and a workflow illustration rather than fictional
-testimonials, partner logos, usage figures or production job records.
-
-| Role | Token | Value |
-| --- | --- | --- |
-| Action | `darkTeal` (compatibility alias) | `#23513D` |
-| Brand / charts | `primary`, `teal` | `#397052` |
-| Navigation / emphasis | `navigation` | `#173E31` |
-| Selected navigation / progress accent | `highlight` | `#D4EC8E` |
-| Workspace | `background` | `#F5F5F0` |
-| Content surface | `surface` | `#FFFFFF` |
-| Main text | `heading` | `#202D28` |
-| Supporting text | `secondary` | `#526159` |
-| Metadata | `body` | `#65726A` |
-| Dividers / control borders | `divider`, `border` | `#E0E4DB`, `#C8D0C7` |
-
-Existing teal-named aliases remain for source compatibility and now resolve to
-the forest palette. The existing `JobMateTheme` remains the single theme owner.
-Outfit handles interface text and 28 px page headings; DM Serif Display is reserved
-for the 36/60 px public headline, and DM Mono sets important figures at 24/32 px.
-Spacing follows the existing 4 px scale. Controls, cards and dialogs retain 8/12/16
-px corners and 48 px interactive targets. Shared table and popup-menu styling now
-follows the same typography, surfaces and separators.
-
-Web retains its sidebar/drawer and Android its bottom navigation and system Back.
-Grouped navigation uses a forest surface with pale selected rows and readable
-secondary ink. No destination, deep link, route gate or account section is removed.
-Unified My Account, retained section state and Phase 2 profile dirty guards stay
-in place. Large registration forms use their own wider layout rather than being
-compressed into the sign-in split.
-
-The representative transformation covers the public entry, shell, both dashboards,
-Browse Jobs, work shifts, the job form and application dialog. Employer metrics are
-grouped into one summary band; Job Seeker application figures are aligned without
-separate decorative tiles. Admin live overview metrics retain their authorized
-reader, while demonstration records are disclosed separately. Settlement details
-give the actual confirmed salary or proposal visual priority without recalculating
-it. Payment checkout/processing/receipts retain Bank Transfer, TNG and the existing
-30-second simulation. Evaluation and reputation retain all criterion identities,
-partial values, Not Observed semantics, aggregates and release restrictions.
-
-Recruitment, profiles, company details, work/evidence, Admin forms, notifications,
-search and chat adopt shared palette/typography/spacing roles. Existing suitable
-layouts are retained: role directories use their existing responsive lists/detail
-panes, maps keep their geographic views, and evidence/report pages keep their
-document-oriented structure. This does not claim a bespoke recomposition or
-device-level acceptance of every route. Standalone printable reports and external
-provider/map surfaces retain their existing presentation.
-
-Local raster fixtures are in `test/product_design_visual_test.dart`; their captures
-live under `build/product-design/before/` and `current/`. The Phase 2 fixture set
-also verifies profile, company, reputation and evaluation views against the new
-theme. These use local synthetic sources; Admin screenshots compose the production
-metric presentation rather than signing in against Shared Supabase. Behavioral
-coverage is in `test/product_design_test.dart` and the existing feature suites.
-Full baseline/final test logs, release-build logs and the exact change manifest
-are retained under `build/product-design/`. A successful build is not browser or
-Android visual acceptance.
-
-The experimental branch carries the pre-existing uncommitted working tree; it
-does not turn those changes into a commit. No stash, commit, push, merge, SQL,
-Shared Supabase connection or feature-default change is part of this work.
-Design guidance adapts Unslop by Damir Sokolovsky (@heydamir), CC BY 4.0,
-and Flutter Unslop.
+Profile/company navigation currently uses existing edit/busy locking; this is
+not a general dirty-form guard. Refresh/tab-close protection also remains outside
+the existing job route guard. Those limitations need separate scoped work.
 
 ## 4. Employer Job Posting Requirements
 
@@ -2702,21 +2583,11 @@ change. Earlier demo descriptions elsewhere document historical UI stages.
 
 The Employer and Job Seeker Evaluation workspaces organize records into Pending,
 Given and Received. Published history shows the core rating first, with the
-criterion breakdown available on expansion. Job Seeker Reputation is available
-under **My Account > Reputation** and separates Evaluation Rating from Verified
-Work. The legacy `/reputation` URL redirects to that account section. Company
-Reputation remains company-scoped. Use **How ratings work** for eligibility,
-weighting and dispute exclusions, or **View all received evaluations** to open
-the published history.
-
-Personal Profile shows a compact Reputation summary from the same account
-snapshot as the full Reputation section. Both charts keep every core skill axis
-when some ratings are missing. Published, received Adaptability and Teamwork
-ratings can add axes and stay outside the Evaluation Rating. Evaluation cards
-use existing authorized job details and show initials or an icon when an image
-is unavailable. On wide Evaluation forms, criteria scroll independently from
-the fixed preview and review action. Narrow and short layouts keep the form in
-one scrollable column with an outlined Back action.
+criterion breakdown available on expansion. My Reputation separates the Job
+Seeker's Evaluation Rating from Verified Work. Company Reputation shows company
+ratings and their breakdowns. Use **How ratings work** for eligibility, weighting
+and dispute exclusions, or **View received evaluations** to open the published
+history.
 
 ### Internal Job Seeker Trust engine (prepared; not deployed)
 

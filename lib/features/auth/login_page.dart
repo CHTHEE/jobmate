@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -40,8 +40,6 @@ class _LoginPageState extends State<LoginPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text('Sign in to JobMate', style: AuthStyle.title),
-              const SizedBox(height: 8),
-              const Text('Sign in to your JobMate account.'),
               const SizedBox(height: 20),
               AuthField(
                 label: 'Email',

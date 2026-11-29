@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -142,13 +142,13 @@ class StageBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (stage) {
-      ApplicationStage.rejected => Colors.red.shade800,
-      ApplicationStage.withdrawn => Colors.blueGrey.shade700,
-      ApplicationStage.offered => const Color(0xFF7E22CE),
-      ApplicationStage.applied => const Color(0xFF1D4ED8),
-      ApplicationStage.shortlisted => const Color(0xFFB45309),
-      ApplicationStage.interview => JobMateTheme.darkTeal,
-      ApplicationStage.hired => const Color(0xFF15803D),
+      ApplicationStage.rejected => JobMateTheme.error,
+      ApplicationStage.withdrawn => JobMateTheme.secondary,
+      ApplicationStage.offered => JobMateTheme.primary,
+      ApplicationStage.applied ||
+      ApplicationStage.interview => JobMateTheme.information,
+      ApplicationStage.shortlisted => JobMateTheme.warning,
+      ApplicationStage.hired => JobMateTheme.success,
     };
     return WorkspaceStatusLabel(label: label ?? stage.label, color: color);
   }
@@ -219,7 +219,12 @@ Future<T?> moduleModal<T>(
       useSafeArea: true,
       isDismissible: barrierDismissible,
       enableDrag: enableDrag,
-      builder: (_) => FractionallySizedBox(heightFactor: .94, child: child),
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .94,
+        ),
+        child: child,
+      ),
     );
   }
   return showDialog<T>(

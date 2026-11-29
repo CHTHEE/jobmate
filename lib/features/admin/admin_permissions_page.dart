@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/loading_overlay.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/operational_records.dart';
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/responsive_layout.dart';
@@ -902,20 +905,19 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
     final imageUrl = admin['profile_image_url'] as String?;
     return Card.outlined(
       clipBehavior: Clip.antiAlias,
-      child: ListTile(
+      child: OperationalRow(
         selected: selected,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: CircleAvatar(
-          backgroundColor: const Color(0xFF9AF3E4),
+          backgroundColor: JobMateTheme.teal100,
+          foregroundColor: JobMateTheme.primary,
           foregroundImage: imageUrl?.trim().isNotEmpty == true
               ? NetworkImage(imageUrl!)
               : null,
-          child: Text(name.isEmpty ? '?' : name[0].toUpperCase()),
+          child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase()),
         ),
-        title: Text(name),
-        subtitle: Text('ID: ${admin['user_id'] ?? 'Unavailable'}'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => setState(() => _selectedAdmin = admin),
+        title: name,
+        summary: 'ID: ${admin['user_id'] ?? 'Unavailable'}',
+        onOpen: () => setState(() => _selectedAdmin = admin),
       ),
     );
   }
@@ -1151,291 +1153,304 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
     return LayoutBuilder(
       builder: (context, constraints) => ResponsiveContent(
         maxWidth: 1320,
-        child: SizedBox(
-          height: constraints.maxHeight,
-          child: Padding(
-            padding: ResponsiveLayout.pagePadding(context),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Administrator Management',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'View administrators and manage their access based on your permissions.',
-                ),
-                const SizedBox(height: 12),
-                LayoutBuilder(
-                  builder: (context, searchConstraints) {
-                    final search = TextField(
-                      enabled: !_isBusy,
-                      decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.search),
-                        hintText: 'Search administrator name',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: _setAdminSearch,
-                    );
-                    final invite = _canInviteAdmins
-                        ? FilledButton.icon(
-                            onPressed: _isBusy
-                                ? null
-                                : () => showAdminInvitationDialog(context),
-                            icon: const Icon(Icons.person_add_alt_1_outlined),
-                            label: const Text('Invite Administrator'),
-                          )
-                        : null;
-                    if (searchConstraints.maxWidth < 640) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          search,
-                          if (invite != null) ...[
-                            const SizedBox(height: 8),
-                            invite,
-                          ],
-                        ],
-                      );
-                    }
-                    return Row(
-                      children: [
-                        Expanded(child: search),
-                        if (invite != null) ...[
-                          const SizedBox(width: 12),
-                          invite,
-                        ],
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, panes) {
-                      final leftPane = Card.outlined(
-                        child: Column(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
-                              child: Row(
-                                children: [
-                                  const Expanded(child: Text('Administrators')),
-                                  IconButton(
-                                    tooltip: 'Refresh administrators',
-                                    onPressed: _isBusy ? null : _loadAdmins,
-                                    icon: const Icon(Icons.refresh),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Divider(height: 1),
-                            Expanded(
-                              child: filteredAdmins.isEmpty && !_hasMore
-                                  ? Center(
-                                      child: Text(
-                                        _admins.isEmpty
-                                            ? 'No administrators found.'
-                                            : 'No administrators match this search.',
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    )
-                                  : ListView(
-                                      key: const ValueKey(
-                                        'admin-administrators-list',
-                                      ),
-                                      controller: _listController,
-                                      physics:
-                                          const AlwaysScrollableScrollPhysics(),
-                                      padding: const EdgeInsets.all(8),
-                                      children: [
-                                        if (filteredAdmins.isEmpty)
-                                          const Padding(
-                                            padding: EdgeInsets.all(20),
-                                            child: Text(
-                                              'No loaded administrator matches yet.',
-                                              textAlign: TextAlign.center,
-                                            ),
-                                          ),
-                                        for (final admin in filteredAdmins)
-                                          _administratorRow(admin),
-                                        if (_loadMoreError != null)
-                                          Padding(
-                                            padding: const EdgeInsets.all(12),
-                                            child: Column(
-                                              children: [
-                                                Text(
-                                                  _loadMoreError!,
-                                                  textAlign: TextAlign.center,
-                                                ),
-                                                TextButton(
-                                                  onPressed: _isLoadingMore
-                                                      ? null
-                                                      : () => _loadAdmins(
-                                                          loadMore: true,
-                                                        ),
-                                                  child: const Text('Retry'),
-                                                ),
-                                              ],
-                                            ),
-                                          )
-                                        else if (_isLoadingMore)
-                                          const Padding(
-                                            padding: EdgeInsets.all(16),
-                                            child: Center(
-                                              child: SizedBox(
-                                                width: 22,
-                                                height: 22,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                    ),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                            ),
-                          ],
+        child: SingleChildScrollView(
+          child: SizedBox(
+            height: constraints.maxHeight.clamp(680.0, double.infinity),
+            child: Padding(
+              padding: ResponsiveLayout.pagePadding(context),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const PageHeading(
+                    title: 'Administrator Management',
+                    description: 'Review Administrator accounts and manage access where permitted.',
+                  ),
+                  LayoutBuilder(
+                    builder: (context, searchConstraints) {
+                      final search = TextField(
+                        enabled: !_isBusy,
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.search),
+                          hintText: 'Search administrator name',
+                          border: OutlineInputBorder(),
                         ),
+                        onChanged: _setAdminSearch,
                       );
-                      final rightPane = Card.outlined(
-                        child: Column(
+                      final invite = _canInviteAdmins
+                          ? FilledButton.icon(
+                              onPressed: _isBusy
+                                  ? null
+                                  : () => showAdminInvitationDialog(context),
+                              icon: const Icon(Icons.person_add_alt_1_outlined),
+                              label: const Text('Invite Administrator'),
+                            )
+                          : null;
+                      if (searchConstraints.maxWidth <
+                          640 *
+                              MediaQuery.textScalerOf(context).scale(14) /
+                              14) {
+                        return Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
-                              child: Text('Administrator details'),
-                            ),
-                            const Divider(height: 1),
-                            Expanded(
-                              child: selected == null
-                                  ? const Center(
-                                      child: Text('Select an administrator.'),
-                                    )
-                                  : ListView(
-                                      key: const ValueKey(
-                                        'admin-detail-pane-scroll',
-                                      ),
-                                      padding: const EdgeInsets.all(20),
-                                      children: [
-                                        Row(
-                                          children: [
-                                            CircleAvatar(
-                                              radius: 34,
-                                              backgroundColor: const Color(
-                                                0xFF9AF3E4,
-                                              ),
-                                              foregroundImage:
-                                                  (selected['profile_image_url']
-                                                              as String?)
-                                                          ?.trim()
-                                                          .isNotEmpty ==
-                                                      true
-                                                  ? NetworkImage(
-                                                      selected['profile_image_url']
-                                                          as String,
-                                                    )
-                                                  : null,
-                                              child: Text(
-                                                selectedName.isEmpty
-                                                    ? '?'
-                                                    : selectedName[0]
-                                                          .toUpperCase(),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 14),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    selectedName,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .titleLarge,
-                                                  ),
-                                                  const SizedBox(height: 4),
-                                                  Text(
-                                                    'ID: ${selected['user_id'] ?? 'Unavailable'}',
-                                                  ),
-                                                  Text(
-                                                    'Account: ${selected['account_status'] ?? 'unknown'}',
-                                                  ),
-                                                  if ((selected['email']
-                                                              as String?)
-                                                          ?.isNotEmpty ==
-                                                      true)
-                                                    Text(
-                                                      selected['email']
-                                                          as String,
-                                                    ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 20),
-                                        if (canManageSelected ||
-                                            _superadminListAuthorized)
-                                          Wrap(
-                                            spacing: 12,
-                                            runSpacing: 8,
-                                            children: [
-                                              if (canManageSelected)
-                                                FilledButton.icon(
-                                                  onPressed: _isBusy
-                                                      ? null
-                                                      : () => _openPermissions(
-                                                          selected,
-                                                        ),
-                                                  icon: const Icon(Icons.tune),
-                                                  label: const Text(
-                                                    'Manage permissions',
-                                                  ),
-                                                ),
-                                              if (_superadminListAuthorized)
-                                                OutlinedButton.icon(
-                                                  onPressed:
-                                                      _showActionHistoryNotice,
-                                                  icon: const Icon(
-                                                    Icons.history,
-                                                  ),
-                                                  label: const Text(
-                                                    'View action history',
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                      ],
-                                    ),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (panes.maxWidth < 760) {
-                        return Column(
-                          children: [
-                            Expanded(flex: 5, child: leftPane),
-                            const SizedBox(height: 10),
-                            Expanded(flex: 4, child: rightPane),
+                            search,
+                            if (invite != null) ...[
+                              const SizedBox(height: 8),
+                              invite,
+                            ],
                           ],
                         );
                       }
                       return Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(flex: 5, child: leftPane),
-                          const SizedBox(width: 12),
-                          Expanded(flex: 6, child: rightPane),
+                          Expanded(child: search),
+                          if (invite != null) ...[
+                            const SizedBox(width: 12),
+                            invite,
+                          ],
                         ],
                       );
                     },
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, panes) {
+                        final leftPane = Card.outlined(
+                          child: Column(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  12,
+                                  8,
+                                  8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Expanded(
+                                      child: Text('Administrators'),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Refresh administrators',
+                                      onPressed: _isBusy ? null : _loadAdmins,
+                                      icon: const Icon(Icons.refresh),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              Expanded(
+                                child: filteredAdmins.isEmpty && !_hasMore
+                                    ? Center(
+                                        child: Text(
+                                          _admins.isEmpty
+                                              ? 'No administrators found.'
+                                              : 'No administrators match this search.',
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      )
+                                    : ListView(
+                                        key: const ValueKey(
+                                          'admin-administrators-list',
+                                        ),
+                                        controller: _listController,
+                                        physics:
+                                            const AlwaysScrollableScrollPhysics(),
+                                        padding: const EdgeInsets.all(8),
+                                        children: [
+                                          if (filteredAdmins.isEmpty)
+                                            const Padding(
+                                              padding: EdgeInsets.all(20),
+                                              child: Text(
+                                                'No loaded administrator matches yet.',
+                                                textAlign: TextAlign.center,
+                                              ),
+                                            ),
+                                          for (final admin in filteredAdmins)
+                                            _administratorRow(admin),
+                                          if (_loadMoreError != null)
+                                            Padding(
+                                              padding: const EdgeInsets.all(12),
+                                              child: Column(
+                                                children: [
+                                                  Text(
+                                                    _loadMoreError!,
+                                                    textAlign: TextAlign.center,
+                                                  ),
+                                                  TextButton(
+                                                    onPressed: _isLoadingMore
+                                                        ? null
+                                                        : () => _loadAdmins(
+                                                            loadMore: true,
+                                                          ),
+                                                    child: const Text('Retry'),
+                                                  ),
+                                                ],
+                                              ),
+                                            )
+                                          else if (_isLoadingMore)
+                                            const Padding(
+                                              padding: EdgeInsets.all(16),
+                                              child: Center(
+                                                child: SizedBox(
+                                                  width: 22,
+                                                  height: 22,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                              ),
+                            ],
+                          ),
+                        );
+                        final rightPane = Card.outlined(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
+                                child: Text('Administrator details'),
+                              ),
+                              const Divider(height: 1),
+                              Expanded(
+                                child: selected == null
+                                    ? const Center(
+                                        child: Text('Select an administrator.'),
+                                      )
+                                    : ListView(
+                                        key: const ValueKey(
+                                          'admin-detail-pane-scroll',
+                                        ),
+                                        padding: const EdgeInsets.all(20),
+                                        children: [
+                                          Row(
+                                            children: [
+                                              CircleAvatar(
+                                                radius: 34,
+                                                backgroundColor: const Color(
+                                                  0xFF9AF3E4,
+                                                ),
+                                                foregroundImage:
+                                                    (selected['profile_image_url']
+                                                                as String?)
+                                                            ?.trim()
+                                                            .isNotEmpty ==
+                                                        true
+                                                    ? NetworkImage(
+                                                        selected['profile_image_url']
+                                                            as String,
+                                                      )
+                                                    : null,
+                                                child: Text(
+                                                  selectedName.isEmpty
+                                                      ? '?'
+                                                      : selectedName[0]
+                                                            .toUpperCase(),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 14),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      selectedName,
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .titleLarge,
+                                                    ),
+                                                    const SizedBox(height: 4),
+                                                    Text(
+                                                      'ID: ${selected['user_id'] ?? 'Unavailable'}',
+                                                    ),
+                                                    Text(
+                                                      'Account: ${selected['account_status'] ?? 'unknown'}',
+                                                    ),
+                                                    if ((selected['email']
+                                                                as String?)
+                                                            ?.isNotEmpty ==
+                                                        true)
+                                                      Text(
+                                                        selected['email']
+                                                            as String,
+                                                      ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 20),
+                                          if (canManageSelected ||
+                                              _superadminListAuthorized)
+                                            Wrap(
+                                              spacing: 12,
+                                              runSpacing: 8,
+                                              children: [
+                                                if (canManageSelected)
+                                                  FilledButton.icon(
+                                                    onPressed: _isBusy
+                                                        ? null
+                                                        : () =>
+                                                              _openPermissions(
+                                                                selected,
+                                                              ),
+                                                    icon: const Icon(
+                                                      Icons.tune,
+                                                    ),
+                                                    label: const Text(
+                                                      'Manage permissions',
+                                                    ),
+                                                  ),
+                                                if (_superadminListAuthorized)
+                                                  OutlinedButton.icon(
+                                                    onPressed:
+                                                        _showActionHistoryNotice,
+                                                    icon: const Icon(
+                                                      Icons.history,
+                                                    ),
+                                                    label: const Text(
+                                                      'View action history',
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                        ],
+                                      ),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (panes.maxWidth <
+                            760 *
+                                MediaQuery.textScalerOf(context).scale(14) /
+                                14) {
+                          return Column(
+                            children: [
+                              Expanded(flex: 5, child: leftPane),
+                              const SizedBox(height: 10),
+                              Expanded(flex: 4, child: rightPane),
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(flex: 5, child: leftPane),
+                            const SizedBox(width: 12),
+                            Expanded(flex: 6, child: rightPane),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

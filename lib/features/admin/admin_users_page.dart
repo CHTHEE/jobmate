@@ -1,9 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/navigation/app_routes.dart';
@@ -236,7 +238,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
 
   String _display(String? value) {
     if (value == null || value.isEmpty) return 'Not provided';
-    return value.replaceAll('_', ' ');
+    return workspaceLabel(value);
   }
 
   Widget _buildUserCard(Map<String, dynamic> user) {
@@ -244,38 +246,27 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     final selected = user['user_id']?.toString() == _selectedUserId;
     final imageUrl = user['profile_image_url']?.toString();
 
-    return Card.outlined(
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        minVerticalPadding: 18,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-        leading: CircleAvatar(
-          radius: 25,
-          backgroundColor: const Color(0xFF9AF3E4),
-          foregroundColor: const Color(0xFF075E58),
+    return OperationalRow(
+      title: name,
+      summary:
+          '${_display(user['role']?.toString())} · ${_display(user['account_status']?.toString())}',
+      leading: ExcludeSemantics(
+        child: CircleAvatar(
+          backgroundColor: JobMateTheme.teal100,
+          foregroundColor: JobMateTheme.primary,
           foregroundImage: imageUrl?.trim().isNotEmpty == true
               ? NetworkImage(imageUrl!)
               : null,
-          child: Text(name.isEmpty ? '?' : name[0].toUpperCase()),
+          child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase()),
         ),
-        title: Text(name),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text('ID: ${user['user_id'] ?? 'Unavailable'}'),
-        ),
-        selected: selected,
-        selectedTileColor: const Color(0xFFE8F8F5),
-        trailing: Icon(
-          Icons.chevron_right,
-          color: selected ? const Color(0xFF087F75) : null,
-        ),
-        onTap: () =>
-            setState(() => _selectedUserId = user['user_id']?.toString()),
       ),
+      selected: selected,
+      onOpen: () =>
+          setState(() => _selectedUserId = user['user_id']?.toString()),
     );
   }
 
-  Widget _buildUserDetails() {
+  Widget _buildUserDetails({bool scroll = true}) {
     Map<String, dynamic>? selected;
     for (final user in _users) {
       if (user['user_id']?.toString() == _selectedUserId) selected = user;
@@ -288,20 +279,20 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     }
     final name = user['name']?.toString() ?? 'Unnamed user';
     final imageUrl = user['profile_image_url']?.toString();
-    return ListView(
-      key: const ValueKey('admin-user-details-scroll'),
-      padding: const EdgeInsets.all(20),
-      children: [
+    final details = [
+      if (scroll)
         Row(
           children: [
             CircleAvatar(
               radius: 34,
-              backgroundColor: const Color(0xFF9AF3E4),
-              foregroundColor: const Color(0xFF075E58),
+              backgroundColor: JobMateTheme.teal100,
+              foregroundColor: JobMateTheme.primary,
               foregroundImage: imageUrl?.trim().isNotEmpty == true
                   ? NetworkImage(imageUrl!)
                   : null,
-              child: Text(name.isEmpty ? '?' : name[0].toUpperCase()),
+              child: Text(
+                name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -316,48 +307,47 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
             ),
           ],
         ),
-        const SizedBox(height: 20),
-        _detailRow('User ID', user['user_id']),
-        _detailRow(
-          'Account status',
-          _display(user['account_status']?.toString()),
+      if (scroll) const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilledButton.icon(
+          onPressed: user['user_id'] is String
+              ? () => _showUserDetails(user)
+              : null,
+          icon: const Icon(Icons.open_in_new),
+          label: const Text('View account details'),
         ),
-        _detailRow(
-          'Verification status',
-          _display(user['verification_status']?.toString()),
-        ),
-        _detailRow('Joined', user['created_at']?.toString().split('T').first),
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FilledButton.icon(
-            onPressed: user['user_id'] is String
-                ? () => _showUserDetails(user)
-                : null,
-            icon: const Icon(Icons.open_in_new),
-            label: const Text('View account details'),
-          ),
-        ),
-      ],
-    );
+      ),
+      const SizedBox(height: 12),
+      _detailRow('User ID', user['user_id']),
+      _detailRow(
+        'Account status',
+        _display(user['account_status']?.toString()),
+      ),
+      _detailRow(
+        'Verification status',
+        _display(user['verification_status']?.toString()),
+      ),
+      _detailRow('Joined', user['created_at']?.toString().split('T').first),
+    ];
+    const padding = EdgeInsets.all(JobMateTheme.space16);
+    return scroll
+        ? ListView(
+            key: const ValueKey('admin-user-details-scroll'),
+            padding: padding,
+            children: details,
+          )
+        : Padding(
+            padding: padding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: details,
+            ),
+          );
   }
 
-  Widget _detailRow(String label, Object? value) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 150,
-          child: Text(
-            label,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        Expanded(child: SelectableText(value?.toString() ?? 'Not provided')),
-      ],
-    ),
-  );
+  Widget _detailRow(String label, Object? value) =>
+      WorkspaceInfo(label, value?.toString() ?? 'Not provided');
 
   Future<void> _showUserDetails(Map<String, dynamic> user) async {
     await showDialog<void>(
@@ -374,8 +364,9 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
 
   Widget _buildFilters(BuildContext context) {
     final roleSelector = DropdownButtonFormField<String>(
-      key: ValueKey(_role),
+      key: ValueKey(('role', _role)),
       initialValue: _role,
+      isExpanded: true,
       decoration: const InputDecoration(labelText: 'Role'),
       items: const [
         DropdownMenuItem(value: 'all', child: Text('All users')),
@@ -387,8 +378,9 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       },
     );
     final statusSelector = DropdownButtonFormField<String>(
-      key: ValueKey(_status),
+      key: ValueKey(('status', _status)),
       initialValue: _status,
+      isExpanded: true,
       decoration: const InputDecoration(labelText: 'Account status'),
       items: const [
         DropdownMenuItem(value: 'all', child: Text('All statuses')),
@@ -403,7 +395,8 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < 480) {
+        if (constraints.maxWidth <
+            480 * MediaQuery.textScalerOf(context).scale(14) / 14) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -424,212 +417,141 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AppWorkspace(
-      title: 'Users',
-      titleWidget: const SizedBox.shrink(),
-      path: AppRoutes.adminUsers,
-      role: 'administrator',
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => ResponsiveContent(
-            maxWidth: double.infinity,
-            child: SizedBox(
-              height: constraints.maxHeight,
-              child: Padding(
-                padding: ResponsiveLayout.pagePadding(context),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const PageHeading(
-                      title: 'User management',
-                      description: 'Browse Job Seeker and Employer accounts.',
-                    ),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, paneConstraints) {
-                          final listPane = Card.outlined(
-                            child: Column(
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    12,
-                                    8,
-                                    8,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text('Accounts ($_totalCount)'),
-                                      ),
-                                      IconButton(
-                                        tooltip: 'Refresh accounts',
-                                        onPressed: _loading ? null : _loadUsers,
-                                        icon: const Icon(Icons.refresh),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const Divider(height: 1),
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    12,
-                                    12,
-                                    0,
-                                  ),
-                                  child: ExpandableFilterBar(
-                                    search: TextField(
-                                      controller: _searchController,
-                                      onChanged: _changeSearch,
-                                      decoration: const InputDecoration(
-                                        prefixIcon: Icon(Icons.search),
-                                        hintText: 'Search user name',
-                                        border: OutlineInputBorder(),
-                                        isDense: true,
-                                      ),
-                                    ),
-                                    activeCount: [
-                                      _role,
-                                      _status,
-                                    ].where((value) => value != 'all').length,
-                                    onClear: () => _changeFilter(
-                                      role: 'all',
-                                      status: 'all',
-                                    ),
-                                    filters: [_buildFilters(context)],
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                const Divider(height: 1),
-                                Expanded(
-                                  child: _error != null && _users.isEmpty
-                                      ? Center(
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                _error!,
-                                                textAlign: TextAlign.center,
-                                              ),
-                                              const SizedBox(height: 12),
-                                              FilledButton(
-                                                onPressed: _loading
-                                                    ? null
-                                                    : _loadUsers,
-                                                child: const Text('Retry'),
-                                              ),
-                                            ],
-                                          ),
-                                        )
-                                      : _users.isEmpty && _loading
-                                      ? const Center(
-                                          child: CircularProgressIndicator(),
-                                        )
-                                      : _users.isEmpty
-                                      ? const Center(
-                                          child: Text(
-                                            'No users match these filters.',
-                                          ),
-                                        )
-                                      : ListView(
-                                          key: const ValueKey(
-                                            'admin-accounts-list',
-                                          ),
-                                          controller: _scrollController,
-                                          physics:
-                                              const AlwaysScrollableScrollPhysics(),
-                                          padding: const EdgeInsets.all(8),
-                                          children: [
-                                            for (final user in _users)
-                                              _buildUserCard(user),
-                                            if (_pageError != null)
-                                              Padding(
-                                                padding: const EdgeInsets.all(
-                                                  12,
-                                                ),
-                                                child: Column(
-                                                  children: [
-                                                    Text(
-                                                      _pageError!,
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                    ),
-                                                    TextButton(
-                                                      onPressed: _loadingMore
-                                                          ? null
-                                                          : () => _loadUsers(
-                                                              loadMore: true,
-                                                            ),
-                                                      child: const Text(
-                                                        'Retry loading users',
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              )
-                                            else if (_loadingMore)
-                                              const Padding(
-                                                padding: EdgeInsets.all(16),
-                                                child: Center(
-                                                  child: SizedBox(
-                                                    width: 22,
-                                                    height: 22,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                        ),
-                                                  ),
-                                                ),
-                                              ),
-                                          ],
-                                        ),
-                                ),
-                              ],
-                            ),
-                          );
-                          final detailPane = Card.outlined(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                const Padding(
-                                  padding: EdgeInsets.fromLTRB(20, 16, 20, 12),
-                                  child: Text('Account details'),
-                                ),
-                                const Divider(height: 1),
-                                Expanded(child: _buildUserDetails()),
-                              ],
-                            ),
-                          );
-                          if (paneConstraints.maxWidth < 760) {
-                            return Column(
-                              children: [
-                                Expanded(flex: 5, child: listPane),
-                                const SizedBox(height: 10),
-                                Expanded(flex: 4, child: detailPane),
-                              ],
-                            );
-                          }
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(flex: 5, child: listPane),
-                              const SizedBox(width: 12),
-                              Expanded(flex: 6, child: detailPane),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+  Widget _accountList({required bool split, Widget? heading}) => ListView(
+    key: const ValueKey('admin-accounts-list'),
+    controller: _scrollController,
+    physics: const AlwaysScrollableScrollPhysics(),
+    padding: split ? EdgeInsets.zero : const EdgeInsets.only(bottom: 16),
+    children: [
+      ?heading,
+      Padding(
+        padding: const EdgeInsets.all(JobMateTheme.space16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Accounts ($_totalCount)',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const SizedBox(height: JobMateTheme.space12),
+            ExpandableFilterBar(
+              search: TextField(
+                controller: _searchController,
+                onChanged: _changeSearch,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  labelText: 'Search user name',
                 ),
               ),
+              activeCount: [
+                _role,
+                _status,
+              ].where((value) => value != 'all').length,
+              onClear: () => _changeFilter(role: 'all', status: 'all'),
+              filters: [_buildFilters(context)],
+            ),
+          ],
+        ),
+      ),
+      if (_loading) const LinearProgressIndicator(),
+      if (_error case final error?)
+        Padding(
+          padding: const EdgeInsets.all(JobMateTheme.space16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(error),
+              TextButton(
+                onPressed: _loading ? null : _loadUsers,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        )
+      else if (_users.isEmpty && !_loading)
+        const Padding(
+          padding: EdgeInsets.all(JobMateTheme.space16),
+          child: Text('No users match these filters.'),
+        ),
+      for (final user in _users) ...[
+        const Divider(height: 1),
+        _buildUserCard(user),
+        if (!split && user['user_id']?.toString() == _selectedUserId)
+          _buildUserDetails(scroll: false),
+      ],
+      if (_loadingMore) const LinearProgressIndicator(),
+      if (_pageError case final error?)
+        Padding(
+          padding: const EdgeInsets.all(JobMateTheme.space16),
+          child: Text(error),
+        ),
+      if (_hasMore)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: _loading || _loadingMore
+                ? null
+                : () => _loadUsers(loadMore: true),
+            child: Text(
+              _pageError == null ? 'Load more accounts' : 'Retry loading users',
             ),
           ),
         ),
+    ],
+  );
+
+  @override
+  Widget build(BuildContext context) => AppWorkspace(
+    title: 'Users',
+    titleWidget: const SizedBox.shrink(),
+    path: AppRoutes.adminUsers,
+    role: 'administrator',
+    actions: [
+      IconButton(
+        tooltip: 'Refresh accounts',
+        onPressed: _loading ? null : _loadUsers,
+        icon: const Icon(Icons.refresh),
       ),
-    );
-  }
+    ],
+    child: LayoutBuilder(
+      builder: (context, box) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final split = box.maxWidth >= 840 * scale && box.maxHeight >= 480;
+        const heading = PageHeading(
+          title: 'User management',
+          description: 'Find accounts and review their current access.',
+        );
+        return Padding(
+          padding: ResponsiveLayout.pagePaddingForWidth(box.maxWidth),
+          child: split
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    heading,
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            flex: 5,
+                            child: Card.outlined(
+                              clipBehavior: Clip.antiAlias,
+                              child: _accountList(split: true),
+                            ),
+                          ),
+                          const SizedBox(width: JobMateTheme.space12),
+                          Expanded(
+                            flex: 6,
+                            child: Card.outlined(child: _buildUserDetails()),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : _accountList(split: false, heading: heading),
+        );
+      },
+    ),
+  );
 }

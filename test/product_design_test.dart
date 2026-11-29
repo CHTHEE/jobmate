@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/auth/login_page.dart';
@@ -24,10 +25,73 @@ void main() {
       (JobMateTheme.navigationMuted, JobMateTheme.navigation),
       (JobMateTheme.navigation, JobMateTheme.highlight),
       (Colors.white, JobMateTheme.darkTeal),
+      (JobMateTheme.error, JobMateTheme.background),
+      (JobMateTheme.warning, JobMateTheme.background),
+      (JobMateTheme.information, JobMateTheme.background),
+      (JobMateTheme.disabled, JobMateTheme.disabledSurface),
     ]) {
       expect(contrast(pair.$1, pair.$2), greaterThanOrEqualTo(4.5));
     }
+    expect(
+      contrast(JobMateTheme.border, JobMateTheme.surface),
+      greaterThanOrEqualTo(3),
+    );
   });
+
+  for (final scale in [1.6, 2.0]) {
+    testWidgets(
+      '320px navigation retains an Applications action at ${scale}x',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        String? destination;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: JobMateTheme.light(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: AppWorkspace(
+              title: 'Dashboard',
+              path: AppRoutes.home,
+              role: 'job_seeker',
+              onNavigate: (path) => destination = path,
+              child: const SizedBox(),
+            ),
+          ),
+        );
+        if (kIsWeb) {
+          await tester.tap(find.byTooltip('Open navigation menu'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(ExpansionTile, 'Applications'));
+          await tester.pumpAndSettle();
+          final applications = find.widgetWithText(ListTile, 'My Applications');
+          await tester.ensureVisible(applications);
+          await tester.tap(applications);
+        } else {
+          final tab = find.byWidgetPredicate(
+            (widget) =>
+                widget is NavigationDestination &&
+                widget.tooltip == 'Applications',
+          );
+          expect(tab, findsOneWidget);
+          final label = tester.widget<NavigationDestination>(tab).label;
+          final renderBox = tester.renderObject<RenderBox>(
+            find.descendant(of: tab, matching: find.text(label)).first,
+          );
+          expect(renderBox.size.height, lessThan(20 * scale));
+          await tester.tap(tab);
+        }
+        await tester.pumpAndSettle();
+        expect(destination, AppRoutes.applications);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('public entry keeps registration and password recovery routes', (
     tester,
@@ -95,6 +159,26 @@ void main() {
     await tester.tap(signIn);
     await tester.pumpAndSettle();
     expect(find.text('Please enter both email and password.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sign-in fields precede the product intro at 320px and 1.6x', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(
+      MaterialApp(theme: JobMateTheme.light(), home: const LoginPage()),
+    );
+
+    final field = find.byType(TextField).first;
+    final intro = find.text('Good work starts\nwith the right people.');
+    expect(field.hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(field).dy, lessThan(tester.getTopLeft(intro).dy));
     expect(tester.takeException(), isNull);
   });
 

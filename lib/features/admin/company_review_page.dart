@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/operational_records.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/responsive_layout.dart';
@@ -183,54 +185,45 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
     _loadRequests();
   }
 
-  Widget _requestCard(Map<String, dynamic> request) => Card.outlined(
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            request['company_name'] as String? ?? 'Company application',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Submitted: ${companySubmissionDate(context, request['submitted_at'])}',
-          ),
-          Text(
-            _isLogo
-                ? 'Company photo change'
-                : 'Document: ${request['original_name'] ?? 'Not available'}',
-          ),
-          const Align(
-            alignment: Alignment.centerLeft,
-            child: Chip(label: Text('Pending review')),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                onPressed: _busy ? null : () => _showDetails(request),
-                icon: const Icon(Icons.fact_check_outlined),
-                label: const Text('View Details'),
-              ),
-              FilledButton.tonal(
-                onPressed: _busy
-                    ? null
-                    : () => _review(request, approve: false),
-                child: const Text('Reject'),
-              ),
-              FilledButton.icon(
-                onPressed: _busy ? null : () => _review(request, approve: true),
-                icon: const Icon(Icons.check),
-                label: const Text('Approve'),
-              ),
-            ],
-          ),
-        ],
-      ),
+  Widget _requestCard(Map<String, dynamic> request) => WorkspaceCard(
+    title: request['company_name'] as String? ?? 'Company application',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Submitted: ${companySubmissionDate(context, request['submitted_at'])}',
+        ),
+        Text(
+          _isLogo
+              ? 'Company photo change'
+              : 'Document: ${request['original_name'] ?? 'Not available'}',
+        ),
+        const Align(
+          alignment: Alignment.centerLeft,
+          child: OperationalStatus('Pending review', 'pending'),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _showDetails(request),
+              icon: const Icon(Icons.fact_check_outlined),
+              label: const Text('View Details'),
+            ),
+            FilledButton.tonal(
+              onPressed: _busy ? null : () => _review(request, approve: false),
+              child: const Text('Reject'),
+            ),
+            FilledButton.icon(
+              onPressed: _busy ? null : () => _review(request, approve: true),
+              icon: const Icon(Icons.check),
+              label: const Text('Approve'),
+            ),
+          ],
+        ),
+      ],
     ),
   );
 
@@ -242,6 +235,13 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
       path: AppRoutes.companyReviews,
       role: 'administrator',
       navigationLocked: _busy,
+      actions: [
+        IconButton(
+          tooltip: 'Refresh verification queue',
+          onPressed: _busy ? null : _loadRequests,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
       navigationGroups: {
         ...workspaceDestinations('administrator'),
         'Admin tools': [
@@ -257,7 +257,6 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
           children: [
             ResponsiveContent(
               maxWidth: 1200,
-              alignment: Alignment.topLeft,
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : RefreshIndicator(
@@ -266,11 +265,10 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: ResponsiveLayout.pagePadding(context),
                         children: [
-                          Text(
-                            'Company Verification',
-                            style: Theme.of(context).textTheme.headlineSmall,
+                          const PageHeading(
+                            title: 'Company Verification',
+                            description: 'Review pending company documents and logo changes.',
                           ),
-                          const SizedBox(height: 16),
                           Wrap(
                             spacing: 12,
                             runSpacing: 8,
@@ -292,13 +290,6 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
                             ],
                           ),
                           const SizedBox(height: 20),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton(
-                              onPressed: _busy ? null : _loadRequests,
-                              child: const Text('Refresh'),
-                            ),
-                          ),
                           Text(
                             _isLogo
                                 ? 'Pending logo changes'
@@ -336,8 +327,14 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
                               textAlign: TextAlign.center,
                             ),
                           ] else
-                            for (final request in _requests)
-                              _requestCard(request),
+                            ResponsiveGrid(
+                              minItemWidth: 410,
+                              maxColumns: 2,
+                              children: [
+                                for (final request in _requests)
+                                  _requestCard(request),
+                              ],
+                            ),
                           const SizedBox(height: 20),
                           if (_error == null || _offset > 0)
                             ResponsivePagination(

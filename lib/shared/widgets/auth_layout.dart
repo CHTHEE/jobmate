@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import 'auth_style.dart';
@@ -57,10 +57,11 @@ class AuthLayout extends StatelessWidget {
         child: SafeArea(
           child: LayoutBuilder(
             builder: (context, box) {
+              final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
               final wide =
-                  contentMaxWidth <= 480 &&
-                  box.maxWidth >=
-                      1000 * MediaQuery.textScalerOf(context).scale(14) / 14;
+                  contentMaxWidth <= 480 && box.maxWidth >= 1000 * textScale;
+              final prioritizeForm =
+                  textScale >= 1.4 || MediaQuery.sizeOf(context).height < 640;
               final padding = box.maxWidth < 600 ? 20.0 : 40.0;
               final form = Container(
                 padding: EdgeInsets.all(wide ? 32 : 24),
@@ -86,10 +87,7 @@ class AuthLayout extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (box.maxWidth <
-                              600 *
-                                  MediaQuery.textScalerOf(context).scale(14) /
-                                  14)
+                          if (box.maxWidth < 600 * textScale)
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -129,7 +127,7 @@ class AuthLayout extends StatelessWidget {
                                   ),
                               ],
                             ),
-                          SizedBox(height: wide ? 56 : 32),
+                          SizedBox(height: wide ? 56 : JobMateTheme.space16),
                           if (wide)
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,9 +144,15 @@ class AuthLayout extends StatelessWidget {
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                const PublicProductIntro(compact: true),
-                                const SizedBox(height: 28),
+                                if (!prioritizeForm) ...[
+                                  const PublicProductIntro(compact: true),
+                                  const SizedBox(height: JobMateTheme.space16),
+                                ],
                                 Center(child: form),
+                                if (prioritizeForm) ...[
+                                  const SizedBox(height: JobMateTheme.space24),
+                                  const PublicProductIntro(compact: true),
+                                ],
                               ],
                             ),
                           SizedBox(height: wide ? 56 : 32),

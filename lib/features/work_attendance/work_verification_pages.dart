@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1098,6 +1098,7 @@ class _WorkVerificationPageState extends State<WorkVerificationPage> {
                   DropdownButtonFormField<String>(
                     key: ValueKey('overview-status:$_verificationFilter'),
                     initialValue: _verificationFilter,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Work status'),
                     items: const [
                       DropdownMenuItem(value: '', child: Text('All jobs')),
@@ -1175,8 +1176,17 @@ class _WorkVerificationPageState extends State<WorkVerificationPage> {
         )
         .length;
     final issuesAvailable = rows.every((row) => row.attendanceAsOf != null);
-    final issues = rows
-        .where((row) => AttendanceLifecycle.of(row).isIssue)
+    final attendance = rows.map(AttendanceLifecycle.of).toList();
+    final issues = attendance.where((state) => state.isIssue).length;
+    final upcoming = attendance
+        .where(
+          (state) =>
+              state == AttendanceLifecycle.scheduled ||
+              state == AttendanceLifecycle.ready,
+        )
+        .length;
+    final onShift = attendance
+        .where((state) => state == AttendanceLifecycle.onShift)
         .length;
     final locations = rows
         .map((row) => row.workplaceLocation.trim())
@@ -1231,6 +1241,12 @@ class _WorkVerificationPageState extends State<WorkVerificationPage> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     AttendanceStatusBadge(
+                      label: '$pending pending review',
+                      tone: pending > 0
+                          ? AttendanceTone.pending
+                          : AttendanceTone.neutral,
+                    ),
+                    AttendanceStatusBadge(
                       label: '$workers ${workers == 1 ? 'worker' : 'workers'}',
                       tone: AttendanceTone.information,
                     ),
@@ -1239,23 +1255,27 @@ class _WorkVerificationPageState extends State<WorkVerificationPage> {
                           '${rows.length} ${rows.length == 1 ? 'shift' : 'shifts'}',
                     ),
                     AttendanceStatusBadge(
-                      label: '$verified verified',
-                      tone: verified > 0
-                          ? AttendanceTone.positive
-                          : AttendanceTone.neutral,
-                    ),
-                    AttendanceStatusBadge(
-                      label: '$pending pending review',
-                      tone: pending > 0
-                          ? AttendanceTone.pending
-                          : AttendanceTone.neutral,
-                    ),
-                    AttendanceStatusBadge(
                       label: issuesAvailable
                           ? '$issues attendance issues'
                           : 'Issues unavailable',
                       tone: issuesAvailable && issues > 0
                           ? AttendanceTone.issue
+                          : AttendanceTone.neutral,
+                    ),
+                    if (issuesAvailable && upcoming > 0)
+                      AttendanceStatusBadge(
+                        label: '$upcoming upcoming',
+                        tone: AttendanceTone.information,
+                      ),
+                    if (issuesAvailable && onShift > 0)
+                      AttendanceStatusBadge(
+                        label: '$onShift on shift',
+                        tone: AttendanceTone.information,
+                      ),
+                    AttendanceStatusBadge(
+                      label: '$verified verified',
+                      tone: verified > 0
+                          ? AttendanceTone.positive
                           : AttendanceTone.neutral,
                     ),
                   ],

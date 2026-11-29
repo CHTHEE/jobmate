@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -325,7 +325,7 @@ class _VerifyPasswordPageState extends State<VerifyPasswordPage> {
                 widget.isForgorPassword
                     ? 'Reset your password'
                     : 'Verify before changing your password',
-                style: TextStyle(fontSize: 24),
+                style: AuthStyle.title,
               ),
               const SizedBox(height: 16),
 

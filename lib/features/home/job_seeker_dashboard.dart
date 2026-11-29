@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -194,8 +194,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
           PageHeading(
             eyebrow: widget.name.trim().isEmpty ? null : widget.name.trim(),
             title: 'Your working day',
-            description: 'Opportunities, applications and the work ahead.',
-            fontSize: 24,
+            description: 'Track your applications and upcoming work.',
           ),
           _profileCompletion(context),
           if (data != null)
@@ -304,16 +303,6 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
       const SizedBox(height: 24),
       _applicationStats(context, data.applications),
       const SizedBox(height: 24),
-      _recommendationBanner(context),
-      const SizedBox(height: 24),
-      _heading(
-        context,
-        'Recommended for you',
-        'See all',
-        () => _open(AppRoutes.recommendations, onReturn: _loadApplications),
-      ),
-      _recommendations(context, data),
-      const SizedBox(height: 24),
       _heading(
         context,
         'Recent applications',
@@ -356,6 +345,15 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
           ),
         ],
       ),
+      const SizedBox(height: JobMateTheme.space24),
+      _recommendationBanner(context),
+      const SizedBox(height: JobMateTheme.space16),
+      Text(
+        'Recommended for you',
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
+      const SizedBox(height: JobMateTheme.space8),
+      _recommendations(context, data),
     ],
   );
 
@@ -388,10 +386,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
     final action = OutlinedButton.icon(
       onPressed: () =>
           _open(AppRoutes.recommendations, onReturn: _loadApplications),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: Colors.white,
-        side: const BorderSide(color: JobMateTheme.teal100),
-      ),
+      style: OutlinedButton.styleFrom(foregroundColor: JobMateTheme.primary),
       iconAlignment: IconAlignment.end,
       icon: const Icon(Icons.chevron_right, size: 18),
       label: const Text('View all matches'),
@@ -401,21 +396,21 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
       children: [
         Text(
           'Discover jobs matched to you',
-          style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(color: Colors.white),
+          style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 4),
         const Text(
           'Explore opportunities based on your skills, experience and preferences.',
-          style: TextStyle(color: JobMateTheme.teal100),
+          style: TextStyle(color: JobMateTheme.secondary),
         ),
       ],
     );
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: JobMateTheme.darkTeal,
-        borderRadius: BorderRadius.circular(16),
+        color: JobMateTheme.teal50,
+        border: Border.all(color: JobMateTheme.teal200),
+        borderRadius: BorderRadius.circular(JobMateTheme.cardRadius),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -429,8 +424,8 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
             children: [
               const _DashboardIcon(
                 Icons.explore_outlined,
-                background: Color(0xFF115E59),
-                color: JobMateTheme.teal100,
+                background: JobMateTheme.teal100,
+                color: JobMateTheme.primary,
               ),
               const SizedBox(width: 12),
               Expanded(child: message),

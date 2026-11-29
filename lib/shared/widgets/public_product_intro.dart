@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/jobmate_theme.dart';
 
@@ -11,25 +11,27 @@ class PublicProductIntro extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        'Recruitment. Work. One place.',
-        style: JobMateTheme.controlText.copyWith(color: JobMateTheme.darkTeal),
-      ),
-      const SizedBox(height: 16),
+      if (!compact) ...[
+        Text(
+          'Recruitment and workforce management',
+          style: JobMateTheme.controlText.copyWith(color: JobMateTheme.primary),
+        ),
+        const SizedBox(height: JobMateTheme.space16),
+      ],
       Text(
         'Good work starts\nwith the right people.',
         style: TextStyle(
           fontFamily: 'DM Serif Display',
-          fontSize: compact ? 36 : 60,
+          fontSize: compact ? 30 : 60,
           height: 1.06,
           color: JobMateTheme.heading,
         ),
       ),
-      const SizedBox(height: 20),
+      const SizedBox(height: JobMateTheme.space12),
       ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
         child: Text(
-          'Find your next role. Build your team. Keep applications, shifts and work records connected with JobMate.',
+          compact ? 'Find jobs, hire workers and manage shifts.' : 'Find your next role. Build your team. Keep applications, shifts and work records connected with JobMate.',
           style: Theme.of(context).textTheme.bodyLarge
               ?.copyWith(color: JobMateTheme.secondary, height: 1.6),
         ),
@@ -58,20 +60,20 @@ class _WorkJourney extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 24),
-        for (final (index, title, description) in [
+        for (final (icon, title, description) in [
           (
-            '01',
-            'Find the right match',
+            Icons.work_outline,
+            'Find jobs and hire',
             'Jobs, applications and compensation offers',
           ),
           (
-            '02',
-            'Make the working day count',
+            Icons.event_available_outlined,
+            'Schedule and track work',
             'Assignments, shifts and attendance',
           ),
           (
-            '03',
-            'Close the loop',
+            Icons.fact_check_outlined,
+            'Review completed work',
             'Work verification, pay records and feedback',
           ),
         ])
@@ -88,13 +90,7 @@ class _WorkJourney extends StatelessWidget {
                       left: BorderSide(color: JobMateTheme.highlight, width: 2),
                     ),
                   ),
-                  child: Text(
-                    index,
-                    textAlign: TextAlign.center,
-                    style: JobMateTheme.controlText.copyWith(
-                      color: JobMateTheme.highlight,
-                    ),
-                  ),
+                  child: Icon(icon, color: JobMateTheme.highlight, size: 20),
                 ),
                 const SizedBox(width: 12),
                 Expanded(

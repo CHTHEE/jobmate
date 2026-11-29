@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../shared/widgets/mobile_back_action.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
 
 enum PolicySection { terms, privacy }
@@ -27,17 +28,18 @@ class TermsAndPrivacyPage extends StatelessWidget {
           child: ListView(
             padding: ResponsiveLayout.pagePadding(context),
             children: [
-              const Text(
-                'JobMate General Policy',
-                style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+              PageHeading(
+                title: 'JobMate General Policy',
+                description: 'Draft version 0.1',
               ),
-              const SizedBox(height: 8),
-              const Text('Draft version 0.1'),
-              const SizedBox(height: 24),
               SelectionArea(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (initialSection == PolicySection.privacy) ...[
+                      _privacySection(),
+                      const SizedBox(height: 20),
+                    ],
                     _section('Terms of Service', const [
                       'Users must provide accurate account and Company information.',
                       'Users are responsible for protecting their passwords and account access.',
@@ -46,14 +48,10 @@ class TermsAndPrivacyPage extends StatelessWidget {
                       'Users must not upload harmful, false, illegal, or misleading content.',
                       'JobMate may limit access when an account violates platform rules.',
                     ]),
-                    const SizedBox(height: 20),
-                    _section('Privacy Policy', const [
-                      'JobMate stores account details such as name, email, role, and optional profile information.',
-                      'Company documents are stored privately and are accessible only to authorized reviewers and permitted Company users.',
-                      'JobMate uses submitted Company information for verification and platform operations.',
-                      'Users may update permitted profile information through the application.',
-                      'Users should contact the platform administrator if they need help with their account or data.',
-                    ]),
+                    if (initialSection == PolicySection.terms) ...[
+                      const SizedBox(height: 20),
+                      _privacySection(),
+                    ],
                   ],
                 ),
               ),
@@ -64,6 +62,14 @@ class TermsAndPrivacyPage extends StatelessWidget {
     );
   }
 
+  Widget _privacySection() => _section('Privacy Policy', const [
+    'JobMate stores account details such as name, email, role, and optional profile information.',
+    'Company documents are stored privately and are accessible only to authorized reviewers and permitted Company users.',
+    'JobMate uses submitted Company information for verification and platform operations.',
+    'Users may update permitted profile information through the application.',
+    'Users should contact the platform administrator if they need help with their account or data.',
+  ]);
+
   Widget _section(String title, List<String> points) {
     return Card(
       child: Padding(
@@ -71,9 +77,14 @@ class TermsAndPrivacyPage extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              title,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            Builder(
+              builder: (context) => Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             for (final point in points)

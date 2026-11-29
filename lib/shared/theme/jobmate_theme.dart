@@ -1,32 +1,37 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shared visual tokens. Feature-specific status meanings stay in their widgets.
 abstract final class JobMateTheme {
   // Keep established aliases so feature widgets share one evolving palette.
-  static const primary = Color(0xFF397052);
-  static const darkTeal = Color(0xFF23513D);
-  static const teal50 = Color(0xFFF1F6EC);
-  static const teal100 = Color(0xFFE3EED8);
-  static const teal200 = Color(0xFFCDDFBB);
-  static const teal300 = Color(0xFFAAC89A);
-  static const teal400 = Color(0xFF7FA974);
-  static const teal800 = Color(0xFF244A36);
-  static const teal900 = Color(0xFF173E31);
-  static const teal = Color(0xFF397052);
-  static const background = Color(0xFFF5F5F0);
-  static const heading = Color(0xFF202D28);
-  static const secondary = Color(0xFF526159);
-  static const navigation = Color(0xFF173E31);
-  static const onNavigation = Color(0xFFF1F5EA);
-  static const navigationMuted = Color(0xFFBECEC1);
-  static const highlight = Color(0xFFD4EC8E);
+  static const primary = Color(0xFF176B55);
+  static const darkTeal = primary;
+  static const teal50 = Color(0xFFF0F8F5);
+  static const teal100 = Color(0xFFDDEFE8);
+  static const teal200 = Color(0xFFC5E5D8);
+  static const teal300 = Color(0xFF9DCDBB);
+  static const teal400 = Color(0xFF63A993);
+  static const teal800 = Color(0xFF115540);
+  static const teal900 = Color(0xFF0F4335);
+  static const teal = primary;
+  static const background = Color(0xFFF4F6F8);
+  static const heading = Color(0xFF19232D);
+  static const secondary = Color(0xFF475569);
+  static const navigation = Color(0xFF172B3A);
+  static const onNavigation = Color(0xFFF5F8FB);
+  static const navigationMuted = Color(0xFFAFBEC9);
+  static const highlight = Color(0xFFCFEBE0);
   static const surface = Color(0xFFFFFFFF);
-  // Keep body as the metadata alias used by existing feature widgets.
-  static const body = Color(0xFF65726A);
-  static const border = Color(0xFFC8D0C7);
-  static const divider = Color(0xFFE0E4DB);
-  static const error = Color(0xFFDC2626);
-  static const applicantNotification = Color(0xFFDC3545);
+  static const body = Color(0xFF58687A);
+  static const border = Color(0xFF8593A0);
+  static const divider = Color(0xFFDCE3EA);
+  static const focus = Color(0xFF12644F);
+  static const disabled = Color(0xFF59697A);
+  static const disabledSurface = Color(0xFFE8EDF2);
+  static const success = Color(0xFF176B55);
+  static const warning = Color(0xFF854A10);
+  static const error = Color(0xFFB42334);
+  static const information = Color(0xFF285983);
+  static const applicantNotification = Color(0xFFC6273C);
   static const controlRadius = 8.0;
   static const cardRadius = 12.0;
   static const dialogRadius = 16.0;
@@ -49,7 +54,7 @@ abstract final class JobMateTheme {
   static const pageHeading = TextStyle(
     fontFamily: 'Outfit',
     fontSize: 28,
-    fontWeight: FontWeight.w500,
+    fontWeight: FontWeight.w600,
     height: 36 / 28,
     color: heading,
   );
@@ -118,7 +123,7 @@ abstract final class JobMateTheme {
         return const BorderSide(color: divider);
       }
       return BorderSide(
-        color: states.contains(WidgetState.focused) ? darkTeal : border,
+        color: states.contains(WidgetState.focused) ? focus : border,
         width: states.contains(WidgetState.focused) ? 2 : 1,
       );
     });
@@ -179,7 +184,7 @@ abstract final class JobMateTheme {
       cardColor: Colors.white,
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.padded,
-      focusColor: darkTeal.withValues(alpha: .16),
+      focusColor: focus.withValues(alpha: .16),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
@@ -258,7 +263,8 @@ abstract final class JobMateTheme {
         errorMaxLines: 3,
         border: outline(border),
         enabledBorder: outline(border),
-        focusedBorder: outline(darkTeal, 2),
+        disabledBorder: outline(divider),
+        focusedBorder: outline(focus, 2),
         errorBorder: outline(error),
         focusedErrorBorder: outline(error, 2),
       ),
@@ -267,6 +273,8 @@ abstract final class JobMateTheme {
             FilledButton.styleFrom(
               backgroundColor: darkTeal,
               foregroundColor: Colors.white,
+              disabledForegroundColor: disabled,
+              disabledBackgroundColor: disabledSurface,
               minimumSize: const Size(actionHeight, actionHeight),
               padding: const EdgeInsets.symmetric(
                 horizontal: space20,
@@ -283,7 +291,9 @@ abstract final class JobMateTheme {
                     : BorderSide.none,
               ),
               backgroundColor: WidgetStateProperty.resolveWith((states) {
-                if (states.contains(WidgetState.disabled)) return null;
+                if (states.contains(WidgetState.disabled)) {
+                  return disabledSurface;
+                }
                 if (states.contains(WidgetState.pressed)) return teal800;
                 return states.contains(WidgetState.hovered)
                     ? teal800

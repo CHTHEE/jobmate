@@ -1,10 +1,5 @@
 # Payment Handling — Billplz Sandbox foundation
 
-This document records the legacy Sandbox foundation. The current Employer and
-Job Seeker Payments routes use the persisted settlement workflow described in
-the [README](../README.md#payment-handling-and-compensation-offers), including
-default activation and feature overrides.
-
 Status: local code and offline tests, **not a deployed end-to-end payment system**.
 Billplz is selected; the user reports that the Sandbox Collection and both keys
 are ready. The credentials have not been validated against Billplz. Real accepted

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -745,13 +745,15 @@ class _ProfilePageState extends State<ProfilePage> {
             _infoRow('Created', _formatDate(_createdAt)),
             _infoRow('Last updated', _formatDate(_updatedAt)),
             const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: _canEdit ? _openPasswordVerification : null,
-              icon: const Icon(Icons.lock_outline),
-              label: const Text('Change password'),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                onPressed: _canEdit ? _openPasswordVerification : null,
+                icon: const Icon(Icons.lock_outline),
+                label: const Text('Change password'),
+              ),
             ),
             Wrap(
-              alignment: WrapAlignment.center,
               spacing: 8,
               children: [
                 TextButton(
@@ -774,10 +776,13 @@ class _ProfilePageState extends State<ProfilePage> {
       const SizedBox(height: 20),
       WorkspaceCard(
         title: 'Account actions',
-        child: OutlinedButton.icon(
-          onPressed: _isBusy ? null : _signOut,
-          icon: const Icon(Icons.logout),
-          label: Text(_isSigningOut ? 'Signing out…' : 'Sign out'),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: OutlinedButton.icon(
+            onPressed: _isBusy ? null : _signOut,
+            icon: const Icon(Icons.logout),
+            label: Text(_isSigningOut ? 'Signing out…' : 'Sign out'),
+          ),
         ),
       ),
     ],
@@ -852,6 +857,7 @@ class _ProfilePageState extends State<ProfilePage> {
         key: ValueKey(
           'my-account-mobile-section-navigation-${_selectedSection.name}',
         ),
+        isExpanded: true,
         initialValue: sections.contains(_selectedSection)
             ? _selectedSection
             : MyAccountSection.profile,
@@ -864,7 +870,9 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: [
                   Icon(section.icon, size: 20),
                   const SizedBox(width: 10),
-                  Text(section.label),
+                  Flexible(
+                    child: Text(section.label, overflow: TextOverflow.ellipsis),
+                  ),
                 ],
               ),
             ),

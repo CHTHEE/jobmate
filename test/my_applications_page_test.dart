@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/applications/applications_page.dart';
@@ -59,7 +59,13 @@ void main() {
       expect(find.byType(MyApplicationsPage), findsOneWidget);
       expect(find.text('Part-Time Cafe Crew'), findsOneWidget);
       expect(find.text('ABC Company'), findsOneWidget);
-      expect(find.text('Applied'), findsOneWidget);
+      final card = find.byKey(
+        const ValueKey('bc697799-463f-4251-b6be-8888551c3712'),
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('Applied')),
+        findsOneWidget,
+      );
       expect(find.text('Applied 4 Nov 2026'), findsOneWidget);
       expect(find.text('Application submitted.'), findsOneWidget);
       expect(find.byIcon(LucideIcons.calendar), findsOneWidget);

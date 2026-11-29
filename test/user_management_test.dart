@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:jobmate/features/admin/user_account_details_dialog.dart';
 import 'package:jobmate/features/admin/user_management_gateway.dart';
+import 'package:jobmate/shared/widgets/app_workspace.dart';
+import 'package:jobmate/shared/widgets/operational_records.dart';
 
 class _Gateway implements UserManagementGateway {
   String status = 'active';
@@ -74,7 +76,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Name: Synthetic user'), findsOneWidget);
+    expect(find.text('Synthetic user'), findsOneWidget);
     await tester.tap(find.text('Suspend account'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Suspend'));
@@ -85,10 +87,21 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Suspend'));
     await tester.pumpAndSettle();
     expect(gateway.calls, [('user-1', 'suspend', 'Repeated abuse')]);
-    expect(find.text('Account status: suspended'), findsOneWidget);
+    expect(
+      find.widgetWithText(WorkspaceStatusLabel, 'Suspended'),
+      findsOneWidget,
+    );
     expect(find.text('Reactivate account'), findsOneWidget);
     expect(find.text('suspend'), findsOneWidget);
-    expect(find.textContaining('Reason: Repeated abuse'), findsOneWidget);
+    final history = find.widgetWithText(OperationalHistoryItem, 'suspend');
+    expect(
+      find.descendant(of: history, matching: find.text('Reason')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: history, matching: find.text('Repeated abuse')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('denied details do not offer account actions', (tester) async {
@@ -125,8 +138,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Name: Synthetic user'), findsOneWidget);
-    expect(find.text('Role: job_seeker'), findsOneWidget);
+    expect(find.text('Synthetic user'), findsOneWidget);
+    expect(find.text('Role: Job Seeker'), findsOneWidget);
     expect(find.text('Email: test@example.invalid'), findsNothing);
     expect(find.text('Suspend account'), findsNothing);
     expect(find.text('Reactivate account'), findsNothing);
@@ -174,9 +187,17 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Reactivate'));
     await tester.pumpAndSettle();
     expect(gateway.calls, [('user-2', 'reactivate', 'Review completed')]);
-    expect(find.text('Account status: active'), findsOneWidget);
+    expect(find.widgetWithText(WorkspaceStatusLabel, 'Active'), findsOneWidget);
     expect(find.text('reactivate'), findsOneWidget);
-    expect(find.textContaining('Reason: Review completed'), findsOneWidget);
+    final history = find.widgetWithText(OperationalHistoryItem, 'reactivate');
+    expect(
+      find.descendant(of: history, matching: find.text('Reason')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: history, matching: find.text('Review completed')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('cancelling a typed reason asks before discarding', (

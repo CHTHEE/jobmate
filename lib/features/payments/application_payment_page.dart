@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -347,7 +347,7 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
     path: _isEmployer ? '/employer-payments' : '/payments',
     role: widget.role,
     child: WorkspaceContent(
-      maxWidth: double.infinity,
+      maxWidth: widget.applicationId == null ? double.infinity : 1040,
       child: AnimatedBuilder(
         animation: _repository,
         builder: (context, _) => widget.applicationId == null
