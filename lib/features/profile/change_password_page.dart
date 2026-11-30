@@ -171,6 +171,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     controller: _passwordController,
                     enabled: !_isBusy,
                     obscureText: true,
+                    textInputAction: TextInputAction.next,
                     onChanged: (_) => setState(() {}),
                     decoration: const InputDecoration(
                       labelText: 'New password',
@@ -186,6 +187,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     obscureText: true,
                     onChanged: (_) => setState(() {}),
                     textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _changePassword(),
                     decoration: const InputDecoration(
                       labelText: 'Confirm new password',
                       border: OutlineInputBorder(),

@@ -265,6 +265,8 @@ class _VerifyPasswordPageState extends State<VerifyPasswordPage> {
                   label: 'Email',
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _sendCode(),
                   autofillHints: const [AutofillHints.email],
                   onChanged: (_) {
                     if (_emailError != null) {
@@ -334,6 +336,8 @@ class _VerifyPasswordPageState extends State<VerifyPasswordPage> {
                   controller: _emailController,
                   enabled: !_isBusy && !_codeSent,
                   keyboardType: TextInputType.emailAddress,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _sendCode(),
                   autofillHints: const [AutofillHints.email],
                   onChanged: (_) {
                     if (_emailError != null) {
@@ -368,6 +372,8 @@ class _VerifyPasswordPageState extends State<VerifyPasswordPage> {
                   controller: _codeController,
                   enabled: !_isBusy,
                   keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _verifyCode(),
                   autofillHints: const [AutofillHints.oneTimeCode],
                   maxLength: 8,
                   inputFormatters: [

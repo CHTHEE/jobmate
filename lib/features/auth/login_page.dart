@@ -51,6 +51,8 @@ class _LoginPageState extends State<LoginPage> {
                 label: 'Password',
                 controller: _passwordController,
                 password: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _handleLogin(),
                 autofillHints: const [AutofillHints.password],
                 bottomSpacing: 4,
               ),

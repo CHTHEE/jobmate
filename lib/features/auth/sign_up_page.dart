@@ -24,6 +24,7 @@ class _SignUpPageState extends State<SignUpPage> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _confirmPasswordFocus = FocusNode();
   bool _isLoading = false;
   bool _acceptedTerms = false;
   String _selectedRole = 'job_seeker';
@@ -34,6 +35,7 @@ class _SignUpPageState extends State<SignUpPage> {
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _confirmPasswordFocus.dispose();
 
     super.dispose();
   }
@@ -150,6 +152,10 @@ class _SignUpPageState extends State<SignUpPage> {
                 password: true,
                 autofillHints: const [AutofillHints.newPassword],
                 onChanged: (_) => setState(() {}),
+                onEditingComplete: () {
+                  _passwordController.clearComposing();
+                  _confirmPasswordFocus.requestFocus();
+                },
               ),
               if (password.isEmpty)
                 const Padding(
@@ -168,9 +174,12 @@ class _SignUpPageState extends State<SignUpPage> {
                 label: 'Confirm password',
                 hintText: 'Enter your password again',
                 controller: _confirmPasswordController,
+                focusNode: _confirmPasswordFocus,
                 password: true,
                 autofillHints: const [AutofillHints.newPassword],
                 onChanged: (_) => setState(() {}),
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _handleSignUp(),
               ),
               if (confirmPassword.isNotEmpty && confirmPassword != password)
                 const Padding(
@@ -466,7 +475,7 @@ class _SignUpPageState extends State<SignUpPage> {
   }
 
   Future<void> _handleSignUp() async {
-    if (_isLoading) return;
+    if (_isLoading || !_acceptedTerms) return;
 
     final name = _nameController.text.trim();
     final email = _emailController.text.trim();

@@ -121,6 +121,10 @@ class AuthField extends StatefulWidget {
     this.hintText,
     this.showCounter = true,
     this.onChanged,
+    this.focusNode,
+    this.textInputAction = TextInputAction.next,
+    this.onEditingComplete,
+    this.onSubmitted,
     this.maxLength,
     this.autofillHints,
     this.bottomSpacing = 16,
@@ -133,6 +137,10 @@ class AuthField extends StatefulWidget {
   final String? hintText;
   final bool showCounter;
   final ValueChanged<String>? onChanged;
+  final FocusNode? focusNode;
+  final TextInputAction textInputAction;
+  final VoidCallback? onEditingComplete;
+  final ValueChanged<String>? onSubmitted;
   final int? maxLength;
   final Iterable<String>? autofillHints;
   @override
@@ -158,6 +166,7 @@ class _AuthFieldState extends State<AuthField> {
         const SizedBox(height: 8),
         TextField(
           controller: widget.controller,
+          focusNode: widget.focusNode,
           obscureText: widget.password && _hidden,
           keyboardType: widget.keyboardType,
           textCapitalization: widget.keyboardType == TextInputType.name
@@ -172,7 +181,9 @@ class _AuthFieldState extends State<AuthField> {
               widget.keyboardType != TextInputType.emailAddress,
           maxLength: widget.maxLength,
           onChanged: widget.onChanged,
-          textInputAction: TextInputAction.next,
+          textInputAction: widget.textInputAction,
+          onEditingComplete: widget.onEditingComplete,
+          onSubmitted: widget.onSubmitted,
           style: const TextStyle(fontSize: 14, color: AuthStyle.heading),
           decoration: InputDecoration(
             hintText: widget.hintText,
