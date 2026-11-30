@@ -9,6 +9,8 @@ import 'package:jobmate/features/applications/job_details_page.dart';
 import 'package:jobmate/features/applications/job_details_presentation.dart';
 import 'package:jobmate/features/applications/job_marketplace_format.dart';
 import 'package:jobmate/features/applications/module2_repository.dart';
+import 'package:jobmate/shared/navigation/app_routes.dart';
+import 'package:jobmate/shared/widgets/app_workspace.dart';
 
 import 'fixtures/my_applications_source.dart';
 import 'fixtures/published_jobs_source.dart';
@@ -214,8 +216,11 @@ void main() {
           routes: [
             GoRoute(
               path: '/jobs/:id',
-              builder: (_, _) =>
-                  JobDetailsPage(jobId: 'job', repository: module),
+              builder: (_, _) => JobDetailsPage(
+                jobId: 'job',
+                repository: module,
+                origin: JobDetailsOrigin.nearbyJobs,
+              ),
             ),
             GoRoute(
               path: '/applications/:id',
@@ -238,14 +243,48 @@ void main() {
           MaterialApp.router(
             routerConfig: router,
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: TextScaler.linear(1.5)),
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(width == 1440 ? 1 : 2)),
               child: child!,
             ),
           ),
         );
         await tester.pumpAndSettle();
         expect(find.byType(JobInformationGrid), findsOneWidget);
+        expect(
+          tester.widget<AppWorkspace>(find.byType(AppWorkspace)).path,
+          AppRoutes.browseJobs,
+        );
+        expect(find.text('Back to Browse Jobs'), findsOneWidget);
+        final description = find.text(
+          'An ordinary paragraph. With two sentences.',
+        );
+        final application = find.byKey(
+          const ValueKey('job-detail-application'),
+        );
+        final header = find.byKey(const ValueKey('job-detail-header'));
+        final split = find.byKey(const ValueKey('job-detail-two-columns'));
+        final action = find.widgetWithText(FilledButton, 'View Application');
+        expect(
+          tester.getSize(action).width,
+          closeTo(tester.getSize(find.byType(JobApplicationBanner)).width, 1),
+        );
+        if (width == 1440) {
+          expect(split, findsOneWidget);
+          expect(
+            tester.getTopLeft(application).dx,
+            greaterThan(tester.getTopLeft(description).dx),
+          );
+          expect(tester.getSize(header).width, 1280);
+          expect(tester.getTopLeft(header).dx, closeTo(80, 1));
+        } else {
+          expect(split, findsNothing);
+          expect(
+            tester.getTopLeft(application).dy,
+            lessThan(tester.getTopLeft(description).dy),
+          );
+        }
         expect(find.text('You were hired for this job'), findsOneWidget);
         expect(find.text('Application deadline has passed.'), findsOneWidget);
         expect(find.text('Apply Now'), findsNothing);

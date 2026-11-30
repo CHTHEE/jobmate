@@ -129,7 +129,9 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   Future<void> openJob(BrowseJob job, {bool apply = false}) async {
     await context.push<void>(
       '${AppRoutes.browseJobs}/${Uri.encodeComponent(job.id)}',
-      extra: apply ? JobDetailsPage.applyIntent : null,
+      extra: apply
+          ? JobDetailsPage.applyIntent
+          : JobDetailsOrigin.recommendations.name,
     );
     if (mounted && jobs.source.userId == actor) await applications.load();
   }

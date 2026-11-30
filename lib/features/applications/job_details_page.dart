@@ -9,6 +9,7 @@ import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../jobs/job_display.dart';
 import 'module2_repository.dart';
+import 'browse_job_card.dart' show EmploymentTypeBadge;
 import 'module2_widgets.dart';
 import 'job_details_presentation.dart';
 import 'job_marketplace_format.dart';
@@ -44,13 +45,24 @@ class JobDetailsPage extends StatefulWidget {
     required this.jobId,
     this.repository,
     this.openApply = false,
-    this.fromNearbyJobs = false,
+    this.origin = JobDetailsOrigin.browseJobs,
   });
   static const applyIntent = 'open-job-application';
   static const nearbyJobsIntent = 'nearby-job-details';
+
+  static JobDetailsOrigin originFor(Object? extra) => switch (extra) {
+    nearbyJobsIntent => JobDetailsOrigin.nearbyJobs,
+    applyIntent => JobDetailsOrigin.recommendations,
+    _ =>
+      JobDetailsOrigin.values
+              .where((origin) => origin.name == extra)
+              .firstOrNull ??
+          JobDetailsOrigin.browseJobs,
+  };
   final String jobId;
   final Module2Repository? repository;
-  final bool openApply, fromNearbyJobs;
+  final bool openApply;
+  final JobDetailsOrigin origin;
   @override
   State<JobDetailsPage> createState() => _JobDetailsPageState();
 }
@@ -225,6 +237,9 @@ class _JobDetailsPageState extends State<JobDetailsPage>
             });
           }
         }
+        final origin = (GoRouter.maybeOf(context)?.canPop() ?? false)
+            ? widget.origin
+            : JobDetailsOrigin.browseJobs;
         return AppWorkspace(
           title: 'Job Details',
           leading: kIsWeb
@@ -232,7 +247,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
               : BackButton(
                   onPressed: () => moduleBack(context, AppRoutes.browseJobs),
                 ),
-          path: AppRoutes.browseJobs,
+          path: origin.path,
           role: 'job_seeker',
           actions: [
             IconButton(
@@ -244,7 +259,8 @@ class _JobDetailsPageState extends State<JobDetailsPage>
             ),
           ],
           child: WorkspaceContent(
-            maxWidth: 880,
+            maxWidth: 1280,
+            centered: true,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -253,11 +269,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
                   child: TextButton.icon(
                     onPressed: () => moduleBack(context, AppRoutes.browseJobs),
                     icon: const Icon(Icons.arrow_back),
-                    label: Text(
-                      widget.fromNearbyJobs && context.canPop()
-                          ? 'Back to Nearby Jobs'
-                          : 'Back to Browse Jobs',
-                    ),
+                    label: Text('Back to ${origin.label}'),
                   ),
                 ),
                 if (repo.loading || (!repo.loaded && repo.error == null))
@@ -274,66 +286,79 @@ class _JobDetailsPageState extends State<JobDetailsPage>
                     title: 'Job unavailable',
                     message: 'This job is unavailable or no longer published.',
                   )
-                else ...[
-                  JobDetailCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            PublishedCompanyLogo(
-                              job: job,
-                              repository: repo,
-                              size: 40,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
+                else
+                  JobDetailsLayout(
+                    job: job,
+                    header: JobDetailCard(
+                      key: const ValueKey('job-detail-header'),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          PublishedCompanyLogo(
+                            job: job,
+                            repository: repo,
+                            size: 48,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 6,
+                              children: [
+                                Semantics(
+                                  header: true,
+                                  child: Text(
                                     job.title,
                                     style: Theme.of(context)
                                         .textTheme
-                                        .headlineSmall
-                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                        .headlineSmall,
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(job.company),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: repo.saved(job.id)
-                                  ? 'Unsave Job (this session)'
-                                  : 'Save Job (this session)',
-                              isSelected: repo.saved(job.id),
-                              onPressed: () => repo.toggleSave(job.id),
-                              icon: const Icon(Icons.bookmark_border),
-                              selectedIcon: const Icon(Icons.bookmark),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        JobInformationGrid(job),
-                        const SizedBox(height: 16),
-                        if (unavailable case final String reason)
-                          Text(
-                            reason,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+                                ),
+                                Text(
+                                  job.company,
+                                  style: Theme.of(context).textTheme.bodyLarge,
+                                ),
+                                if (job
+                                    .text('employment_type')
+                                    .trim()
+                                    .isNotEmpty)
+                                  EmploymentTypeBadge(
+                                    job.text('employment_type'),
+                                  ),
+                              ],
                             ),
                           ),
-                        if (unavailable == expiredApplicationMessage)
-                          const Text(noNewApplicationsMessage),
-                        const SizedBox(height: 12),
-                        if (applicationId != null) ...[
-                          JobApplicationBanner(existing?.status),
-                          const SizedBox(height: 10),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: FilledButton(
+                          IconButton(
+                            tooltip: repo.saved(job.id)
+                                ? 'Unsave Job (this session)'
+                                : 'Save Job (this session)',
+                            isSelected: repo.saved(job.id),
+                            onPressed: () => repo.toggleSave(job.id),
+                            icon: const Icon(Icons.bookmark_border),
+                            selectedIcon: const Icon(Icons.bookmark),
+                          ),
+                        ],
+                      ),
+                    ),
+                    application: JobDetailCard(
+                      key: const ValueKey('job-detail-application'),
+                      title: 'Application',
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 10,
+                        children: [
+                          if (unavailable case final String reason)
+                            Text(
+                              reason,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          if (unavailable == expiredApplicationMessage)
+                            const Text(noNewApplicationsMessage),
+                          if (applicationId != null) ...[
+                            JobApplicationBanner(existing?.status),
+                            FilledButton(
                               onPressed: _applying
                                   ? null
                                   : () async {
@@ -344,21 +369,18 @@ class _JobDetailsPageState extends State<JobDetailsPage>
                                     },
                               child: const Text('View Application'),
                             ),
-                          ),
-                        ] else if (applications.error != null) ...[
-                          const Text(
-                            'Unable to check your application status. Refresh before applying.',
-                          ),
-                          TextButton(
-                            onPressed: applications.loading
-                                ? null
-                                : applications.load,
-                            child: const Text('Retry application status'),
-                          ),
-                        ] else
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: FilledButton(
+                          ] else if (applications.error != null) ...[
+                            const Text(
+                              'Unable to check your application status. Refresh before applying.',
+                            ),
+                            TextButton(
+                              onPressed: applications.loading
+                                  ? null
+                                  : applications.load,
+                              child: const Text('Retry application status'),
+                            ),
+                          ] else
+                            FilledButton(
                               onPressed:
                                   checking ||
                                       _applying ||
@@ -372,75 +394,26 @@ class _JobDetailsPageState extends State<JobDetailsPage>
                                     : 'Apply Now',
                               ),
                             ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  for (final entry in [
-                    ('role_overview', 'Role Overview'),
-                    ('original_description', 'Job Description'),
-                    ('responsibilities', 'Responsibilities'),
-                    ('requirements', 'Requirements'),
-                    ('benefits', 'Benefits'),
-                  ])
-                    if (JobContent.hasContent(job.fields[entry.$1]))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 14),
-                        child: JobDetailCard(
-                          title: entry.$2,
-                          child: JobContent(job.fields[entry.$1]),
-                        ),
+                        ],
                       ),
-                  if (job.text('department').isNotEmpty ||
-                      job.text('published_at').isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    JobDetailCard(
-                      title: 'Additional information',
+                    ),
+                    company: JobDetailCard(
+                      title: 'About the Company',
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (job.text('department').isNotEmpty)
-                            Text('Department: ${job.text('department')}'),
-                          if (job.text('published_at').isNotEmpty)
-                            Text(
-                              'Published: ${marketplaceDate(job.fields['published_at'])}',
+                          Text(
+                            job.company,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          if (job.text('company_id').isNotEmpty)
+                            PublicCompanyProfileButton(
+                              companyId: job.text('company_id'),
                             ),
                         ],
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 14),
-                  JobDetailCard(
-                    title: 'About the Company',
-                    child: Row(
-                      children: [
-                        PublishedCompanyLogo(
-                          job: job,
-                          repository: repo,
-                          size: 36,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                job.company,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (job.text('company_id').isNotEmpty)
-                                PublicCompanyProfileButton(
-                                  companyId: job.text('company_id'),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
-                ],
               ],
             ),
           ),

@@ -36,12 +36,12 @@ class _MyApplicationsPageState extends State<MyApplicationsPage> {
     super.dispose();
   }
 
-  Future<void> navigate(String path) async {
+  Future<void> navigate(String path, {Object? extra}) async {
     if (path == AppRoutes.home) {
       context.go(path);
       return;
     }
-    await context.push<void>(path);
+    await context.push<void>(path, extra: extra);
     if (mounted) await widget.repository.load();
   }
 
@@ -199,6 +199,7 @@ class _MyApplicationsPageState extends State<MyApplicationsPage> {
                         ),
                         onJob: () => navigate(
                           '${AppRoutes.browseJobs}/${application.jobId}',
+                          extra: JobDetailsOrigin.applications.name,
                         ),
                       ),
                   ],

@@ -1,76 +1,183 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/theme/jobmate_theme.dart';
-import '../../shared/widgets/responsive_layout.dart';
 import '../jobs/job_display.dart';
 import 'job_marketplace_format.dart';
 import 'module2_repository.dart';
 import 'my_applications_repository.dart';
 
+class JobDetailsLayout extends StatelessWidget {
+  const JobDetailsLayout({
+    super.key,
+    required this.job,
+    required this.header,
+    required this.application,
+    required this.company,
+  });
+
+  final BrowseJob job;
+  final Widget header, application, company;
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = JobDetailCard(
+      key: const ValueKey('job-detail-summary'),
+      title: 'Job Summary',
+      child: JobInformationGrid(job),
+    );
+    final sections = [
+      for (final (field, label) in [
+        ('role_overview', 'Role Overview'),
+        ('original_description', 'Job Description'),
+        ('responsibilities', 'Responsibilities'),
+        ('requirements', 'Requirements'),
+        ('benefits', 'Benefits'),
+      ])
+        if (JobContent.hasContent(job.fields[field]))
+          JobDetailCard(title: label, child: JobContent(job.fields[field])),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: JobMateTheme.space16,
+      children: [
+        header,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            final split =
+                constraints.maxWidth >= 880 * textScale.clamp(1.0, 2.0);
+            if (!split) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: JobMateTheme.space16,
+                children: [application, summary, ...sections, company],
+              );
+            }
+            return Row(
+              key: const ValueKey('job-detail-two-columns'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: JobMateTheme.space24,
+              children: [
+                Expanded(
+                  flex: 13,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: JobMateTheme.space16,
+                    children: sections.isEmpty ? [summary] : sections,
+                  ),
+                ),
+                Expanded(
+                  flex: 7,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: JobMateTheme.space16,
+                    children: [
+                      application,
+                      if (sections.isNotEmpty) summary,
+                      company,
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
 class JobInformationGrid extends StatelessWidget {
   const JobInformationGrid(this.job, {super.key});
   final BrowseJob job;
+
   @override
-  Widget build(BuildContext context) => ResponsiveGrid(
-    maxColumns: 2,
-    minItemWidth: 240,
-    spacing: 10,
-    children: [
-      for (final item in [
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final arrangement = job.text('work_arrangement');
+    final rows = [
+      (Icons.payments_outlined, 'Salary', marketplaceSalary(job)),
+      (Icons.location_on_outlined, 'Location', job.text('location')),
+      (
+        Icons.business_center_outlined,
+        'Work arrangement',
+        arrangement.isEmpty ? '' : jobLabel(arrangement),
+      ),
+      (Icons.people_outline, 'Vacancies', job.text('vacancies')),
+      (
+        Icons.event_outlined,
+        'Application deadline',
+        marketplaceDate(job.fields['application_deadline']),
+      ),
+      if (job.text('department').trim().isNotEmpty)
+        (Icons.account_tree_outlined, 'Department', job.text('department')),
+      if (job.text('published_at').trim().isNotEmpty)
         (
-          Icons.work_outline,
-          'Employment type',
-          jobLabel(job.text('employment_type')),
+          Icons.schedule,
+          'Published',
+          marketplaceDate(job.fields['published_at']),
         ),
-        (Icons.payments_outlined, 'Salary', marketplaceSalary(job)),
-        (Icons.location_on_outlined, 'Location', job.text('location')),
-        (
-          Icons.business_center_outlined,
-          'Work arrangement',
-          jobLabel(job.text('work_arrangement')),
-        ),
-        (Icons.people_outline, 'Vacancies', job.text('vacancies')),
-        (
-          Icons.event_outlined,
-          'Application deadline',
-          marketplaceDate(job.fields['application_deadline']),
-        ),
-      ])
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: JobMateTheme.background,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(item.$1, size: 19, color: JobMateTheme.darkTeal),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final inline = constraints.maxWidth >= 300 * textScale;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (index, (icon, label, raw)) in rows.indexed) ...[
+              if (index != 0) const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 8,
                   children: [
-                    Text(
-                      item.$2,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: JobMateTheme.body,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.$3.isEmpty ? 'Not provided' : item.$3,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    Icon(icon, size: 18, color: JobMateTheme.secondary),
+                    Expanded(
+                      child: inline
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 8,
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: Text(
+                                    label,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    raw.isEmpty ? 'Not provided' : raw,
+                                    style: theme.textTheme.bodyMedium,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 2,
+                              children: [
+                                Text(label, style: theme.textTheme.bodySmall),
+                                Text(
+                                  raw.isEmpty ? 'Not provided' : raw,
+                                  style: theme.textTheme.bodyMedium,
+                                ),
+                              ],
+                            ),
                     ),
                   ],
                 ),
               ),
             ],
-          ),
-        ),
-    ],
-  );
+          ],
+        );
+      },
+    );
+  }
 }
 
 class JobApplicationBanner extends StatelessWidget {

@@ -200,10 +200,51 @@ void main() {
           of: dock,
           matching: find.text('Meranti Retail and Community Services'),
         );
+        final content = find.descendant(
+          of: dock,
+          matching: find.byType(Scrollable),
+        );
+        final bookmark = find.byTooltip('Save job (this session)');
+        final dismiss = find.byTooltip('Dismiss job preview');
+        final bounds = tester.getRect(dock);
+        expect(bookmark.hitTestable(), findsOneWidget);
+        if (label == 'short-mobile') {
+          final position = tester.state<ScrollableState>(content).position;
+          final before = position.pixels;
+          await tester.drag(content, const Offset(0, -70));
+          await tester.pumpAndSettle();
+          expect(position.pixels, greaterThan(before));
+        }
         await tester.ensureVisible(company);
         await tester.pumpAndSettle();
         expect(company.hitTestable(), findsOneWidget);
-        expect(details.hitTestable(), findsOneWidget);
+        expect(tester.getRect(dock), bounds);
+        final viewport = tester.getRect(content);
+        final name = tester.getRect(company);
+        expect(name.top, greaterThanOrEqualTo(viewport.top));
+        expect(name.bottom, lessThanOrEqualTo(viewport.bottom));
+        for (final label in [
+          find.textContaining('0.1 km'),
+          find.textContaining('RM 3,100'),
+        ]) {
+          final fact = find.descendant(of: dock, matching: label);
+          await tester.ensureVisible(fact);
+          await tester.pumpAndSettle();
+          expect(fact.hitTestable(), findsOneWidget);
+        }
+        expect(tester.getRect(dock), bounds);
+        for (final action in [details, bookmark, dismiss]) {
+          expect(action.hitTestable(), findsOneWidget);
+        }
+        await tester.tap(bookmark);
+        await tester.pumpAndSettle();
+        expect(
+          find.byTooltip('Unsave job (this session)').hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(dismiss);
+        await tester.pumpAndSettle();
+        expect(dock, findsNothing);
         expect(tester.takeException(), isNull);
       } else {
         await capture('$label-map-selected');

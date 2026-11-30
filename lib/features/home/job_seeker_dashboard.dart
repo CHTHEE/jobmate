@@ -174,8 +174,12 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
     super.dispose();
   }
 
-  Future<void> _open(String path, {VoidCallback? onReturn}) async {
-    await context.push<void>(path);
+  Future<void> _open(
+    String path, {
+    VoidCallback? onReturn,
+    Object? extra,
+  }) async {
+    await context.push<void>(path, extra: extra);
     if (_current) onReturn?.call();
   }
 
@@ -640,6 +644,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
                 child: TextButton.icon(
                   onPressed: () => _open(
                     '${AppRoutes.browseJobs}/${Uri.encodeComponent(job.id)}',
+                    extra: JobDetailsOrigin.dashboard.name,
                     onReturn: _loadApplications,
                   ),
                   label: const Text('View Job'),

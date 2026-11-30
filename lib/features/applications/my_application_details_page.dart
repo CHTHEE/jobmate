@@ -181,12 +181,12 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     super.dispose();
   }
 
-  Future<void> navigate(String path) async {
+  Future<void> navigate(String path, {Object? extra}) async {
     if (path == AppRoutes.home) {
       context.go(path);
       return;
     }
-    await context.push<void>(path);
+    await context.push<void>(path, extra: extra);
     if (mounted) await repo.load();
   }
 
@@ -389,7 +389,10 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     final viewJob = OutlinedButton.icon(
       onPressed: repo.responding
           ? null
-          : () => navigate('${AppRoutes.browseJobs}/${application.jobId}'),
+          : () => navigate(
+              '${AppRoutes.browseJobs}/${application.jobId}',
+              extra: JobDetailsOrigin.applications.name,
+            ),
       icon: const Icon(LucideIcons.briefcase, size: 18),
       label: const Text('View Job'),
     );

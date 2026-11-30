@@ -440,7 +440,7 @@ GoRouter _createRouter() {
           child: JobDetailsPage(
             jobId: state.pathParameters['jobId']!,
             openApply: state.extra == JobDetailsPage.applyIntent,
-            fromNearbyJobs: state.extra == JobDetailsPage.nearbyJobsIntent,
+            origin: JobDetailsPage.originFor(state.extra),
           ),
         ),
       ),

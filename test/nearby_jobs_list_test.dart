@@ -168,7 +168,7 @@ void main() {
               builder: (_, state) => JobDetailsPage(
                 repository: module,
                 jobId: state.pathParameters['jobId']!,
-                fromNearbyJobs: state.extra == JobDetailsPage.nearbyJobsIntent,
+                origin: JobDetailsPage.originFor(state.extra),
               ),
             ),
             GoRoute(
@@ -320,6 +320,10 @@ void main() {
         await tap(find.text('View Details'));
         expect(router.state.pathParameters['jobId'], 'Hybrid Designer');
         expect(find.byType(JobDetailsPage), findsOneWidget);
+        expect(
+          tester.widget<AppWorkspace>(find.byType(AppWorkspace)).path,
+          AppRoutes.nearbyJobs,
+        );
         await tap(find.text('Back to Nearby Jobs'));
         await tester.pumpAndSettle();
         expect(router.state.uri.path, AppRoutes.nearbyJobs);

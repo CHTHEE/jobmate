@@ -102,3 +102,16 @@ abstract final class AppRoutes {
   static String pendingAuthEmail = '';
   static bool pendingEmailCooldown = true;
 }
+
+/// The workspace destination for an in-app push to the shared job detail route.
+enum JobDetailsOrigin {
+  browseJobs(AppRoutes.browseJobs, 'Browse Jobs'),
+  nearbyJobs(AppRoutes.nearbyJobs, 'Nearby Jobs'),
+  recommendations(AppRoutes.recommendations, 'For You'),
+  dashboard(AppRoutes.home, 'Dashboard'),
+  applications(AppRoutes.applications, 'My Applications');
+
+  const JobDetailsOrigin(this.path, this.label);
+
+  final String path, label;
+}

@@ -739,6 +739,7 @@ void main() {
             jobId: state.pathParameters['id']!,
             repository: module,
             openApply: state.extra == JobDetailsPage.applyIntent,
+            origin: JobDetailsPage.originFor(state.extra),
           ),
         ),
       ],
@@ -1203,6 +1204,7 @@ void main() {
     expect(module.browse.saved('open'), isTrue);
     await tap(tester, 'View Job');
     expect(find.byType(JobDetailsPage), findsOneWidget);
+    expect(find.text('Back to For You'), findsOneWidget);
     expect(find.byType(JobApplicationForm), findsNothing);
     router.pop();
     await tester.pumpAndSettle();

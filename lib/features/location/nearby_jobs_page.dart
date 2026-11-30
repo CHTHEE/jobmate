@@ -195,7 +195,7 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
             child: ConstrainedBox(
               key: ValueKey('nearby-preview-${job.id}'),
               constraints: BoxConstraints(
-                maxHeight: (box.maxHeight * .52)
+                maxHeight: (box.maxHeight * (compactHeight ? .72 : .52))
                     .clamp(150.0, double.infinity)
                     .clamp(0, box.maxHeight)
                     .toDouble(),
@@ -284,7 +284,12 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
                         children: [
                           _save(selected),
                           dismiss,
-                          Flexible(child: details),
+                          Flexible(
+                            child: TextButton(
+                              onPressed: () => _details(selected),
+                              child: const Text('View Details'),
+                            ),
+                          ),
                         ],
                       )
                     else if (!inline)
