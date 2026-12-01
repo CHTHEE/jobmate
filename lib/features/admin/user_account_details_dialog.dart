@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/responsive_layout.dart';
@@ -15,6 +16,13 @@ import 'admin_scoring_gateway.dart';
 import 'admin_record_presentation.dart';
 import 'admin_trust_eligibility_gateway.dart';
 import 'user_management_gateway.dart';
+
+typedef _TrustRead = ({
+  AdminJobSeekerTrustScore? score,
+  String? error,
+  bool denied,
+  bool targetUnavailable,
+});
 
 class UserAccountDetailsDialog extends StatefulWidget {
   const UserAccountDetailsDialog({
@@ -81,6 +89,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
   String? _trustError;
   bool _trustAccessDenied = false;
   bool _trustTargetUnavailable = false;
+  bool _trustRefreshing = false;
   var _accountGeneration = 0;
 
   bool get _scoringEnabled =>
@@ -145,6 +154,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     _trustError = null;
     _trustAccessDenied = false;
     _trustTargetUnavailable = false;
+    _trustRefreshing = false;
     _activityLoading = false;
     _activityGeneration++;
     _activity = null;
@@ -228,6 +238,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
             _scoringSessionSource!.currentUserId == actorId);
     setState(() {
       _scoringLoading = true;
+      _trustRefreshing = false;
       _reputation = null;
       _trustScore = null;
       _reputationError = null;
@@ -239,10 +250,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
       _breakdownError = null;
     });
     AdminJobSeekerReputation? reputation;
-    AdminJobSeekerTrustScore? trust;
     String? reputationError;
-    String? trustError;
-    var trustAccessDenied = false;
     AdminReputationBreakdown? breakdown;
     List<Map<String, dynamic>> exclusions = const [];
     String? breakdownError;
@@ -252,23 +260,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
       reputationError = 'Job Seeker Reputation is unavailable.';
     }
     if (!isCurrent()) return;
-    try {
-      trust = await gateway.jobSeekerTrustScore(targetUserId);
-    } on AdminTrustAccessDenied catch (denial) {
-      if (denial.targetUnavailable) {
-        trustError = 'Internal Trust is unavailable for this account or restricted by conflict rules.';
-      } else {
-        trustAccessDenied = true;
-      }
-    } on FormatException {
-      trustError = 'Internal Trust returned an invalid response.';
-    } on StateError {
-      trustError = 'Internal Trust was cleared because the administrator account changed.';
-    } catch (_) {
-      // The server is authoritative for permission denial; never preserve a
-      // prior value after either denial or malformed data.
-      trustError = 'Internal Trust Score is temporarily unavailable.';
-    }
+    final trust = await _readTrust(gateway, targetUserId);
     if (!isCurrent()) return;
     final eligibilityGateway = _trustEligibilityGateway;
     if (eligibilityGateway != null &&
@@ -276,21 +268,22 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
       try {
         breakdown = await eligibilityGateway.jobSeekerBreakdown(targetUserId);
       } catch (_) {
-        breakdownError =
-            'The eligible skill breakdown is unavailable. Refresh scoring to try again.';
+        breakdownError = 'The eligible skill breakdown is unavailable. Refresh scoring to try again.';
       }
       if (!isCurrent()) return;
-      if (breakdown != null && !trustAccessDenied) {
+      if (breakdown != null && !trust.denied && !trust.targetUnavailable) {
         try {
           exclusions = await eligibilityGateway.reputationExclusions(
             targetUserId,
           );
         } on PostgrestException catch (error) {
           if (error.code != '42501') {
-            breakdownError = 'Evaluation exclusion details are temporarily unavailable.';
+            breakdownError =
+                'Evaluation exclusion details are temporarily unavailable.';
           }
         } catch (_) {
-          breakdownError = 'Evaluation exclusion details are temporarily unavailable.';
+          breakdownError =
+              'Evaluation exclusion details are temporarily unavailable.';
         }
       }
     }
@@ -298,15 +291,91 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     setState(() {
       _scoringLoading = false;
       _reputation = reputation;
-      _trustScore = trust;
+      _applyTrustRead(trust);
       _reputationError = reputationError;
-      _trustError = trustError;
-      _trustAccessDenied = trustAccessDenied;
-      _trustTargetUnavailable =
-          trustError?.contains('restricted by conflict rules') ?? false;
       _reputationBreakdown = breakdown;
       _reputationExclusions = exclusions;
       _breakdownError = breakdownError;
+    });
+  }
+
+  Future<_TrustRead> _readTrust(
+    AdminScoringGateway gateway,
+    String targetUserId,
+  ) async {
+    try {
+      final score = await gateway.jobSeekerTrustScore(targetUserId);
+      return (
+        score: score,
+        error: null,
+        denied: false,
+        targetUnavailable: false,
+      );
+    } on AdminTrustAccessDenied catch (denial) {
+      return (
+        score: null,
+        denied: !denial.targetUnavailable,
+        targetUnavailable: denial.targetUnavailable,
+        error: denial.targetUnavailable
+            ? 'Internal Trust is unavailable for this account or restricted by conflict rules.'
+            : null,
+      );
+    } on FormatException {
+      return (
+        score: null,
+        error: 'Internal Trust returned an invalid response.',
+        denied: false,
+        targetUnavailable: false,
+      );
+    } on StateError {
+      return (
+        score: null,
+        error: 'Internal Trust was cleared because the administrator account changed.',
+        denied: false,
+        targetUnavailable: false,
+      );
+    } catch (_) {
+      return (
+        score: null,
+        error: 'Internal Trust Score is temporarily unavailable.',
+        denied: false,
+        targetUnavailable: false,
+      );
+    }
+  }
+
+  void _applyTrustRead(_TrustRead read) {
+    _trustScore = read.score;
+    _trustError = read.error;
+    _trustAccessDenied = read.denied;
+    _trustTargetUnavailable = read.targetUnavailable;
+    if (read.denied || read.targetUnavailable) _reputationExclusions = const [];
+  }
+
+  Future<void> _refreshTrust() async {
+    final gateway = _scoringGateway;
+    if (gateway == null ||
+        _scoringSessionInvalid ||
+        _trustRefreshing ||
+        _scoringLoading) {
+      return;
+    }
+    final generation = _scoringGeneration;
+    final actorId = _scoringActorId;
+    final targetId = widget.userId;
+    _trustRefreshing = true;
+    final read = await _readTrust(gateway, targetId);
+    if (!mounted ||
+        generation != _scoringGeneration ||
+        _scoringSessionInvalid ||
+        targetId != widget.userId ||
+        (_scoringSessionSource != null &&
+            _scoringSessionSource!.currentUserId != actorId)) {
+      return;
+    }
+    setState(() {
+      _trustRefreshing = false;
+      _applyTrustRead(read);
     });
   }
 
@@ -522,6 +591,8 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
             const Text(
               'You do not have permission to view Internal Trust Score.',
             )
+          else if (trust != null && trust.isEventBased)
+            _eventTrustPanel(trust)
           else if (trust != null) ...[
             Text(
               trust.isAvailable
@@ -603,6 +674,156 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     );
   }
 
+  Widget _eventTrustPanel(AdminJobSeekerTrustScore trust) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final score = trust.trustScore;
+    final scoreLabel = score == null
+        ? 'N/A'
+        : '${score.toStringAsFixed(0)} / 100';
+    final events = trust.eventBreakdown;
+
+    String points(String key) {
+      final value = events[key];
+      return value == null
+          ? 'Unavailable'
+          : '${value > 0 && key != 'initial_score' ? '+' : ''}${value.toInt()}';
+    }
+
+    String count(String key) => '${events[key]?.toInt() ?? 'Unavailable'}';
+    Widget metric(String label, String key, [String? subtitle]) => ListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(label),
+      trailing: Text(points(key)),
+      subtitle: subtitle == null ? null : Text(subtitle),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(JobMateTheme.space16),
+            child: Wrap(
+              spacing: JobMateTheme.space16,
+              runSpacing: JobMateTheme.space12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Semantics(
+                  label: score == null
+                      ? 'Trust score unavailable'
+                      : 'Trust score $scoreLabel',
+                  excludeSemantics: true,
+                  child: SizedBox.square(
+                    dimension: JobMateTheme.space48 * 2,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (score == null)
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: colors.outlineVariant,
+                                width: 5,
+                              ),
+                            ),
+                          )
+                        else
+                          CircularProgressIndicator(
+                            value: score.toDouble() / 100,
+                            strokeWidth: 5,
+                            backgroundColor: colors.outlineVariant,
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.all(JobMateTheme.space12),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              scoreLabel,
+                              style: theme.textTheme.titleLarge,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Internal Trust V3',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: JobMateTheme.space4),
+                    OperationalStatus(
+                      score == null
+                          ? 'Inactive account'
+                          : 'Calculated automatically',
+                      score == null ? 'pending' : 'verified',
+                    ),
+                    const SizedBox(height: JobMateTheme.space4),
+                    Text(
+                      'Checked ${adminRecordDate(context, trust.calculatedAt)}',
+                    ),
+                    Text(
+                      'Provisional · Not certified',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (score != null)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: const Text('Score Breakdown'),
+            children: [
+              metric('Starting score', 'initial_score'),
+              metric(
+                'Completed engagement rewards',
+                'engagement_points',
+                '${count('completed_engagement_count')} verified and closed',
+              ),
+              metric(
+                'Verified attendance rewards',
+                'attendance_points',
+                '${count('verified_attendance_count')} qualifying assignments',
+              ),
+              metric(
+                'Late attendance deductions',
+                'late_attendance_points',
+                'No authoritative lateness decision is recorded.',
+              ),
+              metric(
+                'No-show deductions',
+                'no_show_points',
+                'Attendance records do not establish a worker-fault no-show.',
+              ),
+              metric(
+                'Confirmed dispute deductions',
+                'dispute_points',
+                '${count('confirmed_dispute_count')} currently penalized',
+              ),
+              metric(
+                'Appeal and correction adjustments',
+                'adjustment_points',
+                '${count('adjustment_count')} adjustments',
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
   Widget _activitySection() {
     if (_activityLoading) {
       return const Padding(
@@ -670,7 +891,11 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
         !_scoringLoading &&
         _account?['role'] == 'job_seeker' &&
         (ModalRoute.of(context)?.isCurrent ?? true)) {
-      unawaited(_loadScoring(widget.userId));
+      if (_trustScore?.isEventBased == true) {
+        unawaited(_refreshTrust());
+      } else {
+        unawaited(_loadScoring(widget.userId));
+      }
     }
   }
 

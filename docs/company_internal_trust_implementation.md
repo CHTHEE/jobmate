@@ -9,6 +9,68 @@ validity repair. The accepted shadow impact was two released evaluations with
 zero exclusions. The owner reported the Stage 4 postflight as 18 PASS, 0 FAIL
 and 1 runtime REVIEW.
 
+## V3 event-based policy cutover (prepared)
+
+V3 starts a verified company at 70. It adds 2 per hired, closed engagement
+with identity-matched, verified positive attendance. All other shifts must
+be valid completed work, an audited cancellation without attendance, or an
+authoritatively confirmed absence. Assignments, hires and job posts by themselves
+earn no points. The resulting score is limited to 0–100.
+
+Final, attributed dispute incidents incur −5 for `both_at_fault` and −10 for
+`employer_at_fault`. Only resolved evidence supports a deduction. Open reports
+and rejected-only incidents contribute zero. An appeal keeps an existing finding
+in force until an authoritative decision changes it. The effective finding is
+counted once per incident. Approved relinking follows the corrected findings
+for the affected incidents. An active moderation restriction backed by a
+confirmed `restrict` decision deducts 10 once per job. A recorded `restore`
+reverses it. Dispute and moderation records have no common authoritative
+violation ID for cross-source deduplication. The moderation contract has no authoritative serious severity
+classification, so V3 has no −20 mapping. The work contract has no dedicated
+fraud finding linked to an engagement. V3 uses recorded closure and valid
+effective attendance, including authoritative corrections, and has no separate
+fraud inference. There is no time-based maturity or coverage prerequisite.
+
+The current assessment and the Stage 4 eligibility helper read the same
+snapshot. Added evidence can leave a prior valid score authoritative until the
+next scheduled assessment. Removed or changed supporting evidence invalidates
+the prior score immediately. An unverified company has no authoritative score.
+A valid score below 50 excludes released Employer-to-Worker ratings from
+Job Seeker aggregates. At 50 or above, or without a usable score, existing
+eligibility applies. Existing publication rules and evaluation rows are preserved.
+
+### Manual deployment and rollback
+
+1. Run `supabase/diagnostics/company_internal_trust_event_v3_impact_readonly.sql`
+   in the authorized Shared SQL Editor. Review the per-company point totals
+   and projected exclusions. The output contains private company scores.
+2. After explicit deployment approval and a target compatibility review, set
+   both approval Booleans to `true` in a manual copy of
+   `supabase/patches/company_internal_trust_event_v3_candidate.sql`. Run the
+   complete file as `postgres` in one execution. Stop on any error. The
+   transaction seeds existing verified companies, extends the existing Cron
+   worker, and switches the shared Stage 4 reader together.
+3. Run `supabase/diagnostics/company_internal_trust_event_v3_postflight.sql`.
+   Expect 25 PASS, 0 FAIL and 1 runtime REVIEW. Hold the Flutter release on
+   any FAIL or uncertain transaction outcome.
+4. Release the matching Flutter client after the SQL postflight. Normal
+   `flutter run` uses V3 with the existing default flags. Keep
+   `ENABLE_ADMIN_SCORING`, `JOBMATE_COMPANY_INTERNAL_TRUST_V2`, and
+   `JOBMATE_COMPANY_TRUST_REPUTATION_ELIGIBILITY` enabled. With an older
+   backend, the client reads V2 only when PostgREST reports that the V3 read
+   endpoint is missing. Older clients still display V2 and should be upgraded
+   for an authoritative Admin display.
+
+For an approved rollback, run the complete
+`supabase/patches/company_internal_trust_event_v3_rollback.sql` as `postgres`,
+then use the original Stage 4 postflight and refresh the Admin client. This
+restores the reviewed V2 eligibility and automatic worker definitions. V1, V2,
+and V3 journal history and all evaluation records are preserved. V3 history
+remains private after rollback. Reinstalling V3 after rollback requires a
+separately reviewed recovery procedure because the first-install guard protects
+the retained journal. Catalog checks leave live authorization, evidence event
+coverage, processing concurrency, and runtime eligibility unverified.
+
 ## Deployed V1 reference policy
 
 Company Internal Trust is provisional, private, and separate from Company

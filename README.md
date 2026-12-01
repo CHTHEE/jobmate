@@ -277,12 +277,12 @@ Company logos, compensation, schedules, employer identity, report counts and
 evidence are omitted because the current moderation projection does not expose
 them.
 
-The provisional Internal Trust Score is separate from Reputation. The deployed
-Job Seeker read remains an on-demand 0–100 calculation sourced from released evaluations,
-authoritative completion and attendance evidence, and reviewed dispute
-evidence. Missing required factors keep the score unavailable rather than
-becoming zero. The Admin projection is sanitized and requires the dedicated
-server-authorized internal-Trust permission. The Company Internal Trust V1
+The provisional Internal Trust Score is separate from Reputation. The current
+Job Seeker V2 read uses weighted evidence. The prepared
+[Job Seeker V3 cutover](#job-seeker-internal-trust-v3-prepared) switches the
+updated app to an on-demand event score after the new endpoints are deployed.
+The Admin projection is sanitized and requires server-authorized Internal Trust
+access. The Company Internal Trust V1
 shadow, V2 shadow and Admin activity projections are deployed. Company
 Reputation remains separate. The owner reported the Stage 4 postflight as
 18 PASS, 0 FAIL and 1 runtime REVIEW. Admin Scoring, Company Internal Trust V2
@@ -299,7 +299,10 @@ evidence. V2 coverage still requires a separate authorized attestation. Company
 Management shows assessment freshness, source and history, with manual
 reassessment available as a Superadmin fallback. The deployed job and queue
 processing were confirmed by the project owner. Stage 4 continues to use the
-same assessments and coverage rules.
+deployed V2 assessments until the
+[V3 event-based policy cutover](docs/company_internal_trust_implementation.md#v3-event-based-policy-cutover-prepared)
+is manually approved and applied. The updated Admin client supports both
+contracts and uses V3 when available.
 
 ### Payment Handling and Compensation Offers
 
@@ -2659,7 +2662,48 @@ ratings and their breakdowns. Use **How ratings work** for eligibility, weightin
 and dispute exclusions, or **View received evaluations** to open the published
 history.
 
-### Internal Job Seeker Trust engine (prepared; not deployed)
+### Job Seeker Internal Trust V3 (prepared)
+
+Eligible active Job Seekers start at 70. Each verified, closed engagement adds
+2 points, and each qualifying verified assignment adds 1. A confirmed Worker
+at Fault incident deducts 10, and Both Parties at Fault deducts 5. An appeal
+or authorized correction changes the effective finding. Pending reports and
+rejected-only incidents have no effect. A pending appeal leaves the already
+reviewed finding in effect until the appeal is decided. The score stays
+between 0 and 100.
+The current attendance contract records corrected time and confirmed absence.
+It has no authoritative lateness or worker-fault no-show decision and no link
+identifying the same attendance violation in a dispute. Both attendance
+deduction fields remain unavailable. Timestamp comparisons and unclassified
+absence do not affect the score.
+
+V3 uses the current account, attendance, closure and dispute records on each
+authorized read. No scheduler or stored Job Seeker score history is required.
+The Admin dialog shows the current aggregate breakdown and refreshes Trust on
+app resume when the dialog is visible. The self-only feature retains its
+existing Debug gate. Both Flutter reads fall back to V2 only if the V3 endpoint
+is missing from PostgREST's schema cache.
+
+1. Run `supabase/diagnostics/job_seeker_trust_event_v3_impact_readonly.sql`
+   in the authorized SQL Editor. Keep worker IDs, scores and event counts private.
+2. After explicit approval and target review, enable both Booleans in a manual
+   copy of `supabase/patches/job_seeker_trust_event_v3_candidate.sql`. Run it
+   as one transaction as `postgres`. Stop if the reviewed V2 Admin/self
+   fingerprint, correction classifier or Attendance contract differs.
+3. Run `supabase/diagnostics/job_seeker_trust_event_v3_postflight.sql`. Expect
+   6 PASS, 0 FAIL and 1 runtime REVIEW. Release the matching Flutter client
+   after the catalog checks pass and the runtime review is accepted.
+4. For an approved rollback, run
+   `supabase/patches/job_seeker_trust_event_v3_rollback.sql` as one transaction.
+   It removes the three additive V3 functions. The existing V2 functions and
+   evidence records remain available.
+
+Function checks use normalized `prosrc` under an empty `search_path`. The
+effective Attendance view is checked using catalog structure and dependencies
+without comparing `pg_get_viewdef` output across sessions. Live authorization,
+event replay and account status transitions remain runtime verification items.
+
+### Legacy Job Seeker Trust engine (historical candidate)
 
 `supabase/patches/job_seeker_trust_score_candidate.sql` adds four owner-only
 private functions for on-demand evidence calculation and bounded formula

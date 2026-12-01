@@ -150,10 +150,13 @@ class AdminJobSeekerTrustScore {
     required this.availability,
     required this.trustScore,
     required this.missingFactors,
+    this.calculatedAt,
+    this.eventBreakdown = const {},
   });
 
   static const contractVersion = 'admin-job-seeker-trust-read-v1';
   static const calculationVersion = 'js-trust-v2-dispute-provisional';
+  static const eventContractVersion = 'admin-job-seeker-trust-event-read-v3';
   static const certificationState = 'provisional_not_certified';
   static const allowedStates = {
     'available',
@@ -174,14 +177,20 @@ class AdminJobSeekerTrustScore {
   final String availability;
   final num? trustScore;
   final List<String> missingFactors;
+  final DateTime? calculatedAt;
+  final Map<String, num?> eventBreakdown;
 
   bool get isAvailable => availability == 'available';
+  bool get isEventBased => calculatedAt != null;
 
   factory AdminJobSeekerTrustScore.fromRpc(dynamic result, String targetId) {
     if (result is! Map) {
       throw const FormatException('Invalid Internal Trust Score response.');
     }
     final row = Map<String, dynamic>.from(result);
+    if (row['contract_version'] == eventContractVersion) {
+      return _fromEventRpc(row, targetId);
+    }
     _requireExactKeys(row, const {
       'target_user_id',
       'contract_version',
@@ -232,6 +241,97 @@ class AdminJobSeekerTrustScore {
       availability: row['availability'] as String,
       trustScore: score as num?,
       missingFactors: List.unmodifiable(factors),
+    );
+  }
+
+  static AdminJobSeekerTrustScore _fromEventRpc(
+    Map<String, dynamic> row,
+    String targetId,
+  ) {
+    _requireExactKeys(row, const {
+      'target_user_id',
+      'contract_version',
+      'calculation_version',
+      'state',
+      'availability',
+      'trust_score',
+      'breakdown',
+      'calculated_at',
+      'provisional',
+      'certification_state',
+    });
+    _requireTarget(row['target_user_id'], targetId, 'Internal Trust Score');
+    final time = row['calculated_at'];
+    final calculatedAt = time is String ? DateTime.tryParse(time) : null;
+    final available = row['state'] == 'available';
+    final score = row['trust_score'];
+    final breakdown = row['breakdown'];
+    if (row['calculation_version'] != 'job-seeker-trust-events-v3' ||
+        row['provisional'] != true ||
+        row['certification_state'] != certificationState ||
+        calculatedAt == null ||
+        !{'available', 'account_ineligible'}.contains(row['state']) ||
+        row['availability'] != (available ? 'available' : 'unavailable') ||
+        breakdown is! Map ||
+        (available
+            ? (score is! num ||
+                  !score.isFinite ||
+                  score < 0 ||
+                  score > 100 ||
+                  score != score.round())
+            : (score != null || breakdown.isNotEmpty))) {
+      throw const FormatException('Invalid event-based Internal Trust Score.');
+    }
+    final events = <String, num?>{};
+    if (available) {
+      const counts = {
+        'completed_engagement_count',
+        'verified_attendance_count',
+        'confirmed_dispute_count',
+        'adjustment_count',
+      };
+      const points = {
+        'initial_score',
+        'engagement_points',
+        'attendance_points',
+        'dispute_points',
+        'adjustment_points',
+      };
+      const unmapped = {'late_attendance_points', 'no_show_points'};
+      _requireExactKeys(Map<String, dynamic>.from(breakdown), {
+        ...counts,
+        ...points,
+        ...unmapped,
+      });
+      for (final key in {...counts, ...points}) {
+        final value = breakdown[key];
+        if (value is! num ||
+            !value.isFinite ||
+            value != value.round() ||
+            (counts.contains(key) && value < 0)) {
+          throw const FormatException(
+            'Invalid Internal Trust event breakdown.',
+          );
+        }
+        events[key] = value;
+      }
+      for (final key in unmapped) {
+        if (breakdown[key] != null) {
+          throw const FormatException(
+            'Unexpected attendance deduction mapping.',
+          );
+        }
+        events[key] = null;
+      }
+    }
+    return AdminJobSeekerTrustScore(
+      targetUserId: targetId,
+      state: row['state'] as String,
+      availability: row['availability'] as String,
+      trustScore: score as num?,
+      missingFactors: const [],
+      calculatedAt: calculatedAt,
+      eventBreakdown: Map.unmodifiable(events),
     );
   }
 }
@@ -295,10 +395,21 @@ class SupabaseAdminScoringGateway implements AdminScoringGateway {
     String targetUserId,
   ) async {
     try {
+      final params = {'p_target_user_id': targetUserId};
+      try {
+        final score = AdminJobSeekerTrustScore.fromRpc(
+          await _rpc('get_admin_job_seeker_internal_trust_v3', params),
+          targetUserId,
+        );
+        if (!score.isEventBased) {
+          throw const FormatException('Expected an event-based Trust Score.');
+        }
+        return score;
+      } on PostgrestException catch (error) {
+        if (error.code != 'PGRST202') rethrow;
+      }
       return AdminJobSeekerTrustScore.fromRpc(
-        await _rpc('get_admin_job_seeker_internal_trust_v2', {
-          'p_target_user_id': targetUserId,
-        }),
+        await _rpc('get_admin_job_seeker_internal_trust_v2', params),
         targetUserId,
       );
     } on PostgrestException catch (error) {

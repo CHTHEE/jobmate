@@ -32,6 +32,7 @@ const _requiredFields = <String>{
   'provisional',
   'certification_state',
 };
+const _eventContractVersion = 'job-seeker-trust-self-event-read-v3';
 
 class JobSeekerTrustScore {
   const JobSeekerTrustScore._({
@@ -46,6 +47,30 @@ class JobSeekerTrustScore {
       throw const FormatException('Trust Score response is unavailable.');
     }
     final row = Map<String, dynamic>.from(result);
+    if (row['contract_version'] == _eventContractVersion) {
+      final fields = {..._requiredFields}..remove('missing_factors');
+      final score = row['trust_score'];
+      if (row.length != fields.length ||
+          !row.keys.toSet().containsAll(fields) ||
+          row['calculation_version'] != 'job-seeker-trust-events-v3' ||
+          row['state'] != 'available' ||
+          row['availability'] != 'available' ||
+          row['provisional'] != true ||
+          row['certification_state'] != 'provisional_not_certified' ||
+          score is! num ||
+          !score.isFinite ||
+          score < 0 ||
+          score > 100 ||
+          score != score.round()) {
+        throw const FormatException('Invalid event-based Trust Score.');
+      }
+      return JobSeekerTrustScore._(
+        state: 'available',
+        available: true,
+        score: score.toDouble(),
+        missingFactors: const [],
+      );
+    }
     if (row.keys.toSet().length != _requiredFields.length ||
         !row.keys.toSet().containsAll(_requiredFields)) {
       throw const FormatException(
@@ -153,6 +178,18 @@ class SupabaseJobSeekerTrustScoreGateway implements JobSeekerTrustScoreGateway {
   @override
   Future<JobSeekerTrustScore> load() async {
     _checkSession();
+    try {
+      final eventScore = await client.rpc('get_my_job_seeker_trust_score_v3');
+      _checkSession();
+      if (eventScore is! Map ||
+          eventScore['contract_version'] != _eventContractVersion) {
+        throw const FormatException('Expected an event-based Trust Score.');
+      }
+      return JobSeekerTrustScore.fromRpc(eventScore);
+    } on PostgrestException catch (error) {
+      if (error.code != 'PGRST202') rethrow;
+    }
+    _checkSession();
     final result = await client.rpc('get_my_job_seeker_trust_score_v2');
     _checkSession();
     return JobSeekerTrustScore.fromRpc(result);
@@ -205,8 +242,8 @@ class JobSeekerTrustScoreContent extends StatefulWidget {
       _JobSeekerTrustScoreContentState();
 }
 
-class _JobSeekerTrustScoreContentState
-    extends State<JobSeekerTrustScoreContent> with WidgetsBindingObserver {
+class _JobSeekerTrustScoreContentState extends State<JobSeekerTrustScoreContent>
+    with WidgetsBindingObserver {
   late JobSeekerTrustScoreGateway _gateway;
   TrustScoreSessionSource? _sessionSource;
   StreamSubscription<String?>? _sessionSubscription;

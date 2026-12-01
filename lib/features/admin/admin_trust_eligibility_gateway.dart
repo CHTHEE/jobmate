@@ -15,6 +15,7 @@ class AdminCompanyTrustScore {
     required this.assessmentId,
     required this.assessedAt,
     this.formulaVersion = 'company-trust-m-d-v1-candidate',
+    this.assessmentSource,
   });
 
   final String companyId;
@@ -25,8 +26,10 @@ class AdminCompanyTrustScore {
   final String? assessmentId;
   final DateTime? assessedAt;
   final String formulaVersion;
+  final String? assessmentSource;
 
   bool get isV2 => formulaVersion == 'company-trust-m-d-v2-shadow';
+  bool get isV3 => formulaVersion == 'company-trust-events-v3';
 
   bool get isAvailable => availability == 'available';
 
@@ -37,10 +40,12 @@ class AdminCompanyTrustScore {
     final row = Map<String, dynamic>.from(value);
     final contractVersion = row['contract_version'];
     final isV2 = contractVersion == 'admin-company-internal-trust-read-v2';
+    final isV3 = contractVersion == 'admin-company-internal-trust-read-v3';
     _exactKeys(row, {
       'contract_version',
       'company_id',
-      if (isV2) 'formula_version',
+      if (isV2 || isV3) 'formula_version',
+      if (isV3) 'assessment_source',
       'state',
       'availability',
       'trust_score',
@@ -50,28 +55,32 @@ class AdminCompanyTrustScore {
       'provisional',
       'certification_state',
     });
-    final formulaVersion = isV2
+    final formulaVersion = isV2 || isV3
         ? row['formula_version']
         : 'company-trust-m-d-v1-candidate';
     if (!{
           'admin-company-internal-trust-read-v1',
           'admin-company-internal-trust-read-v2',
+          'admin-company-internal-trust-read-v3',
         }.contains(contractVersion) ||
         (isV2 && formulaVersion != 'company-trust-m-d-v2-shadow') ||
+        (isV3 && formulaVersion != 'company-trust-events-v3') ||
         row['company_id'] != companyId ||
         !{
-          'never_assessed',
-          'insufficient_history',
           'verification_required',
           'valid',
           'reassessment_pending',
           'invalidated',
           'available_evidence_unassessed',
-          'insufficient_moderation_evidence',
-          'moderation_coverage_incomplete',
-          'insufficient_matured_engagements',
-          'dispute_evidence_unresolved',
-          'dispute_coverage_incomplete',
+          if (!isV3) ...{
+            'never_assessed',
+            'insufficient_history',
+            'insufficient_moderation_evidence',
+            'moderation_coverage_incomplete',
+            'insufficient_matured_engagements',
+            'dispute_evidence_unresolved',
+            'dispute_coverage_incomplete',
+          },
         }.contains(row['state']) ||
         !{'available', 'unavailable'}.contains(row['availability']) ||
         row['factor_scores'] is! Map ||
@@ -88,10 +97,9 @@ class AdminCompanyTrustScore {
           score > 100) {
         throw const FormatException('Invalid available Company Trust score.');
       }
-    } else if (score != null) {
-      throw const FormatException(
-        'Unavailable Company Trust contains a score.',
-      );
+    } else if (score != null ||
+        (isV3 && {'valid', 'reassessment_pending'}.contains(row['state']))) {
+      throw const FormatException('Invalid unavailable Company Trust score.');
     }
     final assessmentId = row['assessment_id'];
     if (assessmentId != null && assessmentId is! String) {
@@ -105,6 +113,15 @@ class AdminCompanyTrustScore {
         : null;
     if (assessedAtValue != null && assessedAt == null) {
       throw const FormatException('Invalid Company Trust assessment time.');
+    }
+    final source = row['assessment_source'];
+    if (isV3 &&
+        (assessmentId == null
+            ? (source != null || assessedAt != null || score != null)
+            : (assessmentId.isEmpty ||
+                  assessedAt == null ||
+                  !{'manual', 'system'}.contains(source)))) {
+      throw const FormatException('Invalid Company Trust assessment source.');
     }
     final factorScores = _companyFactorScores(
       Map<String, dynamic>.from(row['factor_scores'] as Map),
@@ -120,6 +137,7 @@ class AdminCompanyTrustScore {
       assessmentId: assessmentId as String?,
       assessedAt: assessedAt,
       formulaVersion: formulaVersion,
+      assessmentSource: source as String?,
     );
   }
 }
@@ -149,7 +167,10 @@ class AdminCompanyTrustAssessment {
 
   /// Reserved by the automatic-assessment patch so it cannot be submitted as
   /// a manual review reason after installation.
-  bool get isAutomatic => reason == '[JobMate system] Evidence reassessment v1';
+  bool get isAutomatic =>
+      reason == '[JobMate system] Evidence reassessment v1' ||
+      (formulaVersion == 'company-trust-events-v3' &&
+          reason == '[JobMate system] Event reassessment v3');
 
   factory AdminCompanyTrustAssessment.fromRpc(dynamic value, String companyId) {
     if (value is! Map) {
@@ -185,6 +206,7 @@ class AdminCompanyTrustAssessment {
         !{
           'company-trust-m-d-v1-candidate',
           'company-trust-m-d-v2-shadow',
+          'company-trust-events-v3',
         }.contains(formulaVersion) ||
         reason is! String ||
         reason.trim().isEmpty ||
@@ -321,6 +343,7 @@ class SupabaseAdminTrustEligibilityGateway
   final SupabaseClient client;
   final bool _useCompanyTrustV2;
   final String? _actorId;
+  bool? _useEventTrust;
 
   void _checkSession() {
     if (_actorId == null || client.auth.currentUser?.id != _actorId) {
@@ -338,25 +361,50 @@ class SupabaseAdminTrustEligibilityGateway
   }
 
   @override
-  Future<AdminCompanyTrustScore> companyTrust(String companyId) async =>
-      AdminCompanyTrustScore.fromRpc(
-        await _rpc(
-          _useCompanyTrustV2
-              ? 'get_admin_company_internal_trust_v2'
-              : 'get_admin_company_internal_trust_v1',
-          {'p_company_id': companyId},
-        ),
-        companyId,
-      );
+  Future<AdminCompanyTrustScore> companyTrust(String companyId) async {
+    final params = {'p_company_id': companyId};
+    if (_useCompanyTrustV2) {
+      try {
+        final trust = AdminCompanyTrustScore.fromRpc(
+          await _rpc('get_admin_company_internal_trust_v3', params),
+          companyId,
+        );
+        if (!trust.isV3) {
+          throw const FormatException('Invalid Company Trust V3 response.');
+        }
+        _useEventTrust = true;
+        return trust;
+      } on PostgrestException catch (error) {
+        if (error.code != 'PGRST202') rethrow;
+      }
+    }
+    final trust = AdminCompanyTrustScore.fromRpc(
+      await _rpc(
+        _useCompanyTrustV2
+            ? 'get_admin_company_internal_trust_v2'
+            : 'get_admin_company_internal_trust_v1',
+        params,
+      ),
+      companyId,
+    );
+    _useEventTrust = false;
+    return trust;
+  }
+
+  // Mutations use the same policy as the successful read. There is no writer
+  // fallback after an authorization error or an incomplete V3 installation.
+  String get _companyTrustVersion => !_useCompanyTrustV2
+      ? 'v1'
+      : _useEventTrust == false
+      ? 'v2'
+      : 'v3';
 
   @override
   Future<List<AdminCompanyTrustAssessment>> companyTrustHistory(
     String companyId,
   ) async {
     final value = await _rpc(
-      _useCompanyTrustV2
-          ? 'list_admin_company_internal_trust_history_v2'
-          : 'list_admin_company_internal_trust_history_v1',
+      'list_admin_company_internal_trust_history_$_companyTrustVersion',
       {'p_company_id': companyId, 'p_limit': 21, 'p_offset': 0},
     );
     if (value is! List || value.length > 21) {
@@ -395,9 +443,7 @@ class SupabaseAdminTrustEligibilityGateway
       throw const FormatException('A valid assessment reason is required.');
     }
     final value = await _rpc(
-      _useCompanyTrustV2
-          ? 'assess_company_internal_trust_v2'
-          : 'assess_company_internal_trust_v1',
+      'assess_company_internal_trust_$_companyTrustVersion',
       {'p_company_id': companyId, 'p_reason': normalizedReason},
     );
     if (value is! String || value.isEmpty) {
@@ -473,6 +519,36 @@ Map<String, dynamic> _companyFactorScores(
   required bool available,
   required String formulaVersion,
 }) {
+  if (formulaVersion == 'company-trust-events-v3') {
+    if (!available) {
+      _exactKeys(value, const {});
+      return const {};
+    }
+    const counts = {
+      'completed_engagement_count',
+      'confirmed_dispute_count',
+      'confirmed_moderation_count',
+      'adjustment_count',
+    };
+    const points = {
+      'initial_score',
+      'engagement_points',
+      'dispute_points',
+      'moderation_points',
+      'adjustment_points',
+    };
+    _exactKeys(value, {...counts, ...points});
+    for (final key in counts) {
+      _count(value[key]);
+    }
+    for (final key in points) {
+      final amount = value[key];
+      if (amount is! num || !amount.isFinite || amount != amount.round()) {
+        throw const FormatException('Invalid Company Trust event points.');
+      }
+    }
+    return Map<String, dynamic>.unmodifiable(value);
+  }
   _exactKeys(value, const {'moderation', 'dispute'});
   const v1Keys = {
     'moderation': {

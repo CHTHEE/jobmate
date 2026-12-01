@@ -25,11 +25,14 @@ class CompanyInternalTrustDetails extends StatelessWidget {
   final String? historyError;
   final Widget? reassessment;
 
-  static String _versionLabel(bool v2) => v2
-      ? (companyTrustReputationEligibilityEnabled
-            ? 'Company Internal Trust V2'
-            : 'Company Trust V2 shadow')
-      : 'Company Internal Trust V1';
+  static String _versionLabel(String version) => switch (version) {
+    'company-trust-events-v3' => 'Company Internal Trust V3',
+    'company-trust-m-d-v2-shadow' =>
+      companyTrustReputationEligibilityEnabled
+          ? 'Company Internal Trust V2'
+          : 'Company Trust V2 shadow',
+    _ => 'Company Internal Trust V1',
+  };
 
   (String, String) get _status => switch (trust.state) {
     'valid' when trust.isAvailable => ('Up to date', 'verified'),
@@ -47,7 +50,9 @@ class CompanyInternalTrustDetails extends StatelessWidget {
     'reassessment_pending' =>
       'The last usable score remains in effect while new evidence is reviewed.',
     'available_evidence_unassessed' =>
-      'Evidence is ready for automatic assessment.',
+      trust.isV3
+          ? 'Waiting for the next automatic calculation.'
+          : 'Evidence is ready for automatic assessment.',
     'never_assessed' =>
       'The first assessment is recorded once enough evidence is available.',
     'invalidated' => 'The previous assessment no longer matches the evidence.',
@@ -86,7 +91,9 @@ class CompanyInternalTrustDetails extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                trust.isV2 ? _versionLabel(true) : 'Internal Trust Score',
+                trust.isV2 || trust.isV3
+                    ? _versionLabel(trust.formulaVersion)
+                    : 'Internal Trust Score',
                 style: theme.textTheme.titleMedium,
               ),
             ),
@@ -104,15 +111,19 @@ class CompanyInternalTrustDetails extends StatelessWidget {
         const SizedBox(height: JobMateTheme.space12),
         _overview(context),
         const SizedBox(height: JobMateTheme.space20),
-        _readiness(context, moderation, dispute),
-        const SizedBox(height: JobMateTheme.space20),
+        if (!trust.isV3) ...[
+          _readiness(context, moderation, dispute),
+          const SizedBox(height: JobMateTheme.space20),
+        ],
         _eligibility(context),
         if (reassessment case final fallback?) ...[
           const SizedBox(height: JobMateTheme.space12),
           fallback,
         ],
         const Divider(),
-        if (moderation.isNotEmpty || dispute.isNotEmpty)
+        if (trust.isV3 && trust.factorScores.isNotEmpty)
+          _eventBreakdown()
+        else if (moderation.isNotEmpty || dispute.isNotEmpty)
           _breakdown(moderation, dispute),
         _history(context),
       ],
@@ -125,8 +136,19 @@ class CompanyInternalTrustDetails extends StatelessWidget {
     final score = trust.isAvailable ? trust.trustScore : null;
     final label = score == null ? 'N/A' : '${score.toStringAsFixed(2)} / 100';
     final (state, tone) = _status;
-    final latest = history.firstOrNull;
+    final latest = trust.isV3
+        ? history
+              .where((item) => item.formulaVersion == trust.formulaVersion)
+              .firstOrNull
+        : history.firstOrNull;
     final lastCalculated = latest?.assessedAt ?? trust.assessedAt;
+    final source = latest == null
+        ? switch (trust.assessmentSource) {
+            'system' => 'Automatic',
+            'manual' => 'Manual',
+            _ => null,
+          }
+        : (latest.isAutomatic ? 'Automatic' : 'Manual');
     final indicator = Semantics(
       label: score == null ? 'Trust score unavailable' : 'Trust score $label',
       excludeSemantics: true,
@@ -164,11 +186,18 @@ class CompanyInternalTrustDetails extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         OperationalStatus(state, tone),
-        if (latest != null || lastCalculated != null) ...[
+        if (trust.isV3) ...[
+          const SizedBox(height: JobMateTheme.space8),
+          Text(
+            'Automatically recalculated as verified records change.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+        if (source != null || lastCalculated != null) ...[
           const SizedBox(height: JobMateTheme.space8),
           Text(
             [
-              if (latest != null) latest.isAutomatic ? 'Automatic' : 'Manual',
+              ?source,
               if (lastCalculated != null)
                 'Recorded ${adminRecordDate(context, lastCalculated, time: false)}',
             ].join(' · '),
@@ -325,7 +354,7 @@ class CompanyInternalTrustDetails extends StatelessWidget {
             'pending',
             'This build hides eligibility details. The server determines eligibility.',
           )
-        : !trust.isV2
+        : !trust.isV2 && !trust.isV3
         ? (
             'V2 assessment required',
             'pending',
@@ -396,6 +425,61 @@ class CompanyInternalTrustDetails extends StatelessWidget {
     );
   }
 
+  Widget _eventBreakdown() {
+    String points(String key) {
+      final value = trust.factorScores[key] as num?;
+      return value != null && value > 0 ? '+${_number(value)}' : _number(value);
+    }
+
+    String count(String key) => _number(trust.factorScores[key] as num?);
+
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      title: const Text('Score Breakdown'),
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Verified company starting score'),
+          trailing: Text(count('initial_score')),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Completed engagement rewards'),
+          subtitle: Text(
+            '${count('completed_engagement_count')} verified and closed',
+          ),
+          trailing: Text(points('engagement_points')),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Dispute deductions'),
+          subtitle: Text(
+            '${count('confirmed_dispute_count')} currently penalized',
+          ),
+          trailing: Text(points('dispute_points')),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Moderation deductions'),
+          subtitle: Text(
+            '${count('confirmed_moderation_count')} currently penalized',
+          ),
+          trailing: Text(points('moderation_points')),
+        ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Appeal and correction adjustments'),
+          subtitle: Text('${count('adjustment_count')} adjustments'),
+          trailing: Text(points('adjustment_points')),
+        ),
+        const Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text('The final score stays between 0 and 100.'),
+        ),
+      ],
+    );
+  }
+
   Widget _history(BuildContext context) => ExpansionTile(
     tilePadding: EdgeInsets.zero,
     title: Text('Assessment history (${history.length})'),
@@ -414,7 +498,7 @@ class CompanyInternalTrustDetails extends StatelessWidget {
           ),
           subtitle: Text(
             '${adminRecordDate(context, item.assessedAt)} · '
-            '${_versionLabel(item.formulaVersion == 'company-trust-m-d-v2-shadow')}\n'
+            '${_versionLabel(item.formulaVersion)}\n'
             '${item.isAutomatic ? 'Automatic assessment' : 'Manual review: ${item.reason}'}',
           ),
         ),
