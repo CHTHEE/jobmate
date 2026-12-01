@@ -96,6 +96,13 @@ class _JobPostingsPageState extends State<JobPostingsPage>
         : null;
     final revision = memory?.revision;
     final request = ++_loadRequest;
+    final company = access?.company?['company_id'];
+    final retain =
+        memory?.actorId == accountId &&
+        accountId != null &&
+        access?.allowed == true &&
+        company != null &&
+        memory?.observedAccess('postings-company') == company;
     bool current() =>
         mounted &&
         request == _loadRequest &&
@@ -103,7 +110,7 @@ class _JobPostingsPageState extends State<JobPostingsPage>
         memory?.revision == revision;
     setState(() {
       refreshing = true;
-      loading = true;
+      loading = !retain;
       error = null;
     });
     try {
@@ -249,10 +256,9 @@ class _JobPostingsPageState extends State<JobPostingsPage>
       applicantUnseen: unseen,
       navigationLocked: busy,
       child: loading
-          ? const Center(
-              child: CircularProgressIndicator(
-                semanticsLabel: 'Loading job postings',
-              ),
+          ? const WorkspaceContent(
+              maxWidth: 720,
+              child: WorkspaceLoadingRows(label: 'Loading job postings'),
             )
           : WorkspaceContent(
               scrollKey: const PageStorageKey('employer-postings-scroll'),

@@ -18,6 +18,7 @@ class WorkspaceAccountMenu extends StatefulWidget {
     this.avatarUrl,
     this.onSignOut,
     this.locked = false,
+    this.loadProfile = true,
   });
 
   final String role;
@@ -26,6 +27,7 @@ class WorkspaceAccountMenu extends StatefulWidget {
   final String? avatarUrl;
   final Future<void> Function()? onSignOut;
   final bool locked;
+  final bool loadProfile;
 
   @override
   State<WorkspaceAccountMenu> createState() => _WorkspaceAccountMenuState();
@@ -44,7 +46,7 @@ class _WorkspaceAccountMenuState extends State<WorkspaceAccountMenu> {
   Future<void> _loadProfile() async {
     // Dashboard supplies its already loaded profile; other pages read only the
     // two fields needed for the header. Widget previews may have no Supabase.
-    if (widget.name?.trim().isNotEmpty == true) return;
+    if (!widget.loadProfile || widget.name?.trim().isNotEmpty == true) return;
     try {
       final client = Supabase.instance.client;
       final userId = client.auth.currentUser?.id;

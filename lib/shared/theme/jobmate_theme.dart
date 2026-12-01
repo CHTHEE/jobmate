@@ -36,6 +36,8 @@ abstract final class JobMateTheme {
   static const cardRadius = 12.0;
   static const dialogRadius = 16.0;
   static const sidebarWidth = 240.0;
+  static const compactSidebarWidth = 72.0;
+  static const workspaceMotion = Duration(milliseconds: 180);
   static const contentMaxWidth = 1280.0;
   static const formMaxWidth = 640.0;
   static const space4 = 4.0;

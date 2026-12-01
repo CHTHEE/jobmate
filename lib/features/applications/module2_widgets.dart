@@ -20,10 +20,12 @@ class Module2Gate extends StatefulWidget {
     required this.role,
     required this.child,
     this.checkAccess,
+    this.workspacePath,
   });
   final String role;
   final Widget child;
   final Future<bool> Function()? checkAccess;
+  final String? workspacePath;
   @override
   State<Module2Gate> createState() => _Module2GateState();
 }
@@ -36,11 +38,23 @@ class _Module2GateState extends State<Module2Gate>
   bool get refreshBeforeBuild => true;
 
   @override
-  void refreshOnReturn() => setState(() => access = load());
+  void refreshOnReturn() {
+    if (widget.checkAccess == null && WorkspaceSidebarHost.isHosted(context)) {
+      final recent = recentWorkspaceAccount(Supabase.instance.client);
+      if (recent?.role == widget.role && recent?.status == 'active') return;
+    }
+    setState(() {
+      access = load();
+    });
+  }
 
   Future<bool> load() async {
     if (widget.checkAccess != null) return widget.checkAccess!();
-    return verifyWorkspaceRole(Supabase.instance.client, widget.role);
+    return verifyWorkspaceRole(
+      Supabase.instance.client,
+      widget.role,
+      reuseFresh: WorkspaceSidebarHost.isHosted(context),
+    );
   }
 
   @override
@@ -61,7 +75,22 @@ class _Module2GateState extends State<Module2Gate>
                   child: ExcludeFocus(excluding: checking, child: widget.child),
                 ),
               ),
-            if (checking)
+            if (checking && WorkspaceSidebarHost.isHosted(context))
+              const WorkspaceContent(
+                maxWidth: 720,
+                child: WorkspaceLoadingRows(label: 'Checking account access'),
+              )
+            else if (checking && kIsWeb && widget.workspacePath != null)
+              AppWorkspace(
+                title: 'Account access',
+                path: widget.workspacePath!,
+                role: widget.role,
+                child: const WorkspaceContent(
+                  maxWidth: 720,
+                  child: WorkspaceLoadingRows(label: 'Checking account access'),
+                ),
+              )
+            else if (checking)
               Scaffold(
                 backgroundColor: JobMateTheme.background,
                 appBar: kIsWeb

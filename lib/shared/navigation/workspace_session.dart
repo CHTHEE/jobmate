@@ -7,31 +7,69 @@ import 'app_routes.dart';
 
 final _sessions = Expando<WorkspaceMemory>();
 const workspaceFreshness = Duration(seconds: 30);
+const _workspaceAccountKey = 'workspace-account';
+
+typedef WorkspaceAccount = ({
+  String id,
+  String role,
+  String status,
+  String? name,
+  String? avatarUrl,
+});
 
 bool workspaceAccessDenied(Object error) =>
     error is AuthException ||
     (error is FunctionException && const {401, 403}.contains(error.status)) ||
     (error is PostgrestException &&
-        const {'42501', 'PGRST301', 'PGRST302', 'PGRST303'}.contains(error.code));
+        const {
+          '42501',
+          'PGRST301',
+          'PGRST302',
+          'PGRST303',
+        }.contains(error.code));
 
-Future<bool> verifyWorkspaceRole(SupabaseClient client, String role) async {
+WorkspaceAccount? recentWorkspaceAccount(SupabaseClient client) =>
+    workspaceSession(
+      client,
+    ).peek<WorkspaceAccount>(_workspaceAccountKey, maxAge: workspaceFreshness);
+
+Future<WorkspaceAccount?> loadWorkspaceAccount(
+  SupabaseClient client, {
+  bool reuseFresh = false,
+}) async {
   final id = client.auth.currentSession?.user.id;
-  if (id == null) return false;
+  if (id == null) return null;
   final memory = workspaceSession(client);
   final revision = memory.revision;
-  final account = await memory.read(
-    (role, 'live-role-check'),
-    () async =>
-        client.from('users').select('role, status').eq('user_id', id).single(),
-    storeResult: false,
-  );
+  final account = await memory.read(_workspaceAccountKey, () async {
+    final row = await client
+        .from('users')
+        .select('role, status, name, profile_image_url')
+        .eq('user_id', id)
+        .single();
+    return (
+      id: id,
+      role: row['role'] as String,
+      status: row['status'] as String,
+      name: row['name'] as String?,
+      avatarUrl: row['profile_image_url'] as String?,
+    );
+  }, freshFor: reuseFresh ? workspaceFreshness : Duration.zero);
   if (client.auth.currentSession?.user.id != id ||
       memory.revision != revision) {
-    return false;
+    return null;
   }
-  memory.observeAccess('account', (account['role'], account['status']));
-  return memory.revision == revision &&
-      account['role'] == role && account['status'] == 'active';
+  memory.observeAccess('account', (account.role, account.status));
+  return memory.revision == revision ? account : null;
+}
+
+Future<bool> verifyWorkspaceRole(
+  SupabaseClient client,
+  String role, {
+  bool reuseFresh = false,
+}) async {
+  final account = await loadWorkspaceAccount(client, reuseFresh: reuseFresh);
+  return account?.role == role && account?.status == 'active';
 }
 
 WorkspaceMemory workspaceSession(SupabaseClient client) {
@@ -40,26 +78,30 @@ WorkspaceMemory workspaceSession(SupabaseClient client) {
 
 WorkspaceMemory _createSession(SupabaseClient client) {
   var sessionReadable = true;
-  String? actor() => sessionReadable ? client.auth.currentSession?.user.id : null;
+  String? actor() =>
+      sessionReadable ? client.auth.currentSession?.user.id : null;
   var previous = actor();
   final memory = WorkspaceMemory(
     actor: actor,
     discardOnFailure: workspaceAccessDenied,
   );
-  client.auth.onAuthStateChange.listen((event) {
-    sessionReadable = true;
-    final current = actor();
-    if (previous != current ||
-        event.event == AuthChangeEvent.signedOut ||
-        event.event == AuthChangeEvent.userUpdated) {
-      previous = current;
+  client.auth.onAuthStateChange.listen(
+    (event) {
+      sessionReadable = true;
+      final current = actor();
+      if (previous != current ||
+          event.event == AuthChangeEvent.signedOut ||
+          event.event == AuthChangeEvent.userUpdated) {
+        previous = current;
+        memory.reset();
+      }
+    },
+    onError: (Object _) {
+      sessionReadable = false;
+      previous = null;
       memory.reset();
-    }
-  }, onError: (Object _) {
-    sessionReadable = false;
-    previous = null;
-    memory.reset();
-  });
+    },
+  );
   return memory;
 }
 
@@ -88,11 +130,13 @@ class _SessionWorkspacePageState extends State<SessionWorkspacePage> {
     builder: (context, _) {
       final revision = widget.memory.revision;
       if (WorkspaceBranch.isHosted(context) &&
-          !WorkspaceBranch.isSelected(context) && _shownRevision != revision) {
+          !WorkspaceBranch.isSelected(context) &&
+          _shownRevision != revision) {
         return const SizedBox.shrink();
       }
       final view = widget.memory.view(widget.path);
-      if (view == null && widget.path != AppRoutes.home &&
+      if (view == null &&
+          widget.path != AppRoutes.home &&
           WorkspaceBranch.isHosted(context)) {
         return const SizedBox.shrink();
       }

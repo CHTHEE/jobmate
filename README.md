@@ -800,14 +800,15 @@ This keeps pushed route URLs visible without replacing the router/history API.
 Browse Jobs, My Applications, My Job Postings and the Admin Users and Companies
 directories restore their list preferences and scroll state from session memory.
 The dashboard and these lists, plus Job Moderation, stay mounted in separate
-GoRouter branches while moving within the main workspace. Wide Web uses one
-sidebar across those branches. Permission management, verification, reports
-and disputes reload on entry. Focused detail and form routes keep their
-existing navigation and exit guards.
+GoRouter branches. One shared Web header and sidebar host the ordinary
+destinations for each role. Permission management, verification, reports and
+disputes continue to reload on entry inside that shell. Focused detail and
+form routes keep their contextual navigation and exit guards.
 Eligible dashboard and directory reads reuse recent data for up to 30 seconds
 and deduplicate identical requests. The memory belongs to the signed-in account,
-and employer posting snapshots also use the company ID. Returning to a protected
-workspace or resuming the app rechecks access before showing retained records.
+and employer posting snapshots also use the company ID. Route entry can reuse a
+recent verified account snapshot. App resume and expired access checks refresh
+that snapshot while existing protected actions use their own live authorization.
 Job Moderation uses the live queue RPC on return so it sees current permissions
 and conflicts. Account, company and access changes discard affected snapshots
 and pending responses. Successful posting and application mutations invalidate
@@ -915,7 +916,8 @@ return actions; they do not get a second workspace shell.
 ### Web requirements
 
 - Use the shared left sidebar on Web: persistent from 840 logical pixels, an off-canvas left drawer below that. Never render Android bottom navigation on Web. General content can grow to 1280 logical pixels; forms retain their narrower feature-specific limits.
-- Job Seeker and Employer workspace pages place the account avatar/menu at the top right of the AppBar, matching the Admin dashboard. Wide layouts show the person's name and role; compact layouts show the avatar and chevron. The menu opens Personal profile, Account settings and Sign out. The Job Seeker's clearly labeled reputation demo is embedded alongside the real personal profile on wide layouts and below it on compact layouts; the existing reputation URL remains available. Employer company reputation remains a separate demo reachable from the account menu. Payments (sandbox) stays in the sidebar/More menu for both roles. Sidebar destinations use expandable categories; the active category opens automatically and Dashboard remains directly available. Admin also reaches Personal profile and Account settings from its top-right menu.
+- All three roles use static Web sidebar sections, a rounded active indicator and a session-scoped compact icon rail. Sibling transitions animate the content panel and indicator for 180 ms and respect reduced motion. First-time access checks use a content placeholder. User Management loads additional rows as the list scrolls and opens account details on an Overview tab, with deeper activity and scoring fetched when their sections are opened.
+- Job Seeker and Employer workspace pages place the account avatar/menu at the top right of the AppBar, matching the Admin dashboard. Wide layouts show the person's name and role; compact layouts show the avatar and chevron. The menu opens Personal profile, Account settings and Sign out. The Job Seeker's clearly labeled reputation demo is embedded alongside the real personal profile on wide layouts and below it on compact layouts; the existing reputation URL remains available. Employer company reputation remains a separate demo reachable from the account menu. Payments (sandbox) stays in the sidebar/More menu for both roles. Dashboard remains directly available. Admin also reaches Personal profile and Account settings from its top-right menu.
 - The Job Seeker dashboard keeps search beside notifications in the top bar, a compact profile-completion checklist, demo applied-company cards, and a future-evaluations placeholder. The checklist disappears when name, email, phone and photo are all present; the Employer's completion progress also disappears at 100%. Demo applications remain clearly labeled and separate from real account data; no evaluation score is shown until that feature exists. On Web and Android, the dashboard search button opens a panel near the top center with a light background dim, without changing the URL; Web notifications open a compact panel at the upper right. The Admin dashboard uses the same Web notification panel. Search history is kept only while that panel is open; it starts empty. Android notifications retain the existing focused page. The Jobs action opens the real Browse Jobs catalogue at `/jobs` with the optional keyword in the URL. The old `/search` URL redirects to Browse Jobs, and `/notifications` remains available. Companies calls `search_public_companies` for verified company name, industry and location only, once the new migration is reviewed and applied; People shows no results until public/private profile controls exist. The company function does not expose documents or private logos.
 - Do not stretch mobile-style full-width forms across large desktop screens. Size forms and dialogs appropriately for desktop.
 - Job Details centers its content within the workspace. It uses a description column and an application and facts column when space allows. Stacked views bring the application and summary ahead of the description.

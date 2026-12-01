@@ -77,7 +77,14 @@ class _BrowseJobsPageState extends State<BrowseJobsPage>
 
   @override
   void dispose() {
-    _view?.fields = (search.text, location.text, type, arrangement, sort, savedOnly);
+    _view?.fields = (
+      search.text,
+      location.text,
+      type,
+      arrangement,
+      sort,
+      savedOnly,
+    );
     search.dispose();
     location.dispose();
     super.dispose();
@@ -230,7 +237,7 @@ class _BrowseJobsPageState extends State<BrowseJobsPage>
               ],
               const SizedBox(height: JobMateTheme.space8),
               if (!repo.loaded && (repo.loading || repo.error == null))
-                const Center(child: CircularProgressIndicator())
+                const WorkspaceLoadingRows(label: 'Loading jobs')
               else if (repo.error != null)
                 ModuleState(
                   title: 'Unable to load jobs',

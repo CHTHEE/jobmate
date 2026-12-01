@@ -131,10 +131,11 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         _loading ||
         _loadingMore ||
         !_hasMore ||
-        _pageError != null) {
+        _pageError != null ||
+        (_searchDebounce?.isActive ?? false)) {
       return;
     }
-    if (_scrollController.position.extentAfter < 240) {
+    if (_scrollController.position.extentAfter < 200) {
       _loadUsers(loadMore: true);
     }
   }
@@ -194,7 +195,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     try {
       if (_actorId == null && widget.directoryRepository == null ||
           _actorId != null && _supabase.auth.currentUser?.id != _actorId) {
-        throw StateError('Your signed-in account has changed.');
+        throw const AuthException('Your signed-in account has changed.');
       }
       final role = _role == 'all' ? null : _role;
       final status = _status == 'all' ? null : _status;
@@ -230,7 +231,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
             );
       if (!mounted || generation != _requestGeneration) return;
       if (_actorId != null && _supabase.auth.currentUser?.id != _actorId) {
-        throw StateError('Your signed-in account has changed.');
+        throw const AuthException('Your signed-in account has changed.');
       }
       final seen = loadMore
           ? _users.map((user) => user['user_id']).toSet()
@@ -272,11 +273,11 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       debugPrint('Admin users load failed: $error');
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
-        if (workspaceAccessDenied(error) || error is StateError) {
+        if (workspaceAccessDenied(error)) {
           _clearDirectory();
         }
-        final message = error is StateError
-            ? error.message.toString()
+        final message = error is AuthException
+            ? error.message
             : 'Unable to load user accounts. Please retry.';
         if (loadMore) {
           _pageError = message;
@@ -290,6 +291,18 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           _loading = false;
           _loadingMore = false;
         });
+        if (loadMore || _hasMore) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            // Fill an unusually tall viewport so the first page never needs
+            // a manual button before it can be scrolled.
+            if (mounted &&
+                generation == _requestGeneration &&
+                _scrollController.hasClients &&
+                _scrollController.position.maxScrollExtent == 0) {
+              _onScroll();
+            }
+          });
+        }
       }
     }
   }
@@ -405,11 +418,14 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       title: name,
       summary: [
         _display(user['role']?.toString()),
-        _display(user['account_status']?.toString()),
         if (user['verification_status'] != null)
-          _display(user['verification_status']?.toString()),
+          'Verification: ${_display(user['verification_status']?.toString())}',
       ].join(' · '),
       leading: AdminRecordAvatar(name: name, imageUrl: imageUrl),
+      status: OperationalStatus(
+        _display(user['account_status']?.toString()),
+        user['account_status'],
+      ),
       selected: selected,
       onOpen: () =>
           setState(() => _selectedUserId = user['user_id']?.toString()),
@@ -495,6 +511,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
   Future<void> _showUserDetails(Map<String, dynamic> user) async {
     final router = GoRouter.maybeOf(context);
     final canManage = _permissionLoaded && _canManageAccounts;
+    var changed = false;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -503,6 +520,8 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         builder: (_, images, _) => UserAccountDetailsDialog(
           userId: user['user_id'] as String,
           gateway: _accountGateway,
+          sectioned: true,
+          onAccountChanged: () => changed = true,
           canManage: canManage && _supabase.auth.currentUser?.id == _actorId,
           profileImageUrl: _supabase.auth.currentUser?.id == _actorId
               ? _photoFor(user, images)
@@ -517,7 +536,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         ),
       ),
     );
-    if (mounted) await _loadUsers();
+    if (mounted && changed) await _loadUsers(keepPhotos: true);
   }
 
   Widget _buildFilters(BuildContext context) {
@@ -580,11 +599,8 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     child: _accountRows(split: split, heading: heading),
   );
 
-  Widget _accountRows({required bool split, Widget? heading}) => ListView(
-    key: const ValueKey('admin-accounts-list'),
-    controller: _scrollController,
-    physics: const AlwaysScrollableScrollPhysics(),
-    padding: split ? EdgeInsets.zero : const EdgeInsets.only(bottom: 16),
+  Widget _accountListHeader(Widget? heading) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       ?heading,
       Padding(
@@ -593,7 +609,9 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Accounts ($_totalCount)',
+              _loading && _users.isEmpty
+                  ? 'Accounts'
+                  : 'Accounts ($_totalCount)',
               style: Theme.of(context).textTheme.titleSmall,
             ),
             const SizedBox(height: JobMateTheme.space12),
@@ -603,7 +621,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
                 onChanged: _changeSearch,
                 decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.search),
-                  labelText: 'Search user name',
+                  labelText: 'Search by name',
                 ),
               ),
               activeCount: [
@@ -616,7 +634,8 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           ],
         ),
       ),
-      if (_loading && _users.isEmpty) const LinearProgressIndicator(),
+      if (_loading && _users.isEmpty)
+        const WorkspaceLoadingRows(label: 'Loading accounts'),
       if (_error case final error?)
         Padding(
           padding: const EdgeInsets.all(JobMateTheme.space16),
@@ -636,32 +655,60 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           padding: EdgeInsets.all(JobMateTheme.space16),
           child: Text('No users match these filters.'),
         ),
-      for (final user in _users) ...[
-        const Divider(height: 1),
-        _buildUserCard(user),
-        if (!split && user['user_id']?.toString() == _selectedUserId)
-          _buildUserDetails(scroll: false),
-      ],
-      if (_loadingMore) const LinearProgressIndicator(),
-      if (_pageError case final error?)
-        Padding(
-          padding: const EdgeInsets.all(JobMateTheme.space16),
-          child: Text(error),
-        ),
-      if (_hasMore)
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: TextButton(
-            onPressed: _loading || _loadingMore
-                ? null
-                : () => _loadUsers(loadMore: true),
-            child: Text(
-              _pageError == null ? 'Load more accounts' : 'Retry loading users',
-            ),
-          ),
-        ),
     ],
   );
+
+  Widget _accountRows({required bool split, Widget? heading}) =>
+      ListView.builder(
+        key: const ValueKey('admin-accounts-list'),
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: split
+            ? EdgeInsets.zero
+            : const EdgeInsets.only(bottom: JobMateTheme.space16),
+        itemCount:
+            1 + _users.length + ((_loadingMore || _pageError != null) ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index == 0) return _accountListHeader(heading);
+          if (index <= _users.length) {
+            final user = _users[index - 1];
+            return Column(
+              key: ValueKey(user['user_id']),
+              children: [
+                const Divider(height: 1),
+                _buildUserCard(user),
+                if (!split && user['user_id']?.toString() == _selectedUserId)
+                  _buildUserDetails(scroll: false),
+              ],
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.all(JobMateTheme.space16),
+            child: _loadingMore
+                ? const Center(
+                    child: SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(
+                        key: ValueKey('admin-accounts-page-loading'),
+                        strokeWidth: 2,
+                        semanticsLabel: 'Loading more accounts',
+                      ),
+                    ),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_pageError!),
+                      if (_hasMore)
+                        TextButton(
+                          onPressed: () => _loadUsers(loadMore: true),
+                          child: const Text('Retry loading users'),
+                        ),
+                    ],
+                  ),
+          );
+        },
+      );
 
   @override
   Widget build(BuildContext context) => AppWorkspace(

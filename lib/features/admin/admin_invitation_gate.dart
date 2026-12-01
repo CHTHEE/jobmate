@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/auth_layout.dart';
+import '../../shared/widgets/app_workspace.dart';
 
 import 'admin_dashboard_page.dart';
 import '../home/home_page.dart';
@@ -35,35 +37,38 @@ class _AdminInvitationGateState extends State<AdminInvitationGate>
   void initState() {
     super.initState();
     _invitationFuture = _loadInvitation();
-    _accountFuture = _loadAccount();
+    _accountFuture = _loadAccount(reuseFresh: kIsWeb);
   }
 
   @override
   bool get refreshBeforeBuild => true;
 
   @override
-  void refreshOnReturn() => setState(() => _accountFuture = _loadAccount());
+  void refreshOnReturn() {
+    if (WorkspaceSidebarHost.isHosted(context) &&
+        recentWorkspaceAccount(_supabase) != null) {
+      return;
+    }
+    setState(() {
+      _accountFuture = _loadAccount();
+    });
+  }
 
-  Future<Map<String, dynamic>> _loadAccount() async {
-    final memory = workspaceSession(_supabase);
-    final revision = memory.revision;
+  Future<Map<String, dynamic>> _loadAccount({bool reuseFresh = false}) async {
     if (_supabase.auth.currentUser?.id != widget.userId) {
       throw StateError('The signed-in account has changed.');
     }
 
-    final account = await _supabase
-        .from('users')
-        .select('role, status')
-        .eq('user_id', widget.userId)
-        .single();
-
-    if (_supabase.auth.currentUser?.id != widget.userId ||
-        memory.revision != revision) {
+    // Both the web shell and this guard read the same signed-in profile.
+    final account = await loadWorkspaceAccount(
+      _supabase,
+      reuseFresh: reuseFresh,
+    );
+    if (account == null || account.id != widget.userId) {
       throw StateError('The signed-in account has changed.');
     }
 
-    memory.observeAccess('account', (account['role'], account['status']));
-    return Map<String, dynamic>.from(account);
+    return {'role': account.role, 'status': account.status};
   }
 
   Future<Map<String, dynamic>?> _loadInvitation() async {

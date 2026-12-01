@@ -45,14 +45,25 @@ List<RadarChartCriterion> adminUserActivityRadarCriteria(
   return List.unmodifiable(result);
 }
 
+enum AdminUserActivityArea { workAndProfile, evaluations, safety }
+
 class AdminUserActivitySections extends StatelessWidget {
-  const AdminUserActivitySections({super.key, required this.activity});
+  const AdminUserActivitySections({
+    super.key,
+    required this.activity,
+    this.area,
+  });
 
   final AdminUserActivity activity;
+  final AdminUserActivityArea? area;
 
   @override
   Widget build(BuildContext context) {
-    final radarCriteria = activity.targetRole == 'job_seeker'
+    final evaluations =
+        area == null || area == AdminUserActivityArea.evaluations;
+    final work = area == null || area == AdminUserActivityArea.workAndProfile;
+    final safety = area == null || area == AdminUserActivityArea.safety;
+    final radarCriteria = evaluations && activity.targetRole == 'job_seeker'
         ? adminUserActivityRadarCriteria(activity)
         : const <RadarChartCriterion>[];
     return Column(
@@ -74,23 +85,26 @@ class AdminUserActivitySections extends StatelessWidget {
               ),
             ],
           ),
-        _section(
-          context,
-          title: 'Personal profile',
-          icon: Icons.person_outline,
-          empty: activity.profile.values.every(
-            (value) =>
-                value == null || value == '' || value is List && value.isEmpty,
+        if (work)
+          _section(
+            context,
+            title: 'Personal profile',
+            icon: Icons.person_outline,
+            empty: activity.profile.values.every(
+              (value) =>
+                  value == null ||
+                  value == '' ||
+                  value is List && value.isEmpty,
+            ),
+            children: [
+              for (final entry in activity.profile.entries)
+                if (entry.value != null &&
+                    entry.value != '' &&
+                    !(entry.value is List && (entry.value as List).isEmpty))
+                  _field(adminRecordLabel(entry.key), _display(entry.value)),
+            ],
           ),
-          children: [
-            for (final entry in activity.profile.entries)
-              if (entry.value != null &&
-                  entry.value != '' &&
-                  !(entry.value is List && (entry.value as List).isEmpty))
-                _field(adminRecordLabel(entry.key), _display(entry.value)),
-          ],
-        ),
-        if (activity.targetRole == 'job_seeker') ...[
+        if (work && activity.targetRole == 'job_seeker') ...[
           _section(
             context,
             title: 'Jobs and applications',
@@ -123,7 +137,7 @@ class AdminUserActivitySections extends StatelessWidget {
                 ),
             ],
           ),
-        ] else
+        ] else if (work)
           _section(
             context,
             title: 'Attributable recruitment activity',
@@ -140,42 +154,45 @@ class AdminUserActivitySections extends StatelessWidget {
                 ),
             ],
           ),
-        _section(
-          context,
-          title: 'Published evaluations',
-          icon: Icons.rate_review_outlined,
-          empty: activity.evaluations.isEmpty,
-          children: [
-            for (final row in activity.evaluations)
-              _record(
-                context,
-                title: _text(row['job_title'], 'Evaluation'),
-                subtitle: [
-                  _text(row['company_name'], 'Company'),
-                  adminRecordLabel(row['direction']),
-                  if (row['core_average'] is num)
-                    '${(row['core_average'] as num).toStringAsFixed(1)} / 5',
-                ].join(' · '),
-                date: row['submitted_at'],
-              ),
-          ],
-        ),
-        _protectedCases(
-          context,
-          title: 'Disputes',
-          icon: Icons.gavel_outlined,
-          authorized: activity.canViewDisputes,
-          rows: activity.disputes,
-          primary: 'category',
-        ),
-        _protectedCases(
-          context,
-          title: 'Reports',
-          icon: Icons.report_outlined,
-          authorized: activity.canViewReports,
-          rows: activity.reports,
-          primary: 'subject',
-        ),
+        if (evaluations)
+          _section(
+            context,
+            title: 'Published evaluations',
+            icon: Icons.rate_review_outlined,
+            empty: activity.evaluations.isEmpty,
+            children: [
+              for (final row in activity.evaluations)
+                _record(
+                  context,
+                  title: _text(row['job_title'], 'Evaluation'),
+                  subtitle: [
+                    _text(row['company_name'], 'Company'),
+                    adminRecordLabel(row['direction']),
+                    if (row['core_average'] is num)
+                      '${(row['core_average'] as num).toStringAsFixed(1)} / 5',
+                  ].join(' · '),
+                  date: row['submitted_at'],
+                ),
+            ],
+          ),
+        if (safety)
+          _protectedCases(
+            context,
+            title: 'Disputes',
+            icon: Icons.gavel_outlined,
+            authorized: activity.canViewDisputes,
+            rows: activity.disputes,
+            primary: 'category',
+          ),
+        if (safety)
+          _protectedCases(
+            context,
+            title: 'Reports',
+            icon: Icons.report_outlined,
+            authorized: activity.canViewReports,
+            rows: activity.reports,
+            primary: 'subject',
+          ),
       ],
     );
   }

@@ -8,6 +8,7 @@ import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'my_application_presentation.dart';
@@ -108,7 +109,7 @@ class _MyApplicationsPageState extends State<MyApplicationsPage>
               ),
               const SizedBox(height: 24),
               if (!repo.loaded && (repo.loading || repo.error == null))
-                const Center(child: CircularProgressIndicator())
+                const WorkspaceLoadingRows(label: 'Loading applications')
               else if (repo.error != null)
                 ModuleState(
                   title: 'Unable to load applications',

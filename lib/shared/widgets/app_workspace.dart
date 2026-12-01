@@ -88,13 +88,19 @@ class AppWorkspace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final shell = context
+        .dependOnInheritedWidgetOfExactType<_WorkspaceChromeScope>();
+    if (shell?.enabled == true) {
+      return _HostedWorkspaceContent(workspace: this, scope: shell!);
+    }
     if ((role == 'administrator' || role == 'admin') &&
         navigationGroups == null) {
-      final shell = context.dependOnInheritedWidgetOfExactType<_SidebarScope>();
-      if (shell != null) {
+      final permissions = context
+          .dependOnInheritedWidgetOfExactType<_AdminNavigationScope>();
+      if (permissions != null) {
         return _buildWorkspace(
           context,
-          adminWorkspaceDestinations(shell.permissions),
+          adminWorkspaceDestinations(permissions.permissions),
         );
       }
       return _AdminNavigationPermissions(
@@ -118,6 +124,10 @@ class AppWorkspace extends StatelessWidget {
         // Platform chooses the navigation family; constraints choose its size.
         final sidebar =
             kIsWeb && ResponsiveLayout.usesSidebar(constraints.maxWidth);
+        final compact = sidebar && _standaloneCompactSidebar(role);
+        final sidebarWidth = compact
+            ? JobMateTheme.compactSidebarWidth
+            : JobMateTheme.sidebarWidth;
         final all = groups.values.expand((items) => items).toList();
         final moreGroups = <String, List<WorkspaceDestination>>{};
         for (final group in groups.entries) {
@@ -186,6 +196,8 @@ class AppWorkspace extends StatelessWidget {
           locked: navigationLocked,
           accountActions: accountActions,
           showMoreHeading: moreSheet,
+          staticSections: kIsWeb,
+          compact: compact && !overlay,
           collapsible:
               role == 'employer' ||
               role == 'job_seeker' ||
@@ -458,8 +470,8 @@ class AppWorkspace extends StatelessWidget {
               if (sidebar)
                 SizedBox(
                   key: const ValueKey('workspace-sidebar'),
-                  width: JobMateTheme.sidebarWidth,
-                  child: _SidebarAnchor(path: path, child: navigation(context)),
+                  width: sidebarWidth,
+                  child: _sidebarDecoration(navigation(context)),
                 ),
               Expanded(child: SafeArea(child: child)),
             ],
@@ -469,8 +481,8 @@ class AppWorkspace extends StatelessWidget {
           return workspace;
         }
         final theme = Theme.of(context);
-        final contentInsets = const EdgeInsetsDirectional.fromSTEB(
-          JobMateTheme.sidebarWidth + JobMateTheme.space16,
+        final contentInsets = EdgeInsetsDirectional.fromSTEB(
+          sidebarWidth + JobMateTheme.space16,
           0,
           JobMateTheme.space16,
           JobMateTheme.space16,
@@ -489,184 +501,454 @@ class AppWorkspace extends StatelessWidget {
   );
 }
 
-/// The desktop menu lives above the branch navigators. Each page keeps its
-/// existing AppBar, drawer, actions and SafeArea, and supplies a menu anchor.
+/// Shared chrome for the ordinary Web destinations. Focused routes keep their
+/// own scaffold and contextual exits, and Android keeps its native navigation.
 class WorkspaceSidebarHost extends StatefulWidget {
   const WorkspaceSidebarHost({
     super.key,
     required this.memory,
     required this.path,
     required this.child,
+    this.accountLoader,
+    this.webChromeForTesting,
   });
 
   final WorkspaceMemory memory;
   final String path;
   final Widget child;
+  final Future<WorkspaceAccount?> Function(bool force)? accountLoader;
+  @visibleForTesting
+  final bool? webChromeForTesting;
+
+  static bool isHosted(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_WorkspaceChromeScope>()?.enabled ??
+      false;
 
   @override
   State<WorkspaceSidebarHost> createState() => _WorkspaceSidebarHostState();
 }
 
 class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
-  final _link = LayerLink();
-  final _placement = ValueNotifier<_SidebarPlacement?>(null);
+  final _scaffold = GlobalKey<ScaffoldState>();
+  WorkspaceAccount? _account;
+  AppWorkspace? _page;
+  String? _pagePath;
+  bool _homeReady = false;
+  int _request = 0;
+  bool _accountReading = false;
+  DateTime? _accountCheckedAt;
+  late int _sessionRevision;
+  late final AppLifecycleListener _lifecycle;
+  bool get _usesWebChrome => widget.webChromeForTesting ?? kIsWeb;
 
   @override
-  void dispose() {
-    _placement.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _sessionRevision = widget.memory.sessionRevision;
+    widget.memory.addListener(_memoryChanged);
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _loadAccount(force: true),
+    );
+    _loadAccount();
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.memory,
-    builder: (context, _) {
-      final revision = widget.memory.revision;
-      return _AdminNavigationPermissions(
-        enabled: widget.path.startsWith('/admin-'),
-        location: widget.path,
-        revision: revision,
-        builder: (permissions) => _SidebarScope(
-          link: _link,
-          permissions: permissions,
-          revision: revision,
-          publish: (placement) {
-            if (mounted &&
-                placement.path == widget.path &&
-                placement.revision == widget.memory.revision) {
-              _placement.value = placement;
-            }
-          },
-          detach: (anchor) {
-            if (mounted && identical(_placement.value?.anchor, anchor)) {
-              _placement.value = null;
-            }
-          },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              widget.child,
-              if (kIsWeb)
-                Positioned.fill(
-                  child: ValueListenableBuilder<_SidebarPlacement?>(
-                    valueListenable: _placement,
-                    builder: (context, placement, _) {
-                      if (placement == null || placement.revision != revision) {
-                        return const SizedBox.shrink();
-                      }
-                      final hidden = placement.path != widget.path;
-                      return Offstage(
-                        offstage: hidden,
-                        child: ExcludeFocus(
-                          excluding: hidden,
-                          child: Align(
-                            alignment: Alignment.topLeft,
-                            child: CompositedTransformFollower(
-                              link: _link,
-                              showWhenUnlinked: false,
-                              child: SizedBox.fromSize(
-                                size: placement.size,
-                                child: Theme(
-                                  data: JobMateTheme.apply(Theme.of(context)),
-                                  child: _sidebarDecoration(placement.menu),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
-}
+  void didUpdateWidget(covariant WorkspaceSidebarHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.path != oldWidget.path) {
+      _page = null;
+      _pagePath = null;
+    }
+    if (widget.memory != oldWidget.memory) {
+      oldWidget.memory.removeListener(_memoryChanged);
+      widget.memory.addListener(_memoryChanged);
+      _memoryChanged();
+    } else if (widget.path != oldWidget.path && !_accountReading) {
+      final lastCheck = _accountCheckedAt;
+      if (lastCheck == null ||
+          DateTime.now().difference(lastCheck) >= workspaceFreshness) {
+        _loadAccount();
+      }
+    }
+  }
 
-typedef _SidebarPlacement = ({
-  Object anchor,
-  String path,
-  int revision,
-  Size size,
-  Widget menu,
-});
+  void _memoryChanged() {
+    if (!mounted) return;
+    final differentActor = _account?.id != widget.memory.actorId;
+    final sessionChanged = _sessionRevision != widget.memory.sessionRevision;
+    _sessionRevision = widget.memory.sessionRevision;
+    final observed = widget.memory.observedAccess('account');
+    setState(() {
+      _page = null;
+      _pagePath = null;
+      if (differentActor ||
+          sessionChanged ||
+          (observed != null &&
+              observed != (_account?.role, _account?.status))) {
+        _account = null;
+        _homeReady = false;
+        _accountCheckedAt = null;
+      }
+    });
+    _loadAccount();
+  }
 
-class _SidebarScope extends InheritedWidget {
-  const _SidebarScope({
-    required this.link,
-    required this.permissions,
-    required this.revision,
-    required this.publish,
-    required this.detach,
-    required super.child,
-  });
-  final LayerLink link;
-  final Map<String, dynamic>? permissions;
-  final int revision;
-  final ValueChanged<_SidebarPlacement> publish;
-  final ValueChanged<Object> detach;
+  Future<void> _loadAccount({bool force = false}) async {
+    final loader = widget.accountLoader;
+    final actor = widget.memory.actorId;
+    final revision = widget.memory.revision;
+    final request = ++_request;
+    _accountReading = false;
+    if (loader == null || actor == null) return;
+    _accountReading = true;
+    WorkspaceAccount? account;
+    try {
+      account = await loader(force);
+    } catch (_) {
+      // The route keeps its existing access error and retry UI.
+    }
+    if (!mounted ||
+        request != _request ||
+        actor != widget.memory.actorId ||
+        revision != widget.memory.revision) {
+      return;
+    }
+    _accountReading = false;
+    if (account != null && account.id == actor) {
+      _accountCheckedAt = DateTime.now();
+      if (account != _account) setState(() => _account = account);
+    }
+  }
 
-  @override
-  bool updateShouldNotify(_SidebarScope oldWidget) =>
-      permissions != oldWidget.permissions || revision != oldWidget.revision;
-}
+  void _publish(String path, int revision, AppWorkspace page) {
+    if (!mounted || widget.path != path || revision != widget.memory.revision) {
+      return;
+    }
+    if (_account == null) {
+      // A page can recover from the same initial request failure via Retry.
+      if (!_accountReading) _loadAccount();
+      return;
+    }
+    if (page.role.isNotEmpty && _canonicalRole(page.role) != _account?.role) {
+      return;
+    }
+    if (_pagePath == path && identical(_page, page)) return;
+    setState(() {
+      _pagePath = path;
+      _page = page;
+      _homeReady = true;
+    });
+  }
 
-class _SidebarAnchor extends StatefulWidget {
-  const _SidebarAnchor({required this.path, required this.child});
-
-  final String path;
-  final Widget child;
-
-  @override
-  State<_SidebarAnchor> createState() => _SidebarAnchorState();
-}
-
-class _SidebarAnchorState extends State<_SidebarAnchor> {
-  final _anchor = Object();
-  _SidebarScope? _shell;
-
-  void _detach() {
-    final shell = _shell;
-    WidgetsBinding.instance.addPostFrameCallback((_) => shell?.detach(_anchor));
+  void _navigate(String destination) {
+    final active = _pagePath == widget.path ? _page : null;
+    if (active?.navigationLocked == true || destination == widget.path) return;
+    final navigate = active?.onNavigate;
+    if (navigate != null) {
+      navigate(destination);
+    } else {
+      openWorkspaceDestination(context, destination);
+    }
   }
 
   @override
   void dispose() {
-    _detach();
+    widget.memory.removeListener(_memoryChanged);
+    _lifecycle.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final shell = _shell = context
-        .dependOnInheritedWidgetOfExactType<_SidebarScope>();
-    if (shell == null) return _sidebarDecoration(widget.child);
-    if (!WorkspaceBranch.isSelected(context) ||
-        !TickerMode.valuesOf(context).enabled) {
-      _detach();
-      return const SizedBox.expand();
+    if (widget.accountLoader == null || widget.memory.actorId == null) {
+      return widget.child;
     }
-    return CompositedTransformTarget(
-      link: shell.link,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final placement = (
-            anchor: _anchor,
-            path: widget.path,
-            revision: shell.revision,
-            size: constraints.biggest,
-            menu: widget.child,
-          );
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) shell.publish(placement);
-          });
-          return const SizedBox.expand();
-        },
-      ),
+    final account = _account?.id == widget.memory.actorId ? _account : null;
+    final role = account?.role;
+    if (!_usesWebChrome) {
+      return _AdminNavigationPermissions(
+        enabled: role == 'administrator' && account?.status == 'active',
+        revision: widget.memory.revision,
+        path: widget.path,
+        builder: (permissions) => _AdminNavigationScope(
+          permissions: permissions,
+          child: widget.child,
+        ),
+      );
+    }
+    final signedIn = widget.memory.actorId != null;
+    final active = _pagePath == widget.path ? _page : null;
+    final locked = active?.navigationLocked ?? false;
+    final showChrome =
+        account?.status == 'active' &&
+        (widget.path != AppRoutes.home || _homeReady) &&
+        (role == 'administrator' || role == 'employer' || role == 'job_seeker');
+    return _AdminNavigationPermissions(
+      enabled: showChrome && role == 'administrator',
+      revision: widget.memory.revision,
+      path: widget.path,
+      builder: (permissions) {
+        final groups = role == 'administrator'
+            ? adminWorkspaceDestinations(permissions)
+            : workspaceDestinations(role ?? '');
+        return Theme(
+          data: JobMateTheme.apply(Theme.of(context)),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final wide =
+                  showChrome && ResponsiveLayout.usesSidebar(box.maxWidth);
+              final compact =
+                  role != null && widget.memory.compactSidebarFor(role);
+              final width = wide
+                  ? (compact
+                        ? JobMateTheme.compactSidebarWidth
+                        : JobMateTheme.sidebarWidth)
+                  : 0.0;
+              final selected = selectedWorkspacePath(
+                widget.path,
+                groups.values.expand((items) => items),
+              );
+              final menu = _WorkspaceMenu(
+                key: ValueKey(('workspace-menu', account?.id, role)),
+                groups: groups,
+                selected: selected,
+                locked: locked,
+                staticSections: true,
+                compact: wide && compact,
+                actionCounts: active?.navigationActionCounts ?? const {},
+                applicantUnseen:
+                    active?._employerApplicantUnseen() ??
+                    _shellApplicantUnseen(role),
+                onSelected: (path) {
+                  if (!wide) _scaffold.currentState?.closeDrawer();
+                  _navigate(path);
+                },
+              );
+              final theme = Theme.of(context);
+              return Theme(
+                data: wide
+                    ? theme.copyWith(
+                        snackBarTheme: theme.snackBarTheme.copyWith(
+                          behavior: SnackBarBehavior.floating,
+                          insetPadding: EdgeInsetsDirectional.fromSTEB(
+                            width + JobMateTheme.space16,
+                            0,
+                            JobMateTheme.space16,
+                            JobMateTheme.space16,
+                          ).resolve(Directionality.of(context)),
+                        ),
+                      )
+                    : theme,
+                child: Scaffold(
+                  key: _scaffold,
+                  drawer: showChrome && !wide
+                      ? Drawer(width: 288, child: menu)
+                      : null,
+                  drawerEnableOpenDragGesture: !locked,
+                  appBar: showChrome
+                      ? AppBar(
+                          key: const ValueKey('workspace-shared-header'),
+                          toolbarHeight: 56,
+                          automaticallyImplyLeading: false,
+                          shape: const Border(
+                            bottom: BorderSide(color: JobMateTheme.divider),
+                          ),
+                          leading: IconButton(
+                            tooltip: wide
+                                ? (compact
+                                      ? 'Expand sidebar'
+                                      : 'Collapse sidebar')
+                                : 'Open navigation menu',
+                            icon: Icon(
+                              wide
+                                  ? (compact ? Icons.menu_open : Icons.menu)
+                                  : Icons.menu,
+                            ),
+                            onPressed: locked
+                                ? null
+                                : () {
+                                    if (!wide) {
+                                      _scaffold.currentState?.openDrawer();
+                                      return;
+                                    }
+                                    setState(() {
+                                      widget.memory.toggleCompactSidebar(role!);
+                                    });
+                                  },
+                          ),
+                          title: Tooltip(
+                            message: 'Go to dashboard',
+                            child: InkWell(
+                              onTap: locked
+                                  ? null
+                                  : () => _navigate(AppRoutes.home),
+                              borderRadius: BorderRadius.circular(
+                                JobMateTheme.controlRadius,
+                              ),
+                              child: box.maxWidth >= 600
+                                  ? const SizedBox(
+                                      width: 146,
+                                      child: AuthWordmark(compact: true),
+                                    )
+                                  : const Icon(
+                                      Icons.work_outline_rounded,
+                                      color: AuthStyle.teal,
+                                    ),
+                            ),
+                          ),
+                          actions: [
+                            IconButton(
+                              tooltip: 'Search jobs and companies',
+                              icon: const Icon(Icons.search),
+                              onPressed: locked
+                                  ? null
+                                  : () => showJobMateSearchPanel(context),
+                            ),
+                            IconButton(
+                              tooltip: 'Notifications',
+                              icon: const Icon(
+                                Icons.notifications_none_outlined,
+                              ),
+                              onPressed: locked
+                                  ? null
+                                  : () => showNotificationsPanel(context),
+                            ),
+                            ...?active?.actions,
+                            if (active?.showAccountMenu ?? true)
+                              WorkspaceAccountMenu(
+                                key: ValueKey(account!.id),
+                                role: role!,
+                                name: active?.accountName ?? account.name,
+                                avatarUrl:
+                                    active?.accountAvatarUrl ??
+                                    account.avatarUrl,
+                                onNavigate: _navigate,
+                                onSignOut: active?.onSignOut,
+                                locked: locked,
+                                loadProfile: false,
+                              ),
+                            const SizedBox(width: JobMateTheme.space8),
+                          ],
+                        )
+                      : null,
+                  body: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        key: const ValueKey('workspace-sidebar'),
+                        width: width,
+                        child: wide ? _sidebarDecoration(menu) : null,
+                      ),
+                      Expanded(
+                        child: _WorkspaceChromeScope(
+                          enabled: signedIn,
+                          role: role,
+                          status: account?.status,
+                          revision: widget.memory.revision,
+                          path: widget.path,
+                          publish: _publish,
+                          child: widget.child,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
+  }
+}
+
+String _canonicalRole(String role) => role == 'admin' ? 'administrator' : role;
+
+bool _standaloneCompactSidebar(String role) {
+  try {
+    return workspaceSession(Supabase.instance.client)
+        .compactSidebarFor(_canonicalRole(role));
+  } on AssertionError {
+    return false;
+  }
+}
+
+ApplicantUnseenController? _shellApplicantUnseen(String? role) {
+  if (role != 'employer') return null;
+  try {
+    return ApplicantUnseenController.session(Supabase.instance.client);
+  } on AssertionError {
+    return null;
+  }
+}
+
+class _WorkspaceChromeScope extends InheritedWidget {
+  const _WorkspaceChromeScope({
+    required this.enabled,
+    required this.role,
+    required this.status,
+    required this.revision,
+    required this.path,
+    required this.publish,
+    required super.child,
+  });
+
+  final bool enabled;
+  final String? role;
+  final String? status;
+  final String path;
+  final int revision;
+  final void Function(String path, int revision, AppWorkspace page) publish;
+
+  @override
+  bool updateShouldNotify(_WorkspaceChromeScope oldWidget) =>
+      enabled != oldWidget.enabled ||
+      role != oldWidget.role ||
+      status != oldWidget.status ||
+      path != oldWidget.path ||
+      revision != oldWidget.revision;
+}
+
+class _AdminNavigationScope extends InheritedWidget {
+  const _AdminNavigationScope({
+    required this.permissions,
+    required super.child,
+  });
+  final Map<String, dynamic>? permissions;
+
+  @override
+  bool updateShouldNotify(_AdminNavigationScope oldWidget) =>
+      permissions != oldWidget.permissions;
+}
+
+class _HostedWorkspaceContent extends StatelessWidget {
+  const _HostedWorkspaceContent({required this.workspace, required this.scope});
+
+  final AppWorkspace workspace;
+  final _WorkspaceChromeScope scope;
+
+  @override
+  Widget build(BuildContext context) {
+    if (WorkspaceBranch.isActive(context) &&
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.isCurrentOf(context) ?? true)) {
+      final router = GoRouter.maybeOf(context);
+      final path = router == null
+          ? workspace.path
+          : GoRouterState.of(context).uri.path;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) scope.publish(path, scope.revision, workspace);
+      });
+    }
+    if (scope.status != null &&
+        (scope.status != 'active' ||
+            (workspace.role.isNotEmpty &&
+                _canonicalRole(workspace.role) != scope.role))) {
+      return const Center(
+        child: Text('This workspace is unavailable to your account.'),
+      );
+    }
+    return SafeArea(child: workspace.child);
   }
 }
 
@@ -684,14 +966,14 @@ class _AdminNavigationPermissions extends StatefulWidget {
   const _AdminNavigationPermissions({
     required this.builder,
     this.enabled = true,
-    this.location,
     this.revision = 0,
+    this.path,
   });
 
   final Widget Function(Map<String, dynamic>?) builder;
   final bool enabled;
-  final String? location;
   final int revision;
+  final String? path;
 
   @override
   State<_AdminNavigationPermissions> createState() =>
@@ -738,12 +1020,13 @@ class _AdminNavigationPermissionsState
   void didUpdateWidget(covariant _AdminNavigationPermissions oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.revision != oldWidget.revision ||
-        widget.location != oldWidget.location ||
         widget.enabled != oldWidget.enabled) {
       _permissions = null;
       _lastCheck = null;
       _checking = false;
       _generation++;
+      _reload();
+    } else if (widget.path != oldWidget.path) {
       _reload();
     }
   }
@@ -897,6 +1180,7 @@ String _primaryLabel(String path, [double space = double.infinity]) =>
 /// One grouped menu shared by wide Web, narrow Web and the native More sheet.
 class _WorkspaceMenu extends StatefulWidget {
   const _WorkspaceMenu({
+    super.key,
     required this.groups,
     required this.selected,
     required this.locked,
@@ -904,6 +1188,8 @@ class _WorkspaceMenu extends StatefulWidget {
     this.accountActions,
     this.showMoreHeading = false,
     this.collapsible = true,
+    this.staticSections = false,
+    this.compact = false,
     this.actionCounts = const {},
     this.applicantUnseen,
   });
@@ -914,6 +1200,8 @@ class _WorkspaceMenu extends StatefulWidget {
   final Widget? accountActions;
   final bool showMoreHeading;
   final bool collapsible;
+  final bool staticSections;
+  final bool compact;
   final Map<String, int> actionCounts;
   final ApplicantUnseenController? applicantUnseen;
 
@@ -922,17 +1210,50 @@ class _WorkspaceMenu extends StatefulWidget {
 }
 
 class _WorkspaceMenuState extends State<_WorkspaceMenu> {
-  final _expanded = <String, bool>{};
+  final _controllers = <String, ExpansibleController>{};
+  bool _animateSelection = false;
+
+  String? _sectionOf(_WorkspaceMenu menu) {
+    for (final group in menu.groups.entries) {
+      if (group.value.any((item) => item.$1 == menu.selected)) return group.key;
+    }
+    return null;
+  }
+
   @override
   void didUpdateWidget(covariant _WorkspaceMenu oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.staticSections) {
+      if (widget.selected != oldWidget.selected ||
+          widget.compact != oldWidget.compact) {
+        _animateSelection =
+            widget.compact == oldWidget.compact &&
+            widget.selected != oldWidget.selected &&
+            _sectionOf(widget) != null &&
+            _sectionOf(widget) == _sectionOf(oldWidget);
+      }
+      return;
+    }
     if (oldWidget.selected != widget.selected) {
       for (final group in widget.groups.entries) {
         if (group.value.any((item) => item.$1 == widget.selected)) {
-          _expanded[group.key] = true;
+          final selected = widget.selected;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && widget.selected == selected) {
+              _controllers[group.key]?.expand();
+            }
+          });
         }
       }
     }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
   }
 
   Widget destination(WorkspaceDestination item) {
@@ -950,61 +1271,289 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
   Widget _destinationTile(
     WorkspaceDestination item, {
     bool hasNewApplicants = false,
-  }) => ListTile(
-    minTileHeight: 48,
-    selected: widget.selected == item.$1,
-    selectedTileColor: JobMateTheme.highlight,
-    selectedColor: JobMateTheme.navigation,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
-    ),
-    textColor: JobMateTheme.onNavigation,
-    iconColor: JobMateTheme.navigationMuted,
-    leading:
-        item.$1 == AppRoutes.messages || item.$1 == AppRoutes.employerMessages
-        ? ChatUnreadIcon(icon: item.$3)
-        : Icon(item.$3, size: 20),
-    title: Text(
+  }) {
+    final selected = widget.selected == item.$1;
+    return ListTile(
+      minTileHeight: 48,
+      selected: selected,
+      selectedTileColor: JobMateTheme.highlight,
+      selectedColor: JobMateTheme.navigation,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+      ),
+      textColor: JobMateTheme.onNavigation,
+      iconColor: JobMateTheme.navigationMuted,
+      leading:
+          item.$1 == AppRoutes.messages || item.$1 == AppRoutes.employerMessages
+          ? ChatUnreadIcon(icon: item.$3)
+          : Icon(item.$3, size: 20),
+      title: Text(
+        item.$2,
+        semanticsLabel: hasNewApplicants
+            ? '${item.$2}, new applications'
+            : null,
+      ),
+      trailing: hasNewApplicants
+          ? const SizedBox.square(
+              key: ValueKey('unseen-applicants-dot'),
+              dimension: 8,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: JobMateTheme.applicantNotification,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            )
+          : (widget.actionCounts[item.$1] ?? 0) > 0
+          ? Tooltip(
+              message:
+                  '${widget.actionCounts[item.$1]} actions in loaded shifts',
+              child: Semantics(
+                label:
+                    '${widget.actionCounts[item.$1]} actions in loaded shifts',
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: JobMateTheme.teal100,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${widget.actionCounts[item.$1]}',
+                    style: const TextStyle(
+                      color: JobMateTheme.teal900,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
+      enabled: !widget.locked,
+      onTap: () => widget.onSelected(item.$1),
+    );
+  }
+
+  Widget _staticLink(WorkspaceDestination item) {
+    final unseen = widget.applicantUnseen;
+    if (item.$1 == AppRoutes.jobPostings && unseen != null) {
+      return ListenableBuilder(
+        listenable: unseen,
+        builder: (_, _) =>
+            _staticTile(item, hasNewApplicants: unseen.hasUnseen),
+      );
+    }
+    return _staticTile(item);
+  }
+
+  Widget _staticTile(
+    WorkspaceDestination item, {
+    bool hasNewApplicants = false,
+  }) {
+    final selected = widget.selected == item.$1;
+    final color = selected
+        ? JobMateTheme.navigation
+        : JobMateTheme.onNavigation;
+    final actionCount = widget.actionCounts[item.$1] ?? 0;
+    final label = [
       item.$2,
-      semanticsLabel: hasNewApplicants ? '${item.$2}, new applications' : null,
-    ),
-    trailing: hasNewApplicants
-        ? const SizedBox.square(
-            key: ValueKey('unseen-applicants-dot'),
-            dimension: 8,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: JobMateTheme.applicantNotification,
-                shape: BoxShape.circle,
+      if (hasNewApplicants) 'new applications',
+      if (actionCount > 0) '$actionCount actions in loaded shifts',
+    ].join(', ');
+    final icon = IconTheme(
+      data: IconThemeData(
+        color: selected ? color : JobMateTheme.navigationMuted,
+        size: 20,
+      ),
+      child:
+          item.$1 == AppRoutes.messages || item.$1 == AppRoutes.employerMessages
+          ? ChatUnreadIcon(icon: item.$3)
+          : Icon(item.$3),
+    );
+    const dot = SizedBox.square(
+      dimension: 8,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: JobMateTheme.applicantNotification,
+          shape: BoxShape.circle,
+        ),
+      ),
+    );
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: Semantics(
+        selected: selected,
+        button: true,
+        enabled: !widget.locked,
+        label: label,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+            key: ValueKey(('workspace-destination', item.$1)),
+            hoverColor: JobMateTheme.navigationMuted.withValues(alpha: .15),
+            onTap: widget.locked ? null : () => widget.onSelected(item.$1),
+            child: ExcludeSemantics(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: JobMateTheme.space12,
+                ),
+                child: widget.compact
+                    ? Center(
+                        child: Badge(
+                          isLabelVisible: hasNewApplicants || actionCount > 0,
+                          backgroundColor: JobMateTheme.applicantNotification,
+                          child: icon,
+                        ),
+                      )
+                    : Row(
+                        children: [
+                          icon,
+                          const SizedBox(width: JobMateTheme.space12),
+                          Expanded(
+                            child: Text(
+                              item.$2,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    color: color,
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                            ),
+                          ),
+                          if (hasNewApplicants) ...[
+                            const SizedBox(width: JobMateTheme.space8),
+                            dot,
+                          ],
+                          if (actionCount > 0) ...[
+                            const SizedBox(width: JobMateTheme.space8),
+                            Text(
+                              '$actionCount',
+                              style: TextStyle(color: color),
+                            ),
+                          ],
+                        ],
+                      ),
               ),
             ),
-          )
-        : (widget.actionCounts[item.$1] ?? 0) > 0
-        ? Tooltip(
-            message: '${widget.actionCounts[item.$1]} actions in loaded shifts',
-            child: Semantics(
-              label: '${widget.actionCounts[item.$1]} actions in loaded shifts',
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: JobMateTheme.teal100,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '${widget.actionCounts[item.$1]}',
-                  style: const TextStyle(
-                    color: JobMateTheme.teal900,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _staticMenu(BuildContext context) {
+    final textScaler = MediaQuery.textScalerOf(context);
+    final rowHeight = widget.compact
+        ? 48.0
+        : (textScaler.scale(14) * 2 + 16).clamp(48.0, 120.0);
+    final headingHeight = (textScaler.scale(12) + 24).clamp(36.0, 92.0);
+    final rows = <Widget>[];
+    var height = 0.0;
+    double? selectionTop;
+    for (final group in widget.groups.entries.where(
+      (group) => group.value.isNotEmpty,
+    )) {
+      if (widget.compact) {
+        if (rows.isNotEmpty) {
+          rows.add(
+            const Divider(
+              height: JobMateTheme.space16,
+              color: JobMateTheme.navigationMuted,
+            ),
+          );
+          height += JobMateTheme.space16;
+        }
+      } else {
+        rows.add(
+          SizedBox(
+            height: headingHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: JobMateTheme.space12,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    group.key.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: JobMateTheme.navigationMuted,
+                      letterSpacing: .8,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ),
-          )
-        : null,
-    enabled: !widget.locked,
-    onTap: () => widget.onSelected(item.$1),
-  );
+          ),
+        );
+        height += headingHeight;
+      }
+      for (final item in group.value) {
+        if (item.$1 == widget.selected) selectionTop = height;
+        rows.add(SizedBox(height: rowHeight, child: _staticLink(item)));
+        height += rowHeight;
+      }
+    }
+    return ListView(
+      key: const ValueKey('workspace-navigation'),
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.compact ? JobMateTheme.space8 : JobMateTheme.space12,
+        vertical: JobMateTheme.space16,
+      ),
+      children: [
+        if (widget.locked && !widget.compact)
+          const Padding(
+            padding: EdgeInsets.all(JobMateTheme.space12),
+            child: Text(
+              'Finish or cancel your current changes before navigating.',
+            ),
+          ),
+        Stack(
+          children: [
+            if (selectionTop != null)
+              AnimatedPositionedDirectional(
+                key: const ValueKey('workspace-active-indicator'),
+                duration:
+                    !MediaQuery.disableAnimationsOf(context) &&
+                        _animateSelection
+                    ? JobMateTheme.workspaceMotion
+                    : Duration.zero,
+                curve: Curves.easeOutCubic,
+                top: selectionTop + JobMateTheme.space4,
+                start: 0,
+                end: 0,
+                height: rowHeight - JobMateTheme.space8,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: JobMateTheme.highlight,
+                    borderRadius: BorderRadius.circular(
+                      JobMateTheme.controlRadius,
+                    ),
+                  ),
+                ),
+              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            ),
+          ],
+        ),
+        ?widget.accountActions,
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Theme(
@@ -1036,58 +1585,70 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
     child: Material(
       color: JobMateTheme.navigation,
       child: SafeArea(
-        child: ListView(
-          key: const ValueKey('workspace-navigation'),
-          scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
-          padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
-          children: [
-            if (widget.showMoreHeading)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(12, 8, 12, 20),
-                child: Text(
-                  'More',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-                ),
+        child: widget.staticSections
+            ? _staticMenu(context)
+            : ListView(
+                key: const ValueKey('workspace-navigation'),
+                scrollCacheExtent: const ScrollCacheExtent.pixels(2000),
+                padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+                children: [
+                  if (widget.showMoreHeading)
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(12, 8, 12, 20),
+                      child: Text(
+                        'More',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  if (widget.locked)
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text(
+                        'Finish or cancel your current changes before navigating.',
+                      ),
+                    ),
+                  for (final group in widget.groups.values)
+                    for (final item in group.where(
+                      (item) => item.$1 == AppRoutes.home,
+                    ))
+                      destination(item),
+                  for (final group in widget.groups.entries)
+                    if (group.value.any((item) => item.$1 != AppRoutes.home))
+                      if (!widget.collapsible)
+                        for (final item in group.value.where(
+                          (item) => item.$1 != AppRoutes.home,
+                        ))
+                          destination(item)
+                      else
+                        ExpansionTile(
+                          key: ValueKey(group.key),
+                          controller: _controllers.putIfAbsent(
+                            group.key,
+                            ExpansibleController.new,
+                          ),
+                          title: Text(group.key),
+                          maintainState: true,
+                          enabled: !widget.locked,
+                          initiallyExpanded: group.value.any(
+                            (item) => item.$1 == widget.selected,
+                          ),
+                          expansionAnimationStyle:
+                              MediaQuery.disableAnimationsOf(context)
+                              ? AnimationStyle.noAnimation
+                              : null,
+                          children: [
+                            for (final item in group.value.where(
+                              (item) => item.$1 != AppRoutes.home,
+                            ))
+                              destination(item),
+                          ],
+                        ),
+                  ?widget.accountActions,
+                ],
               ),
-            if (widget.locked)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text(
-                  'Finish or cancel your current changes before navigating.',
-                ),
-              ),
-            for (final group in widget.groups.values)
-              for (final item in group.where(
-                (item) => item.$1 == AppRoutes.home,
-              ))
-                destination(item),
-            for (final group in widget.groups.entries)
-              if (group.value.any((item) => item.$1 != AppRoutes.home))
-                if (!widget.collapsible)
-                  for (final item in group.value.where(
-                    (item) => item.$1 != AppRoutes.home,
-                  ))
-                    destination(item)
-                else
-                  ExpansionTile(
-                    key: ValueKey((group.key, widget.selected)),
-                    title: Text(group.key),
-                    maintainState: true,
-                    enabled: !widget.locked,
-                    initiallyExpanded:
-                        _expanded[group.key] ??
-                        group.value.any((item) => item.$1 == widget.selected),
-                    onExpansionChanged: (value) => _expanded[group.key] = value,
-                    children: [
-                      for (final item in group.value.where(
-                        (item) => item.$1 != AppRoutes.home,
-                      ))
-                        destination(item),
-                    ],
-                  ),
-            ?widget.accountActions,
-          ],
-        ),
       ),
     ),
   );

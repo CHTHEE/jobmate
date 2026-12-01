@@ -15,9 +15,14 @@ class WorkspaceMemory extends ChangeNotifier {
   final bool Function(Object)? discardOnFailure;
   String? _owner;
   int _revision = 0;
+  int _sessionRevision = 0;
   int get revision => _revision;
+  int get sessionRevision => _sessionRevision;
   bool get _current => _owner != null && _owner == _actor();
+  String? get actorId => _current ? _owner : null;
+  Object? observedAccess(String scope) => _current ? _permissions[scope] : null;
   final _permissions = <String, Object?>{};
+  final _compactSidebarRoles = <String>{};
   final _values = <Object, (Object, DateTime)>{};
   final _requests = <Object, Future<Object>>{};
   final _views = <String, WorkspaceView>{};
@@ -27,8 +32,19 @@ class WorkspaceMemory extends ChangeNotifier {
   WorkspaceView? view(String path) =>
       _current ? _views.putIfAbsent(path, WorkspaceView.new) : null;
 
+  bool compactSidebarFor(String role) =>
+      _current && _compactSidebarRoles.contains(role);
+
+  void toggleCompactSidebar(String role) {
+    if (!_current) return;
+    if (!_compactSidebarRoles.remove(role)) _compactSidebarRoles.add(role);
+  }
+
   void reset() {
-    _owner = _actor();
+    final actor = _actor();
+    if (_owner != actor) _compactSidebarRoles.clear();
+    _owner = actor;
+    _sessionRevision++;
     _permissions.clear();
     _clear();
   }

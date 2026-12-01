@@ -4,6 +4,46 @@ import '../theme/jobmate_theme.dart';
 import 'app_workspace.dart';
 import 'responsive_layout.dart';
 
+class WorkspaceLoadingRows extends StatelessWidget {
+  const WorkspaceLoadingRows({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: label,
+    liveRegion: true,
+    child: ExcludeSemantics(
+      child: Column(
+        children: [
+          for (final fraction in const [.75, .6, .7])
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: JobMateTheme.space16,
+                vertical: JobMateTheme.space8,
+              ),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FractionallySizedBox(
+                  widthFactor: fraction,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(
+                        JobMateTheme.controlRadius,
+                      ),
+                    ),
+                    child: const SizedBox(height: JobMateTheme.space32),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// Visual loading feedback only; the caller still owns submission locking.
 class ActionButtonLabel extends StatelessWidget {
   const ActionButtonLabel({

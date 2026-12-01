@@ -54,6 +54,7 @@ import 'shared/navigation/app_routes.dart';
 import 'shared/navigation/app_page.dart';
 import 'shared/navigation/workspace_session.dart';
 import 'shared/navigation/workspace_branches.dart';
+import 'shared/navigation/workspace_destinations.dart';
 import 'shared/theme/jobmate_theme.dart';
 import 'shared/widgets/jobmate_scroll_behavior.dart';
 import 'shared/widgets/app_startup.dart';
@@ -520,8 +521,11 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
     ),
     _appRoute(
       AppRoutes.adminUsers,
-      (context, state) =>
-          const Module2Gate(role: 'administrator', child: AdminUsersPage()),
+      (context, state) => const Module2Gate(
+        role: 'administrator',
+        workspacePath: AppRoutes.adminUsers,
+        child: AdminUsersPage(),
+      ),
     ),
     _appRoute(
       AppRoutes.companyReviews,
@@ -531,6 +535,7 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
       AppRoutes.adminCompanies,
       (context, state) => const Module2Gate(
         role: 'administrator',
+        workspacePath: AppRoutes.adminCompanies,
         child: CompanyManagementPage(),
       ),
     ),
@@ -554,11 +559,39 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
       (context, state) => const NotificationsPage(),
     ),
   ];
-  final branches = routes
+  final workspaceRoutes = routes
       .whereType<GoRoute>()
       .where((route) => _workspaceBranchPaths.contains(route.path))
       .toList();
   final client = Supabase.instance.client;
+  final memory = workspaceSession(client);
+  final branches = workspaceRoutes
+      .map(
+        (route) => GoRoute(
+          path: route.path,
+          onExit: route.onExit,
+          redirect: route.redirect,
+          pageBuilder: (context, state) {
+            final page = route.pageBuilder!(context, state);
+            final content = switch (page) {
+              NoTransitionPage<void>(:final child) => child,
+              MaterialPage<void>(:final child) => child,
+              _ => null,
+            };
+            return content == null
+                ? page
+                : appPage(
+                    state,
+                    SessionWorkspacePage(
+                      memory: memory,
+                      path: route.path,
+                      child: content,
+                    ),
+                  );
+          },
+        ),
+      )
+      .toList();
   return GoRouter(
     initialLocation: AppRoutes.home,
     refreshListenable: refreshListenable,
@@ -583,17 +616,24 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
         pageBuilder: (context, state, shell) => NoTransitionPage<void>(
           key: state.pageKey,
           child: WorkspaceSidebarHost(
-            memory: workspaceSession(client),
+            memory: memory,
             path: state.uri.path,
+            accountLoader: (force) =>
+                loadWorkspaceAccount(client, reuseFresh: !force),
             child: shell,
           ),
         ),
         navigatorContainerBuilder: (context, shell, children) =>
             WorkspaceBranches(
               index: shell.currentIndex,
+              animateContent: kIsWeb,
               liveOnly: {
                 for (var i = 0; i < branches.length; i++)
-                  if (_liveWorkspacePaths.contains(branches[i].path)) i,
+                  if (!_retainedWorkspacePaths.contains(branches[i].path)) i,
+              },
+              transitionGroups: {
+                for (var i = 0; i < branches.length; i++)
+                  i: ?workspaceTransitionGroups[branches[i].path],
               },
               children: children,
             ),
@@ -601,20 +641,13 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
           for (final route in branches) StatefulShellBranch(routes: [route]),
         ],
       ),
-      ...routes.where((route) => !branches.contains(route)),
+      ...routes.where((route) => !workspaceRoutes.contains(route)),
     ],
   );
 }
 
-// These sensitive queues retain their existing reload-on-entry behavior.
-const _liveWorkspacePaths = {
-  AppRoutes.adminPermissions,
-  AppRoutes.companyReviews,
-  AppRoutes.adminReports,
-  AppRoutes.adminDisputes,
-};
-
-const _workspaceBranchPaths = {
+// Other destinations keep their existing entry/exit lifecycle inside the shell.
+const _retainedWorkspacePaths = {
   AppRoutes.home,
   AppRoutes.browseJobs,
   AppRoutes.applications,
@@ -622,7 +655,19 @@ const _workspaceBranchPaths = {
   AppRoutes.adminUsers,
   AppRoutes.adminCompanies,
   AppRoutes.adminJobModeration,
-  ..._liveWorkspacePaths,
+};
+
+final _workspaceBranchPaths = {
+  for (final role in ['administrator', 'employer', 'job_seeker'])
+    ...workspaceDestinations(role).values
+        .expand((items) => items.map((item) => item.$1)),
+  AppRoutes.adminPermissions,
+  AppRoutes.profile,
+  AppRoutes.settings,
+  AppRoutes.employerSettings,
+  AppRoutes.adminSettings,
+  AppRoutes.employerReputation,
+  AppRoutes.notifications,
 };
 
 @visibleForTesting
@@ -650,20 +695,7 @@ GoRoute _appRoute(
   return GoRoute(
     path: path,
     onExit: onExit,
-    pageBuilder: (context, state) {
-      final child = buildPage(context, state);
-      if (_workspaceBranchPaths.contains(path)) {
-        return appPage(
-          state,
-          SessionWorkspacePage(
-            memory: workspaceSession(Supabase.instance.client),
-            path: path,
-            child: child,
-          ),
-        );
-      }
-      return appPage(state, child);
-    },
+    pageBuilder: (context, state) => appPage(state, buildPage(context, state)),
   );
 }
 
