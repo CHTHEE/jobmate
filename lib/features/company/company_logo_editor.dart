@@ -6,6 +6,8 @@ import 'package:mime/mime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 class CompanyLogoUpload {
   CompanyLogoUpload({
     required this.id,
@@ -394,7 +396,8 @@ class _CompanyLogoEditorState extends State<CompanyLogoEditor> {
         ),
         if (widget.showRequestStatus) ...[
           const SizedBox(height: 12),
-          if (_loadingStatus) const LinearProgressIndicator(),
+          if (_loadingStatus)
+            const LoadingProgress(label: 'Checking logo status'),
           if (_request != null)
             Text(switch (_request!['status']) {
               'pending' =>
@@ -415,7 +418,7 @@ class _CompanyLogoEditorState extends State<CompanyLogoEditor> {
         if (_working)
           const Padding(
             padding: EdgeInsets.only(top: 12),
-            child: LinearProgressIndicator(),
+            child: LoadingProgress(label: 'Submitting company logo'),
           ),
         if (_error != null)
           Padding(

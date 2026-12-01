@@ -935,6 +935,21 @@ return actions; they do not get a second workspace shell.
 - Use scrollable forms that remain usable when the keyboard opens. Respect SafeArea and system insets.
 - Do not rely on hover-dependent controls. Protect unsaved changes when navigating back.
 
+### Loading feedback
+
+Use `PageLoading` for the destination's initial read or access check. It centers
+the emerald indicator and contextual message within the destination body.
+Use `LoadingStatus` for local panels and dialogs, `WorkspaceLoadingRows`
+for independently loading sections, `LoadingProgress` for non-blocking refresh, and
+`ActionButtonLabel` for submissions. Loading labels are announced through
+live regions. Indicators display a static mark when reduced motion is enabled.
+
+Show loading in the destination content and keep workspace navigation
+available during reads. Display authorized cached content as soon as it is
+available, and keep protected records hidden during any required access check.
+Reserve blocking overlays for operations that must keep their existing
+interaction and exit guards.
+
 ### Back navigation rule
 
 Web should hide redundant AppBar back arrows where existing desktop navigation provides a clear alternative. Android should retain contextual AppBar navigation on pushed screens. Never remove the only practical way to leave a screen.

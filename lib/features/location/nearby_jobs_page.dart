@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_page.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
@@ -555,6 +557,9 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
         title: 'Nearby Jobs',
         path: AppRoutes.nearbyJobs,
         role: 'job_seeker',
+        loadingLabel: !_repo.loaded && (_repo.loading || _repo.error == null)
+            ? 'Loading published jobs'
+            : null,
         child: LayoutBuilder(
           builder: (context, viewport) => Column(
             children: [
@@ -571,14 +576,9 @@ class _NearbyJobsListState extends State<_NearbyJobsList> {
                       ),
                       _searchPanel(place),
                       const SizedBox(height: JobMateTheme.space16),
-                      if (_repo.loading ||
-                          (!_repo.loaded && _repo.error == null))
-                        const Center(
-                          child: CircularProgressIndicator(
-                            semanticsLabel: 'Loading published jobs',
-                          ),
-                        )
-                      else if (_repo.error case final error?)
+                      if (_repo.loaded && _repo.loading)
+                        const LoadingProgress(label: 'Refreshing nearby jobs'),
+                      if (_repo.error case final error?)
                         ModuleState(
                           title: 'Unable to load jobs',
                           message: error,

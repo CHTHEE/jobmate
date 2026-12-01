@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'loading_feedback.dart';
 import 'responsive_layout.dart';
 
 class LoadingOverlay extends StatelessWidget {
@@ -8,6 +9,7 @@ class LoadingOverlay extends StatelessWidget {
   final String? description;
   final String? note;
   final Widget child;
+  final bool inline;
 
   const LoadingOverlay({
     super.key,
@@ -16,6 +18,7 @@ class LoadingOverlay extends StatelessWidget {
     this.message = 'Please wait...',
     this.description,
     this.note,
+    this.inline = false,
   });
 
   @override
@@ -28,11 +31,11 @@ class LoadingOverlay extends StatelessWidget {
           ExcludeFocus(
             excluding: isLoading,
             child: ExcludeSemantics(
-              excluding: isLoading,
+              excluding: isLoading && !inline,
               child: AbsorbPointer(absorbing: isLoading, child: child),
             ),
           ),
-          if (isLoading) ...[
+          if (isLoading && !inline) ...[
             const ModalBarrier(color: Colors.black54, dismissible: false),
             SafeArea(
               child: Center(
@@ -47,7 +50,7 @@ class LoadingOverlay extends StatelessWidget {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const CircularProgressIndicator(),
+                              const LoadingIndicator(),
                               const SizedBox(height: 16),
                               Semantics(
                                 liveRegion: true,

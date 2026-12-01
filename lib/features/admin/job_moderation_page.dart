@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_session.dart';
@@ -542,12 +544,13 @@ class _JobModerationPageState extends State<JobModerationPage>
               const Text('Filtered from the complete authorized directory'),
           ],
         ),
-        if (_refreshing) const LinearProgressIndicator(),
+        if (_refreshing)
+          const LoadingProgress(label: 'Refreshing job moderation'),
         if (_error != null) _errorPanel(),
         if (_loading && _jobs.isEmpty)
           const Padding(
             padding: EdgeInsets.all(32),
-            child: Center(child: CircularProgressIndicator()),
+            child: LoadingStatus(label: 'Loading job moderation'),
           )
         else if (_jobs.isEmpty && _error == null)
           const Padding(
@@ -640,6 +643,9 @@ class _JobModerationPageState extends State<JobModerationPage>
     title: 'Job Moderation',
     path: AppRoutes.adminJobModeration,
     role: 'administrator',
+    loadingLabel: widget.jobId == null && _loading && _requestGeneration == 1
+        ? 'Loading job moderation'
+        : null,
     child: widget.jobId == null
         ? _directory()
         : Padding(
@@ -648,6 +654,7 @@ class _JobModerationPageState extends State<JobModerationPage>
               jobId: widget.jobId!,
               gateway: _gateway,
               onClose: (_) => context.go(AppRoutes.adminJobModeration),
+              fullPage: true,
             ),
           ),
   );
@@ -788,11 +795,13 @@ class _JobModerationReviewPanel extends StatefulWidget {
     required this.jobId,
     required this.gateway,
     required this.onClose,
+    this.fullPage = false,
   });
 
   final String jobId;
   final JobModerationGateway gateway;
   final ValueChanged<bool> onClose;
+  final bool fullPage;
 
   @override
   State<_JobModerationReviewPanel> createState() =>
@@ -975,6 +984,16 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
     final job = _job;
     final status = job?['moderation_status']?.toString() ?? 'unflagged';
     final events = _history.reversed.toList();
+    if (widget.fullPage && _loading && job == null) {
+      return PageLoading(
+        label: 'Loading job review',
+        leading: IconButton(
+          tooltip: 'Close review',
+          onPressed: _busy ? null : () => widget.onClose(_changed),
+          icon: const Icon(Icons.close),
+        ),
+      );
+    }
     return PopScope(
       canPop: !_busy,
       child: Column(
@@ -1011,10 +1030,11 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
             ),
           ),
           const Divider(height: 1),
-          if (_refreshing) const LinearProgressIndicator(),
+          if (_refreshing)
+            const LoadingProgress(label: 'Refreshing job review'),
           Expanded(
             child: _loading && job == null
-                ? const Center(child: CircularProgressIndicator())
+                ? const LoadingStatus(label: 'Loading job review')
                 : _error != null && job == null
                 ? Center(
                     child: Column(

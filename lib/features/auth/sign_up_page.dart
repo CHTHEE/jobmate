@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/widgets/auth_layout.dart';
 import '../../shared/widgets/auth_style.dart';
 import '../../shared/widgets/loading_overlay.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import '../../shared/navigation/app_routes.dart';
 import 'terms_privacy_page.dart';
@@ -48,7 +49,7 @@ class _SignUpPageState extends State<SignUpPage> {
     final strength = passwordRequirements.values.where((met) => met).length;
     return LoadingOverlay(
       isLoading: _isLoading,
-      message: 'Signing up...',
+      inline: true,
       child: Scaffold(
         body: AuthLayout(
           branded: true,
@@ -236,9 +237,14 @@ class _SignUpPageState extends State<SignUpPage> {
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _isLoading || !_acceptedTerms ? null : _handleSignUp,
-                icon: const Icon(Icons.person_add_alt_1),
-                label: Text(
-                  _isLoading ? 'Creating account...' : 'Create account',
+                icon: _isLoading
+                    ? const LoadingIndicator(compact: true)
+                    : const Icon(Icons.person_add_alt_1),
+                label: Semantics(
+                  liveRegion: _isLoading,
+                  child: Text(
+                    _isLoading ? 'Creating account...' : 'Create account',
+                  ),
                 ),
               ),
               if (!_acceptedTerms) ...[

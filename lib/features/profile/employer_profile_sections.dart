@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import '../applications/module2_widgets.dart';
 import 'profile_editor_dialog.dart';
@@ -254,7 +256,7 @@ class _EmployerProfileSectionsState extends State<EmployerProfileSections> {
     if (_loading && !_hasLoaded) {
       return const WorkspaceCard(
         title: 'Professional profile',
-        child: Center(child: CircularProgressIndicator()),
+        child: LoadingStatus(label: 'Loading recruitment profile'),
       );
     }
     if (_loadError != null && !_hasLoaded) {
@@ -304,7 +306,7 @@ class _EmployerProfileSectionsState extends State<EmployerProfileSections> {
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: LoadingIndicator(compact: true),
                     )
                   : const Icon(Icons.edit_outlined),
               label: const Text('Edit profile'),

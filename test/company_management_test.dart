@@ -29,6 +29,8 @@ class _CompanyGateway implements CompanyManagementGateway {
   bool historyLoaded = false;
   bool canManage = true;
   Completer<bool>? permissionCompleter;
+  Completer<void>? detailsCompleter;
+  bool failHistory = false;
 
   @override
   Future<bool> canManageRestrictions() =>
@@ -90,6 +92,7 @@ class _CompanyGateway implements CompanyManagementGateway {
   @override
   Future<Map<String, dynamic>> details(String companyId) async {
     detailsLoaded = true;
+    await detailsCompleter?.future;
     return {
       'company_id': companyId,
       'company_name': 'Example Works',
@@ -114,6 +117,7 @@ class _CompanyGateway implements CompanyManagementGateway {
   @override
   Future<List<Map<String, dynamic>>> history(String companyId) async {
     historyLoaded = true;
+    if (failHistory) throw StateError('History unavailable');
     return calls
         .map(
           (call) => {
@@ -139,6 +143,63 @@ class _CompanyGateway implements CompanyManagementGateway {
 }
 
 void main() {
+  testWidgets('starts details and history together after permission resolves', (
+    tester,
+  ) async {
+    final gateway = _CompanyGateway()
+      ..permissionCompleter = Completer<bool>()
+      ..detailsCompleter = Completer<void>();
+    await tester.pumpWidget(
+      MaterialApp(home: CompanyManagementPage(gateway: gateway)),
+    );
+    await tester.pump();
+    expect(gateway.directoryCalls, hasLength(1));
+    expect(gateway.detailsLoaded, isFalse);
+    expect(gateway.historyLoaded, isFalse);
+
+    gateway.permissionCompleter!.complete(true);
+    await tester.pump();
+    expect(gateway.detailsLoaded, isTrue);
+    expect(gateway.historyLoaded, isTrue);
+    expect(find.text('A synthetic company profile.'), findsNothing);
+
+    gateway.detailsCompleter!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('A synthetic company profile.'), findsOneWidget);
+  });
+
+  testWidgets(
+    'history failure allows retry while the earlier detail read finishes',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final pending = Completer<void>();
+      final gateway = _CompanyGateway()
+        ..detailsCompleter = pending
+        ..failHistory = true;
+      await tester.pumpWidget(
+        MaterialApp(home: CompanyManagementPage(gateway: gateway)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('We could not load company details. Please retry.'),
+        findsOneWidget,
+      );
+
+      gateway
+        ..detailsCompleter = null
+        ..failHistory = false;
+      await tester.tap(find.text('Retry').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('A synthetic company profile.'), findsOneWidget);
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('A synthetic company profile.'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'directory shows operational and verification states separately',
     (tester) async {

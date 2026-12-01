@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_memory.dart';
@@ -1152,7 +1154,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           ] else if (relatedCasesBusy) ...[
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
-              child: LinearProgressIndicator(),
+              child: LoadingProgress(label: 'Loading dispute options'),
             ),
           ] else if (relatedCaseRows.isEmpty) ...[
             const Padding(
@@ -1426,7 +1428,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         _queueControls(),
         const SizedBox(height: 12),
         if (loading)
-          const LinearProgressIndicator(semanticsLabel: 'Loading disputes')
+          const LoadingProgress(label: 'Loading disputes')
         else if (error != null)
           AdminQueueNotice(
             icon: Icons.error_outline,
@@ -1617,7 +1619,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           child: _isAdminQueue
               ? _adminQueue()
               : loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const LoadingStatus(label: 'Loading dispute details')
               : error != null
               ? Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1953,6 +1955,11 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       title: widget.admin ? 'Dispute management' : 'My disputes',
       path: root,
       role: widget.admin ? 'administrator' : role,
+      loadingLabel: loading && rows.isEmpty && detail == null
+          ? (widget.disputeId == null
+                ? 'Loading disputes'
+                : 'Loading dispute details')
+          : null,
       child: pageBody,
     );
   }

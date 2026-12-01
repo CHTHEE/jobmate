@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -105,7 +107,9 @@ class _ReputationContentState extends State<ReputationContent>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _refreshEligibility && !_covered) {
+    if (state == AppLifecycleState.resumed &&
+        _refreshEligibility &&
+        !_covered) {
       _retry();
     }
   }
@@ -250,7 +254,7 @@ class _ReputationContentState extends State<ReputationContent>
           ),
         );
       } else if (snapshot.connectionState != ConnectionState.done) {
-        body = const Center(child: CircularProgressIndicator());
+        body = const PageLoading(label: 'Loading reputation');
       } else if (snapshot.hasError) {
         body = WorkspaceCard(
           title: 'Reputation unavailable',

@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/mobile_back_action.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../applications/module2_widgets.dart';
@@ -401,9 +403,7 @@ class _WorkEvidenceDraftPageState extends State<WorkEvidenceDraftPage> {
             ),
             if (draft.busy) ...[
               const SizedBox(height: 12),
-              const LinearProgressIndicator(
-                semanticsLabel: 'Reading selected files',
-              ),
+              const LoadingProgress(label: 'Reading selected files'),
             ],
             if (draft.filesError != null && _descriptionTouched) ...[
               const SizedBox(height: 8),
@@ -495,9 +495,7 @@ class _WorkEvidenceDraftPageState extends State<WorkEvidenceDraftPage> {
                 }),
               ),
               if (upload?.phase == WorkEvidenceDraftUploadPhase.uploading)
-                const LinearProgressIndicator(
-                  semanticsLabel: 'Simulating evidence upload',
-                ),
+                const LoadingProgress(label: 'Simulating evidence upload'),
               if (upload != null && upload.confirmedPaths.isNotEmpty)
                 Text(
                   'Simulated files confirmed: ${upload.confirmedPaths.length} of ${draft.files.length}.',

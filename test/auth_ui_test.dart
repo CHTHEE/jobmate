@@ -155,7 +155,14 @@ void main() {
       expect(credentials['email'], 'fixture@example.invalid');
       expect(credentials['password'], 'fixture password');
       expect(tester.widget<TextField>(fields.last).obscureText, isTrue);
-      expect(find.text('Logging in...'), findsOneWidget);
+      expect(find.text('Signing in...'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(FilledButton),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
       expect(
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
         isNull,
@@ -168,7 +175,7 @@ void main() {
       pendingSignIn!.complete();
       await tester.pumpAndSettle();
       expect(find.text('Invalid login credentials'), findsOneWidget);
-      expect(find.text('Logging in...'), findsNothing);
+      expect(find.text('Signing in...'), findsNothing);
       await tester.tap(find.text('Sign In'));
       await tester.pumpAndSettle();
       expect(requests, hasLength(2));

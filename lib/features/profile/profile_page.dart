@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/loading_overlay.dart';
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/mobile_back_action.dart';
@@ -109,6 +110,7 @@ class _ProfilePageState extends State<ProfilePage> {
   DateTime? _updatedAt;
 
   bool get _isBusy => _isLoading || _isSaving || _isUploading || _isSigningOut;
+  bool get _isMutating => _isSaving || _isUploading || _isSigningOut;
   bool _isUploading = false;
 
   bool get _canEdit => !_isBusy && _accountStatus == 'active';
@@ -237,7 +239,8 @@ class _ProfilePageState extends State<ProfilePage> {
           .select('name, phone_num, updated_at')
           .single();
 
-      if (!mounted) return;
+      invalidateWorkspaceAccount(_supabase, user.id);
+      if (!mounted || _supabase.auth.currentUser?.id != user.id) return;
 
       _nameController.text = (saved['name'] as String?) ?? '';
       _phoneController.text = (saved['phone_num'] as String?) ?? '';
@@ -389,7 +392,8 @@ class _ProfilePageState extends State<ProfilePage> {
           .select('profile_image_url, updated_at')
           .single();
 
-      if (!mounted) return;
+      invalidateWorkspaceAccount(_supabase, user.id);
+      if (!mounted || _supabase.auth.currentUser?.id != user.id) return;
 
       setState(() {
         _avatarUrl = saved['profile_image_url'] as String?;
@@ -611,7 +615,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _leaveAccount() async {
-    if (_isBusy || _confirmingExit) return;
+    if (_isMutating || _confirmingExit) return;
     _confirmingExit = true;
     final leave = await confirmDiscardChanges(
       context,
@@ -921,26 +925,25 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) => PopScope<void>(
-    canPop: !_isBusy && !_hasUnsavedPersonalChanges,
+    canPop: !_isMutating && !_hasUnsavedPersonalChanges,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) _leaveAccount();
     },
     child: LoadingOverlay(
-      isLoading: _isBusy,
+      isLoading: _isMutating,
       message: _isUploading
           ? 'Uploading photo...'
           : _isSaving
           ? 'Saving profile...'
-          : _isSigningOut
-          ? 'Signing out...'
-          : 'Loading account...',
+          : 'Signing out...',
       child: AppWorkspace(
         title: 'My Account',
         path: AppRoutes.profile,
         role: _role,
         accountName: _savedName,
         accountAvatarUrl: _avatarUrl,
-        navigationLocked: _isBusy || _isEditing,
+        navigationLocked: _isMutating || _isEditing,
+        loadingLabel: _isLoading ? 'Loading account' : null,
         child: WorkspaceContent(
           widthPolicy: ContentWidth.fluid,
           child: Column(

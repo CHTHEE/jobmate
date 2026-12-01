@@ -95,7 +95,7 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
       (_savedInput != null && !listEquals(_input, _savedInput));
 
   Future<bool> _confirmLeave() async {
-    if (_isBusy || _confirmingExit) return false;
+    if (_isWorking || _confirmingExit) return false;
     if (_leaving) return true;
     _confirmingExit = true;
     final leave = await confirmDiscardChanges(context, _hasUnsavedInput);
@@ -1047,25 +1047,26 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _leaving || (!_isBusy && !_hasUnsavedInput),
+      canPop: _leaving || (!_isWorking && !_hasUnsavedInput),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
       child: LoadingOverlay(
-        isLoading: _isBusy,
-        message: _isWorking ? _message : 'Loading company details...',
+        isLoading: _isWorking,
+        message: _message,
         child: AppWorkspace(
           title: 'Company profile',
           path: AppRoutes.company,
           role: _loadError == null && !_isLoading ? 'employer' : '',
-          navigationLocked: _isBusy,
+          navigationLocked: _isWorking,
           onNavigate: _navigate,
+          loadingLabel: _isLoading ? 'Loading company details' : null,
           child: WorkspaceContent(
             maxWidth: 1100,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _companyLogoHero(),
+                if (!_isLoading) _companyLogoHero(),
                 if (_loadError != null)
                   WorkspaceCard(
                     title: 'Company unavailable',
@@ -1080,7 +1081,7 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
                       ],
                     ),
                   )
-                else if (!_isLoading) ...[
+                else ...[
                   if (_companyMemberships.length > 1)
                     WorkspaceCard(
                       title: 'Company context',

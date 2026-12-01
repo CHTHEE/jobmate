@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import '../applications/module2_widgets.dart';
 import '../phase4/cross_party_reputation_content.dart';
@@ -417,7 +419,7 @@ class _CompanyProfileSectionsState extends State<CompanyProfileSections> {
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: LoadingIndicator(compact: true),
                       )
                     : const Text('Save'),
               ),
@@ -632,7 +634,7 @@ class _CompanyProfileSectionsState extends State<CompanyProfileSections> {
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: LoadingIndicator(compact: true),
                       )
                     : const Text('Save'),
               ),
@@ -650,7 +652,7 @@ class _CompanyProfileSectionsState extends State<CompanyProfileSections> {
     if (_loading) {
       return const WorkspaceCard(
         title: 'Company profile details',
-        child: Center(child: CircularProgressIndicator()),
+        child: LoadingStatus(label: 'Loading company profile'),
       );
     }
     if (_error != null) {
@@ -954,7 +956,7 @@ class _PublicCompanyDialogState extends State<_PublicCompanyDialog> {
               ],
             )
           : profile == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingStatus(label: 'Loading company information')
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

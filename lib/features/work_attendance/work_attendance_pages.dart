@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -337,6 +339,9 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
             icon: const Icon(Icons.refresh),
           ),
         ],
+        loadingLabel: state.loading && !widget.repository.acting
+            ? 'Loading assignments'
+            : null,
         child: WorkspaceContent(
           maxWidth: double.infinity,
           child: Column(
@@ -493,18 +498,12 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
                 ),
               if (widget.repository.acting) ...[
                 const SizedBox(height: 12),
-                const LinearProgressIndicator(
-                  semanticsLabel: 'Recording attendance',
-                ),
+                const LoadingProgress(label: 'Recording attendance'),
                 const Text('Recording attendance and refreshing server state…'),
               ],
               const SizedBox(height: 24),
               if (state.loading)
-                const Center(
-                  child: CircularProgressIndicator(
-                    semanticsLabel: 'Loading assignments',
-                  ),
-                )
+                const LoadingProgress(label: 'Refreshing assignments')
               else if (state.error != null)
                 Semantics(
                   liveRegion: true,

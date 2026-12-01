@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/theme/jobmate_theme.dart';
@@ -198,7 +200,7 @@ class _SoftSkillEvaluationsPageState extends State<SoftSkillEvaluationsPage> {
       child: Padding(
         padding: ResponsiveLayout.pagePadding(context),
         child: loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const PageLoading(label: 'Loading evaluations')
             : error != null
             ? _MessageState(message: error!, retry: _load)
             : widget.applicationId != null
@@ -1111,7 +1113,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
             ? const SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: LoadingIndicator(compact: true),
               )
             : const Icon(Icons.send_outlined),
         label: Text(saving ? 'Submitting...' : 'Review and submit'),

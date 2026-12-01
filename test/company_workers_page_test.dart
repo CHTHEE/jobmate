@@ -116,8 +116,8 @@ void main() {
       MaterialApp(home: CompanyWorkersPage(repository: repository)),
     );
     await tester.pump();
-    expect(find.text('Loading company workers'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('Loading company workers...'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     pending.completeError(Exception('offline'));
     await tester.pumpAndSettle();
     expect(find.text('Company workers unavailable'), findsOneWidget);

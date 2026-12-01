@@ -3,6 +3,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -1316,9 +1318,7 @@ class _VerificationContent extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (refreshing)
-          const LinearProgressIndicator(
-            semanticsLabel: 'Refreshing work verification',
-          ),
+          const LoadingProgress(label: 'Refreshing work verification'),
         ExcludeFocus(
           excluding: refreshing,
           child: IgnorePointer(ignoring: refreshing, child: child),

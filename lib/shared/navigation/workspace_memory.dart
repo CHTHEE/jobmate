@@ -26,8 +26,6 @@ class WorkspaceMemory extends ChangeNotifier {
   final _values = <Object, (Object, DateTime)>{};
   final _requests = <Object, Future<Object>>{};
   final _views = <String, WorkspaceView>{};
-  final _warmed = <String>{};
-  int? _warmingRevision;
 
   WorkspaceView? view(String path) =>
       _current ? _views.putIfAbsent(path, WorkspaceView.new) : null;
@@ -54,7 +52,6 @@ class WorkspaceMemory extends ChangeNotifier {
     _values.clear();
     _requests.clear();
     _views.clear();
-    _warmed.clear();
     notifyListeners();
   }
 
@@ -134,27 +131,6 @@ class WorkspaceMemory extends ChangeNotifier {
   void invalidate(bool Function(Object) matches) {
     _values.removeWhere((key, _) => matches(key));
     _requests.removeWhere((key, _) => matches(key));
-  }
-
-  /// Only one warm-up batch at a time. Each step settles before the next starts.
-  Future<void> warm(String name, List<Future<void> Function()> steps) async {
-    if (!_current || _warmingRevision == _revision || !_warmed.add(name)) {
-      return;
-    }
-    final revision = _revision;
-    _warmingRevision = revision;
-    try {
-      for (final step in steps) {
-        if (!_current || revision != _revision) return;
-        try {
-          await step();
-        } catch (_) {
-          // Foreground routes retain their own error and retry handling.
-        }
-      }
-    } finally {
-      if (_warmingRevision == revision) _warmingRevision = null;
-    }
   }
 }
 

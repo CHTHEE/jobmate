@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/loading_overlay.dart';
 import '../../shared/widgets/app_workspace.dart';
 import 'dashboard_content.dart';
@@ -13,7 +15,9 @@ import '../../shared/navigation/workspace_session.dart';
 class HomePage extends StatefulWidget {
   final String email;
 
-  const HomePage({super.key, required this.email});
+  final WorkspaceAccount account;
+
+  const HomePage({super.key, required this.email, required this.account});
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -21,11 +25,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   bool _isLoadingOut = false;
-  bool _canInviteAdmins = false;
-  bool _checkingAdminAccess = false;
-  bool _canManageAdminPermissions = false;
-  String _accountRole = '';
-  Map<String, dynamic>? _profile;
+  late WorkspaceAccount _account = widget.account;
   Map<String, dynamic>? _company;
   String _memberRole = '';
   bool _loading = true;
@@ -36,8 +36,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _checkAdminAccess(showMessage: false);
-    _loadAccountRole();
+    _loadAccountRole(initial: widget.account);
   }
 
   Future<void> _openSection(String path) async {
@@ -59,18 +58,18 @@ class _HomePageState extends State<HomePage> {
       child: AppWorkspace(
         title: 'Dashboard',
         path: AppRoutes.home,
-        role: _accountRole,
-        accountName: _profile?['name'] as String?,
-        accountAvatarUrl: _profile?['profile_image_url'] as String?,
+        role: _account.role,
+        accountName: _account.name,
+        accountAvatarUrl: _account.avatarUrl ?? '',
         onSignOut: _handleLogout,
         onNavigate: _openSection,
         navigationLocked: _isLoadingOut,
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const PageLoading(label: 'Loading dashboard')
             : WorkspaceContent(
                 scrollKey: const PageStorageKey('home-dashboard-scroll'),
                 maxWidth:
-                    _accountRole == 'job_seeker' || _accountRole == 'employer'
+                    _account.role == 'job_seeker' || _account.role == 'employer'
                     ? double.infinity
                     : 960,
                 child: Column(
@@ -90,15 +89,22 @@ class _HomePageState extends State<HomePage> {
                           ],
                         ),
                       )
-                    else if (_profile != null)
+                    else
                       DashboardContent(
-                        seekerClient: _accountRole == 'job_seeker'
+                        seekerClient: _account.role == 'job_seeker'
                             ? Supabase.instance.client
                             : null,
-                        employerClient: _accountRole == 'employer'
+                        employerClient: _account.role == 'employer'
                             ? Supabase.instance.client
                             : null,
-                        profile: _profile!,
+                        profile: {
+                          'role': _account.role,
+                          'name': _account.name,
+                          'phone_num': _account.phone,
+                          'status': _account.status,
+                          'verification_status': _account.verificationStatus,
+                          'profile_image_url': _account.avatarUrl,
+                        },
                         email: widget.email,
                         company: _company,
                         companyError: _companyError,
@@ -110,61 +116,6 @@ class _HomePageState extends State<HomePage> {
                         onRetry: _loadAccountRole,
                       ),
                     const SizedBox(height: 20),
-                    if (_accountRole == 'administrator')
-                      WorkspaceCard(
-                        title: 'Administrator access',
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            OutlinedButton(
-                              onPressed: _isLoadingOut || _checkingAdminAccess
-                                  ? null
-                                  : () => _checkAdminAccess(),
-                              child: Text(
-                                _checkingAdminAccess
-                                    ? 'Checking access...'
-                                    : 'Check admin access',
-                              ),
-                            ),
-                            if (_canInviteAdmins) ...[
-                              const SizedBox(height: 12),
-                              FilledButton(
-                                onPressed: _isLoadingOut
-                                    ? null
-                                    : () async {
-                                        await context.push<void>(
-                                          AppRoutes.inviteAdmin,
-                                        );
-                                        if (mounted) {
-                                          await _checkAdminAccess(
-                                            showMessage: false,
-                                          );
-                                        }
-                                      },
-                                child: const Text('Invite administrator'),
-                              ),
-                              if (_canManageAdminPermissions) ...[
-                                const SizedBox(height: 12),
-                                OutlinedButton(
-                                  onPressed: _isLoadingOut
-                                      ? null
-                                      : () async {
-                                          await context.push<void>(
-                                            AppRoutes.adminPermissions,
-                                          );
-                                          if (mounted) {
-                                            await _checkAdminAccess(
-                                              showMessage: false,
-                                            );
-                                          }
-                                        },
-                                  child: const Text('Manage admin permissions'),
-                                ),
-                              ],
-                            ],
-                          ],
-                        ),
-                      ),
                   ],
                 ),
               ),
@@ -172,70 +123,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _checkAdminAccess({bool showMessage = true}) async {
-    if (_checkingAdminAccess) return;
-
-    final userId = Supabase.instance.client.auth.currentUser?.id;
-
-    setState(() {
-      _checkingAdminAccess = true;
-      _canInviteAdmins = false;
-      _canManageAdminPermissions = false;
-    });
-
-    try {
-      final response = await Supabase.instance.client.functions.invoke(
-        'admin-invitations',
-        body: {'action': 'check_access'},
-      );
-
-      if (!mounted) return;
-
-      if (Supabase.instance.client.auth.currentUser?.id != userId) {
-        return;
-      }
-
-      final data = response.data;
-
-      if (data is! Map ||
-          data['canInviteAdmins'] is! bool ||
-          data['canManageAdminPermissions'] is! bool) {
-        throw const FormatException('Unexpected access response.');
-      }
-
-      setState(() {
-        _canInviteAdmins = data['canInviteAdmins'] == true;
-        _canManageAdminPermissions = data['canManageAdminPermissions'] == true;
-      });
-
-      if (showMessage) {
-        _showMessage(data.toString());
-      }
-    } on FunctionException catch (error) {
-      if (!mounted) return;
-
-      final details = error.details;
-      final message = details is Map
-          ? (details['error'] ?? 'Unable to check access.').toString()
-          : 'Request failed (${error.status}).';
-
-      if (showMessage) {
-        _showMessage(message);
-      }
-    } catch (_) {
-      if (showMessage) {
-        _showMessage('Unable to check administrator access.');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _checkingAdminAccess = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _loadAccountRole() async {
+  Future<void> _loadAccountRole({WorkspaceAccount? initial}) async {
     final client = Supabase.instance.client;
     final userId = client.auth.currentUser?.id;
     if (userId == null) return;
@@ -253,18 +141,12 @@ class _HomePageState extends State<HomePage> {
       _companyError = null;
     });
     try {
-      final profile = await client
-          .from('users')
-          .select(
-            'role, name, phone_num, status, verification_status, profile_image_url',
-          )
-          .eq('user_id', userId)
-          .single();
+      final account = initial ?? await loadWorkspaceAccount(client);
       if (!current()) return;
-      final role = profile['role'];
-      if (role is! String) {
-        throw const FormatException('Unexpected account role.');
+      if (account == null || account.id != userId) {
+        throw StateError('The signed-in account has changed.');
       }
+      final role = account.role;
       Map<String, dynamic>? company;
       String memberRole = '';
       String? companyError;
@@ -290,7 +172,6 @@ class _HomePageState extends State<HomePage> {
         }
       }
       if (!current()) return;
-      if (memory.observeAccess('account', (role, profile['status']))) return;
       if (role == 'employer') {
         final changed = memory.observeAccess('home-company', (
           company?['company_id'],
@@ -300,8 +181,7 @@ class _HomePageState extends State<HomePage> {
         if (changed) return;
       }
       setState(() {
-        _profile = profile;
-        _accountRole = role;
+        _account = account;
         _company = company;
         _memberRole = memberRole;
         _companyError = companyError;
@@ -321,13 +201,6 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _openCompanyPage() async {
     await _openSection(AppRoutes.company);
-  }
-
-  void _showMessage(String message) {
-    if (!mounted) return;
-
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _handleLogout() async {

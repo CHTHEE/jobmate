@@ -11,11 +11,10 @@ import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../phase4/phase4_store.dart';
 import 'admin_invitation_dialog.dart';
-import 'admin_accounts_repository.dart';
-import 'company_management_gateway.dart';
 
 typedef AdminDashboardSnapshot = ({
   Map<String, dynamic> permissions,
@@ -214,18 +213,6 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
         _snapshot = result;
         _error = result == null ? 'Administrator access is required.' : null;
       });
-      final source = _source;
-      if (result != null && source is _SupabaseDashboardSource) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted ||
-              _source?.actorId != actor ||
-              revision != _revision ||
-              !WorkspaceBranch.isVisible(context)) {
-            return;
-          }
-          _warmDirectories(source.client);
-        });
-      }
     } catch (error) {
       if (!mounted || revision != _revision || _source?.actorId != actor) {
         return;
@@ -237,42 +224,6 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
     } finally {
       if (mounted && revision == _revision) setState(() => _loading = false);
     }
-  }
-
-  void _warmDirectories(SupabaseClient client) {
-    final memory = workspaceSession(client);
-    unawaited(
-      memory.warm('admin-directories', [
-        () async {
-          await memory.read(
-            adminUserDirectoryKey(null, null, ''),
-            () => SupabaseAdminAccountsRepository(client)
-                .fetchPage(
-                  role: null,
-                  status: null,
-                  search: '',
-                  limit: adminUserDirectoryPageSize,
-                  offset: 0,
-                )
-                .timeout(const Duration(seconds: 20)),
-            freshFor: workspaceFreshness,
-          );
-        },
-        () async {
-          await memory.read(
-            adminCompanyDirectoryKey('', null, null),
-            () => SupabaseCompanyManagementGateway(client)
-                .list(
-                  limit: adminCompanyDirectoryPageSize + 1,
-                  offset: 0,
-                  search: '',
-                )
-                .timeout(const Duration(seconds: 20)),
-            freshFor: workspaceFreshness,
-          );
-        },
-      ]),
-    );
   }
 
   @override
@@ -295,6 +246,9 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
       role: 'administrator',
       showAccountMenu: true,
       navigationGroups: groups,
+      loadingLabel: _loading && snapshot == null
+          ? 'Loading administrator dashboard'
+          : null,
       child: WorkspaceContent(
         scrollKey: const PageStorageKey('admin-dashboard-scroll'),
         maxWidth: double.infinity,
@@ -314,13 +268,17 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
               ],
             ),
             if (_error != null) _buildError(),
+            if (_loading)
+              const LoadingProgress(
+                label: 'Refreshing administrator dashboard',
+              ),
             _buildOverview(snapshot),
             const SizedBox(height: JobMateTheme.space24),
             Text('Admin tools', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: JobMateTheme.space12),
             if (snapshot != null) _buildTools(permissions),
             const SizedBox(height: JobMateTheme.space24),
-            if (!_loading && _error == null)
+            if ((snapshot != null || !_loading) && _error == null)
               ListenableBuilder(
                 listenable: Phase4Store.session,
                 builder: (context, _) => ExpansionTile(

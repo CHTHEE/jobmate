@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../applications/module2_widgets.dart';
@@ -118,7 +120,7 @@ class _AccountSettingsPageState extends State<AccountSettingsPage> {
         future: account,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const PageLoading(label: 'Loading account settings');
           }
           if (snapshot.hasError || snapshot.data == null) {
             return ModuleState(
@@ -555,7 +557,8 @@ class _ExtendedProfilePageState extends State<ExtendedProfilePage> {
                       : 'Choose sample PDF resume (local only)',
                 ),
               ),
-              if (reading) const LinearProgressIndicator(),
+              if (reading)
+                const LoadingProgress(label: 'Reading selected file'),
               if (draft.resume != null)
                 AttachmentTile(
                   draft.resume!,

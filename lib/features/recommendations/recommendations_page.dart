@@ -10,6 +10,7 @@ import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/ai_service_notice.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../applications/browse_job_card.dart' show JobListingMetadata;
@@ -176,9 +177,15 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     title: 'For You',
     path: AppRoutes.recommendations,
     role: 'job_seeker',
-    child: WorkspaceContent(
-      maxWidth: 1120,
-      child: ListenableBuilder(listenable: sources, builder: buildResults),
+    child: ListenableBuilder(
+      listenable: sources,
+      builder: (context, child) =>
+          loadingProfile || jobs.loading || applications.loading
+          ? const PageLoading(label: 'Loading recommendations')
+          : WorkspaceContent(
+              maxWidth: 1120,
+              child: buildResults(context, child),
+            ),
     ),
   );
 
@@ -203,20 +210,6 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   );
 
   Widget resultsContent() {
-    if (loadingProfile || jobs.loading || applications.loading) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: JobMateTheme.space32),
-        child: Center(
-          child: Column(
-            children: [
-              ExcludeSemantics(child: CircularProgressIndicator()),
-              SizedBox(height: JobMateTheme.space12),
-              Text('Loading recommendations'),
-            ],
-          ),
-        ),
-      );
-    }
     if (actor == null ||
         jobs.source.userId != actor ||
         applications.source.userId != actor) {

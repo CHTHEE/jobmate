@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/mobile_back_action.dart';
 import 'work_attendance_models.dart';
 import 'work_evidence_qa_page.dart' show supervisedWorkEvidenceQaAssignment;
@@ -368,9 +370,7 @@ class _WorkEvidenceQaReviewDialogState
                   if (_message != null && _current)
                     Semantics(liveRegion: true, child: Text(_message!)),
                   if (_busy && _used)
-                    const LinearProgressIndicator(
-                      semanticsLabel: 'QA review in progress',
-                    ),
+                    const LoadingProgress(label: 'QA review in progress'),
                   const SizedBox(height: 16),
                   if (_current)
                     TextField(

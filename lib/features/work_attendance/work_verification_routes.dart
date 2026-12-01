@@ -180,109 +180,112 @@ class _CompanyAssignmentsState extends State<_CompanyAssignments> {
   }
 
   @override
-  Widget build(
-    BuildContext context,
-  ) => FutureBuilder<({String id, JobAccess access})>(
-    future: company,
-    builder: (context, snapshot) {
-      if (snapshot.hasData) {
-        if (widget.report) {
-          final companyId = snapshot.data!.id;
-          reportRepository ??=
-              widget.createReport?.call(companyId) ??
-              WorkCompletionReportRepository(
-                SupabaseWorkCompletionReportSource(
-                  Supabase.instance.client,
-                  selectedCompanyId: () => companyId,
-                  companyChanges: const Stream.empty(),
-                ),
-              );
-          return WorkCompletionReportPage(
-            assignmentId: widget.assignmentId!,
-            repository: reportRepository!,
-            fallback: AppRoutes.workVerification,
-            employer: true,
-          );
-        }
-        if (widget.assignmentId != null) {
-          evidence ??= WorkEvidenceRepository.employer(
-            repository,
-            assignmentId: widget.assignmentId!,
-            companyId: snapshot.data!.id,
-            loadCompanyAccess: widget.loadAccess,
-          );
-          return WorkEvidencePage(repository: evidence!);
-        }
-        return WorkVerificationPage(
-          repository: repository,
-          companyId: snapshot.data!.id,
-          initialAccess: snapshot.data!.access,
-          loadAccess: widget.loadAccess,
-          jobId: widget.jobId,
-          overview: widget.jobId == null,
-        );
-      }
-      final failure = snapshot.error;
-      final loading = snapshot.connectionState != ConnectionState.done;
-      if (loading && !widget.report && widget.assignmentId == null) {
-        return const AppWorkspace(
-          title: 'Work Management',
-          path: AppRoutes.workVerification,
-          role: 'employer',
-          child: WorkVerificationLoading(),
-        );
-      }
-      final status = snapshot.connectionState != ConnectionState.done
-          ? const Center(
-              child: CircularProgressIndicator(
-                semanticsLabel: 'Checking company access',
-              ),
-            )
-          : ModuleState(
-              title: widget.report
-                  ? 'Report unavailable'
-                  : 'Company access unavailable',
-              message: widget.report
-                  ? 'The company context for this report could not be confirmed.'
-                  : failure is StateError
-                  ? failure.message.toString()
-                  : failure is PostgrestException && failure.code == 'PGRST116'
-                  ? 'Company access could not be resolved uniquely. Review your company membership before continuing.'
-                  : failure is FormatException
-                  ? 'Company access did not return a valid company ID.'
-                  : 'Unable to resolve authorized company access. Sign in again or retry.',
-              action: () => setState(() {
-                company = _resolveCompany();
-                // Attach a listener before the builder subscribes next frame.
-                company.ignore();
-              }),
-              actionLabel: 'Retry',
-            );
-      return AppWorkspace(
-        title: 'Work Verification',
-        path: AppRoutes.workVerification,
-        role: 'employer',
-        focused: widget.report,
-        leading: widget.report
-            ? const MobileBackAction(fallback: AppRoutes.workVerification)
-            : null,
-        child: WorkspaceContent(
-          centered: true,
-          child: widget.report
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextButton(
-                      onPressed: () =>
-                          returnToPage(context, AppRoutes.workVerification),
-                      child: const Text('Back'),
+  Widget build(BuildContext context) =>
+      FutureBuilder<({String id, JobAccess access})>(
+        future: company,
+        builder: (context, snapshot) {
+          if (snapshot.hasData) {
+            if (widget.report) {
+              final companyId = snapshot.data!.id;
+              reportRepository ??=
+                  widget.createReport?.call(companyId) ??
+                  WorkCompletionReportRepository(
+                    SupabaseWorkCompletionReportSource(
+                      Supabase.instance.client,
+                      selectedCompanyId: () => companyId,
+                      companyChanges: const Stream.empty(),
                     ),
-                    status,
-                  ],
-                )
-              : status,
-        ),
+                  );
+              return WorkCompletionReportPage(
+                assignmentId: widget.assignmentId!,
+                repository: reportRepository!,
+                fallback: AppRoutes.workVerification,
+                employer: true,
+              );
+            }
+            if (widget.assignmentId != null) {
+              evidence ??= WorkEvidenceRepository.employer(
+                repository,
+                assignmentId: widget.assignmentId!,
+                companyId: snapshot.data!.id,
+                loadCompanyAccess: widget.loadAccess,
+              );
+              return WorkEvidencePage(repository: evidence!);
+            }
+            return WorkVerificationPage(
+              repository: repository,
+              companyId: snapshot.data!.id,
+              initialAccess: snapshot.data!.access,
+              loadAccess: widget.loadAccess,
+              jobId: widget.jobId,
+              overview: widget.jobId == null,
+            );
+          }
+          final failure = snapshot.error;
+          final loading = snapshot.connectionState != ConnectionState.done;
+          if (loading && !widget.report && widget.assignmentId == null) {
+            return const AppWorkspace(
+              title: 'Work Management',
+              path: AppRoutes.workVerification,
+              role: 'employer',
+              child: WorkVerificationLoading(),
+            );
+          }
+          final status = ModuleState(
+            title: widget.report
+                ? 'Report unavailable'
+                : 'Company access unavailable',
+            message: widget.report
+                ? 'The company context for this report could not be confirmed.'
+                : failure is StateError
+                ? failure.message.toString()
+                : failure is PostgrestException && failure.code == 'PGRST116'
+                ? 'Company access could not be resolved uniquely. Review your company membership before continuing.'
+                : failure is FormatException
+                ? 'Company access did not return a valid company ID.'
+                : 'Unable to resolve authorized company access. Sign in again or retry.',
+            action: () => setState(() {
+              company = _resolveCompany();
+              // Attach a listener before the builder subscribes next frame.
+              company.ignore();
+            }),
+            actionLabel: 'Retry',
+          );
+          return AppWorkspace(
+            title: 'Work Verification',
+            path: AppRoutes.workVerification,
+            role: 'employer',
+            focused: widget.report,
+            loadingLabel: snapshot.connectionState != ConnectionState.done
+                ? 'Checking company access'
+                : null,
+            loadingLeading: widget.report
+                ? TextButton(
+                    onPressed: () =>
+                        returnToPage(context, AppRoutes.workVerification),
+                    child: const Text('Back'),
+                  )
+                : null,
+            leading: widget.report
+                ? const MobileBackAction(fallback: AppRoutes.workVerification)
+                : null,
+            child: WorkspaceContent(
+              centered: true,
+              child: widget.report
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextButton(
+                          onPressed: () =>
+                              returnToPage(context, AppRoutes.workVerification),
+                          child: const Text('Back'),
+                        ),
+                        status,
+                      ],
+                    )
+                  : status,
+            ),
+          );
+        },
       );
-    },
-  );
 }

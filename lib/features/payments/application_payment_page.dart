@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -346,14 +348,17 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
     title: 'Payments',
     path: _isEmployer ? '/employer-payments' : '/payments',
     role: widget.role,
-    child: WorkspaceContent(
-      maxWidth: widget.applicationId == null ? double.infinity : 1040,
-      child: AnimatedBuilder(
-        animation: _repository,
-        builder: (context, _) => widget.applicationId == null
-            ? _overview(context)
-            : _details(context),
-      ),
+    child: AnimatedBuilder(
+      animation: _repository,
+      builder: (context, _) =>
+          _repository.loading && _repository.summaries.isEmpty && !_working
+          ? const PageLoading(label: 'Loading payments')
+          : WorkspaceContent(
+              maxWidth: widget.applicationId == null ? double.infinity : 1040,
+              child: widget.applicationId == null
+                  ? _overview(context)
+                  : _details(context),
+            ),
     ),
   );
 
@@ -390,7 +395,8 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
               ? 'Review salary settlements for your hired workers.'
               : 'Review your accepted compensation and salary settlements.',
         ),
-        if (_repository.loading || _working) const LinearProgressIndicator(),
+        if (_repository.loading || _working)
+          const LoadingProgress(label: 'Updating payment record'),
         if (_repository.error != null) _errorState(),
         if (!_repository.loading && _repository.error == null) ...[
           ResponsiveGrid(
@@ -526,7 +532,8 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
           description:
               'Review the engagement, salary progress and available actions.',
         ),
-        if (_repository.loading || _working) const LinearProgressIndicator(),
+        if (_repository.loading || _working)
+          const LoadingProgress(label: 'Updating payment record'),
         if (_repository.error != null)
           _errorState()
         else if (!_repository.loading && row == null)

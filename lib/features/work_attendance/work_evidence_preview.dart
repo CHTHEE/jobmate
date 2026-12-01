@@ -6,6 +6,8 @@ import 'work_shift_ui.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../applications/resume_pdf_opener.dart';
 import 'work_attendance_models.dart';
 import 'work_evidence_repository.dart';
@@ -333,8 +335,8 @@ class _WorkEvidencePreviewDialogState extends State<WorkEvidencePreviewDialog> {
                     'Private access expires after 90 seconds. Opening a PDF uses your browser or PDF app.',
                   ),
                   if (repo.loading)
-                    const LinearProgressIndicator(
-                      semanticsLabel: 'Checking private file access',
+                    const LoadingProgress(
+                      label: 'Checking private file access',
                     ),
                   if (repo.error != null) Text(repo.error!),
                   if (_openError != null) Text(_openError!),

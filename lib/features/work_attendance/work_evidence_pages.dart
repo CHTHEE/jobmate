@@ -376,6 +376,7 @@ class _WorkEvidencePageState extends State<WorkEvidencePage> {
             icon: const Icon(Icons.refresh),
           ),
         ],
+        loadingLabel: repo.loading ? 'Loading work evidence' : null,
         child: WorkspaceContent(
           centered: true,
           maxWidth: 1080,
@@ -432,13 +433,7 @@ class _WorkEvidencePageState extends State<WorkEvidencePage> {
                 ),
               const Text('All times are Malaysia time (MYT, UTC+08:00).'),
               const SizedBox(height: 24),
-              if (repo.loading)
-                const Center(
-                  child: CircularProgressIndicator(
-                    semanticsLabel: 'Loading work evidence',
-                  ),
-                )
-              else if (repo.error != null)
+              if (repo.error != null)
                 Semantics(
                   liveRegion: true,
                   child: ModuleState(

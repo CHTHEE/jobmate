@@ -21,6 +21,8 @@ import 'chat_download.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
@@ -550,7 +552,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               '${_chat.pendingCount} saved send(s) awaiting confirmation. Open the conversation to recover.',
             ),
           ),
-        if (_chat.loadingList) const LinearProgressIndicator(),
+        if (_chat.loadingList && rows.isNotEmpty)
+          const LoadingProgress(label: 'Refreshing conversations'),
         if (_chat.listError != null)
           _error(
             'Unable to load conversations',
@@ -558,7 +561,9 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             () => _chat.loadConversations(),
           ),
         Expanded(
-          child: rows.isEmpty && !_chat.loadingList && _chat.listError == null
+          child: rows.isEmpty && _chat.loadingList
+              ? const LoadingStatus(label: 'Loading conversations')
+              : rows.isEmpty && _chat.listError == null
               ? Center(
                   child: Text(
                     query.isEmpty
@@ -738,7 +743,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         ),
         const Divider(height: 1, color: JobMateTheme.divider),
-        if (_chat.loadingThread) const LinearProgressIndicator(),
+        if (_chat.loadingThread && _chat.messages.isNotEmpty)
+          const LoadingProgress(label: 'Updating messages'),
         if (_chat.threadError != null)
           _error(
             'Conversation unavailable',
@@ -757,15 +763,17 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           child: ColoredBox(
             color: JobMateTheme.background,
             child: _chat.messages.isEmpty
-                ? Center(
-                    child: Text(
-                      _chat.loadingThread
-                          ? 'Loading messages…'
-                          : row == null
-                          ? 'Choose an available conversation.'
-                          : 'No messages yet.',
-                    ),
-                  )
+                ? _chat.loadingThread
+                      ? const LoadingStatus(label: 'Loading messages…')
+                      : _chat.threadError != null
+                      ? const SizedBox.shrink()
+                      : Center(
+                          child: Text(
+                            row == null
+                                ? 'Choose an available conversation.'
+                                : 'No messages yet.',
+                          ),
+                        )
                 : NotificationListener<ScrollNotification>(
                     onNotification: (_) {
                       _scheduleDisplayedRead();
@@ -950,9 +958,10 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
             if (files.hasIdentity || files.busy) Text(files.phase),
             if (files.busy)
-              LinearProgressIndicator(
-                value: files.phase == 'Uploading' ? files.progress : null,
-              ),
+              if (files.phase == 'Uploading')
+                LinearProgressIndicator(value: files.progress)
+              else
+                LoadingProgress(label: files.phase),
             if (files.error.isNotEmpty) Text(files.error),
             if (files.busy)
               TextButton(
@@ -1067,7 +1076,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       ? const SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: LoadingIndicator(compact: true),
                         )
                       : const Icon(Icons.attach_file),
                 ),
@@ -1130,7 +1139,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     ? const SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: LoadingIndicator(compact: true),
                       )
                     : const Icon(Icons.send_outlined),
               ),
@@ -1183,6 +1192,17 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           icon: const Icon(Icons.refresh),
         ),
       ],
+      loadingLabel:
+          _chat.conversations.isEmpty &&
+              (_chat.loadingList ||
+                  (widget.conversationId != null &&
+                      _chat.loadingThread &&
+                      _chat.messages.isEmpty))
+          ? 'Loading messages'
+          : null,
+      loadingLeading: kIsWeb && widget.conversationId != null
+          ? TextButton(onPressed: _back, child: const Text('Conversations'))
+          : null,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;

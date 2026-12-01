@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'dispute_gateway.dart';
 import 'dispute_presentation.dart';
 import 'dispute_submission_context.dart';
@@ -211,7 +213,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
         ),
         const SizedBox(height: 12),
         if (loading)
-          const LinearProgressIndicator()
+          const LoadingProgress(label: 'Loading eligible records')
         else if (records.isEmpty && error != null)
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -297,7 +299,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
       icon: saving
           ? const SizedBox.square(
               dimension: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: LoadingIndicator(compact: true),
             )
           : const Icon(Icons.send_outlined),
       label: Text(saving ? 'Submitting...' : 'Submit dispute'),

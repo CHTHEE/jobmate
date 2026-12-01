@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'employer_applicants_repository.dart';
 import 'resume_pdf_opener.dart';
 
@@ -213,7 +215,7 @@ class _EmployerResumeButtonState extends State<EmployerResumeButton> {
             icon: busy
                 ? const SizedBox.square(
                     dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: LoadingIndicator(compact: true),
                   )
                 : const Icon(Icons.picture_as_pdf_outlined),
             label: const Text('View Resume'),

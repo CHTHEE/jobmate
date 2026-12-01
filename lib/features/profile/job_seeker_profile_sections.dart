@@ -14,6 +14,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 /// A compact, owner-facing editor for the additive Job Seeker profile schema.
 /// The repository is injectable so the UI can be exercised without Supabase.
 class JobSeekerProfileSections extends StatefulWidget {
@@ -1307,7 +1309,7 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
       return const Card(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: Center(child: CircularProgressIndicator()),
+          child: LoadingStatus(label: 'Loading job seeker profile'),
         ),
       );
     }
@@ -1399,7 +1401,7 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
             child: SizedBox(
               width: 18,
               height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: LoadingIndicator(compact: true),
             ),
           ),
       ],

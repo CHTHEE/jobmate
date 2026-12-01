@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import 'company_review_gateway.dart';
 
@@ -191,7 +193,7 @@ class _CompanyReviewDetailsState extends State<CompanyReviewDetails> {
                 ),
               ),
             if (_preparing)
-              const Center(child: CircularProgressIndicator())
+              const LoadingStatus(label: 'Loading verification details')
             else if (_links == null)
               OutlinedButton.icon(
                 onPressed: _opening ? null : _prepare,

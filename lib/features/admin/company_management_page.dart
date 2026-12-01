@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/navigation/workspace_branches.dart';
@@ -295,8 +297,9 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           ? Supabase.instance.client
           : null;
       final memory = client == null ? null : workspaceSession(client);
-      final cached = memory?.peek<List<Map<String, dynamic>>>(key);
-      if (reuseFresh && cached != null && client != null) {
+      if (reuseFresh &&
+          client != null &&
+          memory?.peek<List<Map<String, dynamic>>>(key) != null) {
         if (!await verifyWorkspaceRole(client, 'administrator')) {
           throw const AuthException('Administrator access required.');
         }
@@ -305,11 +308,14 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
             !_sessionIsCurrent) {
           return;
         }
-        setState(() {
-          _visibleDirectoryKey = key;
-          _companies = cached.take(_pageSize).toList();
-          _hasMore = cached.length > _pageSize;
-        });
+        // A mutation may have invalidated the entry during the access check.
+        if (memory?.peek<List<Map<String, dynamic>>>(key) case final cached?) {
+          setState(() {
+            _visibleDirectoryKey = key;
+            _companies = cached.take(_pageSize).toList();
+            _hasMore = cached.length > _pageSize;
+          });
+        }
       }
       final rows = memory == null
           ? await fetch()
@@ -468,6 +474,29 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         _selectedCompanyId == companyId &&
         (_scoringSessionSource == null ||
             _scoringSessionSource!.currentUserId == _scoringActorId);
+    void discardDetails() {
+      _company = null;
+      _history = [];
+      _canManageRestrictions = false;
+      _clearCompanyScoring();
+    }
+
+    const timeout = Duration(seconds: 20);
+    Future<T> loadProtected<T>(Future<T> Function() fetch) async {
+      try {
+        return await fetch().timeout(timeout);
+      } catch (error) {
+        if (silent &&
+            isCurrent() &&
+            (workspaceAccessDenied(error) || error is StateError)) {
+          // Clear any displayed record immediately, even if the other read
+          // is still pending.
+          setState(discardDetails);
+        }
+        rethrow;
+      }
+    }
+
     setState(() {
       _detailsLoading = !silent;
       _detailsError = null;
@@ -486,19 +515,20 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                 onTimeout: () => false,
               ));
       if (!isCurrent()) return;
-      final company = canManage
-          ? await _gateway
-                .managementDetails(companyId)
-                .timeout(const Duration(seconds: 20))
-          : await _gateway
-                .details(companyId)
-                .timeout(const Duration(seconds: 20));
-      if (!isCurrent()) return;
-      final history = canManage
-          ? await _gateway
-                .history(companyId)
-                .timeout(const Duration(seconds: 20))
-          : <Map<String, dynamic>>[];
+      final Map<String, dynamic> company;
+      final List<Map<String, dynamic>> history;
+      if (canManage) {
+        final results = await Future.wait<Object>([
+          loadProtected(() => _gateway.managementDetails(companyId)),
+          loadProtected(() => _gateway.history(companyId)),
+        ], eagerError: true);
+        company = results[0] as Map<String, dynamic>;
+        history = results[1] as List<Map<String, dynamic>>;
+      } else {
+        if (silent && _canManageRestrictions) setState(discardDetails);
+        company = await _gateway.details(companyId).timeout(timeout);
+        history = [];
+      }
       if (!isCurrent()) return;
       setState(() {
         _company = company;
@@ -519,9 +549,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       if (isCurrent()) {
         setState(() {
           if (!silent || workspaceAccessDenied(error) || error is StateError) {
-            _company = null;
-            _history = [];
-            _clearCompanyScoring();
+            discardDetails();
           }
           _detailsError = 'We could not load company details. Please retry.';
         });
@@ -966,8 +994,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                             if (_companies.isEmpty && _loading)
                               const Padding(
                                 padding: EdgeInsets.all(16),
-                                child: Center(
-                                  child: CircularProgressIndicator(),
+                                child: LoadingStatus(
+                                  label: 'Loading companies',
                                 ),
                               )
                             else if (_companies.isEmpty && _error == null)
@@ -1010,8 +1038,9 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                                     child: SizedBox(
                                       width: 22,
                                       height: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                                      child: LoadingIndicator(
+                                        compact: true,
+                                        label: 'Loading more companies',
                                       ),
                                     ),
                                   ),
@@ -1031,8 +1060,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                             const Divider(height: 1),
                             Expanded(
                               child: _detailsLoading
-                                  ? const Center(
-                                      child: CircularProgressIndicator(),
+                                  ? const LoadingStatus(
+                                      label: 'Loading company details',
                                     )
                                   : _details(),
                             ),
@@ -1294,7 +1323,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
               const SizedBox(
                 height: 20,
                 width: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                child: LoadingIndicator(compact: true),
               )
             else ...[
               if (score != null) ...[
@@ -1400,9 +1429,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                       'Your session changed. Reopen the company details to view Trust.',
                     )
                   else if (_trustLoading)
-                    const LinearProgressIndicator(
-                      semanticsLabel: 'Loading company trust',
-                    )
+                    const LoadingProgress(label: 'Loading company trust')
                   else if (_trustAccessDenied)
                     const Text(
                       'You do not have permission to view Company Internal Trust.',
@@ -1468,7 +1495,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       return const Card.outlined(
         child: Padding(
           padding: EdgeInsets.all(20),
-          child: Center(child: CircularProgressIndicator()),
+          child: LoadingStatus(label: 'Loading company activity'),
         ),
       );
     }
@@ -1616,6 +1643,22 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     role: 'administrator',
     focused: widget.companyId != null,
     backFallback: AppRoutes.adminCompanies,
+    loadingLabel: widget.companyId == null
+        ? (_loading && _visibleDirectoryKey == null
+              ? 'Loading companies'
+              : null)
+        : (_company == null && (_loading || _detailsLoading)
+              ? 'Loading company details'
+              : null),
+    loadingLeading: widget.companyId != null
+        ? TextButton.icon(
+            onPressed: () => context.canPop()
+                ? context.pop()
+                : context.go(AppRoutes.adminCompanies),
+            icon: const Icon(Icons.arrow_back),
+            label: const Text('Company directory'),
+          )
+        : null,
     child: widget.companyId == null
         ? _directory()
         : ResponsiveContent(
@@ -1635,7 +1678,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                 ),
                 Expanded(
                   child: _detailsLoading
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const LoadingStatus(label: 'Loading company details')
                       : _details(),
                 ),
               ],

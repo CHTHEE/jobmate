@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import 'hiring_membership_status.dart';
 
@@ -50,7 +52,7 @@ class _HiringMembershipPanelState extends State<HiringMembershipPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (loading) ...[
-              const LinearProgressIndicator(),
+              const LoadingProgress(label: 'Checking hiring membership'),
               const Text('Checking company membership…'),
             ] else if (snapshot.hasError || data == null) ...[
               const Text('Company membership could not be confirmed.'),

@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -1045,7 +1047,7 @@ class _DashboardReadState extends StatelessWidget {
       if (loading)
         const SizedBox.square(
           dimension: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: LoadingIndicator(compact: true),
         ),
       Semantics(liveRegion: true, child: Text(message)),
       if (onRetry != null) TextButton(onPressed: onRetry, child: Text(action)),

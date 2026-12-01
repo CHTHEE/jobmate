@@ -13,6 +13,7 @@ import 'package:jobmate/features/work_attendance/work_completion_report_page.dar
 import 'package:jobmate/features/work_attendance/work_completion_report_repository.dart';
 import 'package:jobmate/features/work_attendance/work_verification_routes.dart';
 import 'package:jobmate/shared/navigation/app_routes.dart';
+import 'package:jobmate/shared/widgets/loading_feedback.dart';
 
 import 'work_attendance_repository_test.dart' as attendance;
 import 'work_attendance_resolution_test.dart' show auditFor, resolutionContext;
@@ -162,11 +163,14 @@ void main() {
             widget.semanticsLabel == 'Loading work report',
       );
       expect(spinner, findsOneWidget);
-      expect(find.text('Loading report...'), findsOneWidget);
-      final panel = tester.getRect(
-        find.byKey(const ValueKey('work-report-loading-panel')),
-      );
+      final label = find.text('Loading work report...');
+      expect(label, findsOneWidget);
+      final panel = tester.getRect(find.byType(PageLoading));
       expect(tester.getCenter(spinner).dx, closeTo(panel.center.dx, .1));
+      expect(
+        (tester.getTopLeft(spinner).dy + tester.getBottomLeft(label).dy) / 2,
+        closeTo(panel.center.dy, .1),
+      );
       expect(panel.height, greaterThanOrEqualTo(200));
       loader.requests.single.$2.complete(await ready(tester));
       await tester.pumpAndSettle();

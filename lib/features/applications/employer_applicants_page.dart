@@ -205,6 +205,7 @@ class _EmployerApplicantsPageState extends State<EmployerApplicantsPage>
         backFallback: AppRoutes.jobPostings,
         onNavigate: navigate,
         navigationLocked: repo.updating,
+        loadingLabel: repo.loading ? 'Loading applicants' : null,
         child: WorkspaceContent(
           maxWidth: double.infinity,
           child: Column(
@@ -222,13 +223,7 @@ class _EmployerApplicantsPageState extends State<EmployerApplicantsPage>
                 title: 'View Applicants',
                 description: 'Review applications for your job postings.',
               ),
-              if (repo.loading)
-                const Center(
-                  child: CircularProgressIndicator(
-                    semanticsLabel: 'Loading applicants',
-                  ),
-                )
-              else if (repo.error != null)
+              if (repo.error != null)
                 ModuleState(
                   title: 'Unable to load applicants',
                   message: repo.error!,

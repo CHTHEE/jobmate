@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'work_attendance_models.dart';
 import 'work_shift_ui.dart';
 
@@ -309,7 +311,7 @@ class _WorkAttendanceGpsDialogState extends State<WorkAttendanceGpsDialog> {
                       'Your account changed. Close this GPS view and reopen it.',
                     )
                   else if (repository.loading)
-                    const Center(child: CircularProgressIndicator())
+                    const LoadingStatus(label: 'Getting your location')
                   else if (repository.error != null)
                     Text(repository.error!)
                   else if (record != null) ...[

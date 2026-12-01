@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../applications/module2_widgets.dart';
@@ -272,7 +274,8 @@ class _PaymentRecordPageState extends State<PaymentRecordPage> {
                           : 'Choose optional proof (local only)',
                     ),
                   ),
-                  if (reading) const LinearProgressIndicator(),
+                  if (reading)
+                    const LoadingProgress(label: 'Reading payment attachment'),
                   if (draft.proof != null)
                     AttachmentTile(
                       draft.proof!,

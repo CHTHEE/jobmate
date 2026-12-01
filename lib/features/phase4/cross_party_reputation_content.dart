@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import 'reputation_gateway.dart';
 import 'reputation_summary.dart';
@@ -34,7 +36,8 @@ class CrossPartyReputationContent extends StatefulWidget {
 }
 
 class _CrossPartyReputationContentState
-    extends State<CrossPartyReputationContent> with WidgetsBindingObserver {
+    extends State<CrossPartyReputationContent>
+    with WidgetsBindingObserver {
   CrossPartyReputationGateway? _gateway;
   StreamSubscription<AuthState>? _sessionSubscription;
   late Future<Map<String, dynamic>> _summary;
@@ -142,7 +145,7 @@ class _CrossPartyReputationContentState
           snapshot.connectionState != ConnectionState.done) {
         return const WorkspaceCard(
           title: 'Reputation',
-          child: Center(child: CircularProgressIndicator()),
+          child: LoadingStatus(label: 'Loading reputation'),
         );
       }
       if (_sessionChanged || snapshot.hasError) {

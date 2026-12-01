@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/responsive_layout.dart';
 
 import 'work_attendance_models.dart';
@@ -273,7 +275,10 @@ class _ResolutionDialogState extends State<WorkAttendanceResolutionDialog> {
                                 ),
                               ],
                             ),
-                          if (controller.busy) const LinearProgressIndicator(),
+                          if (controller.busy)
+                            const LoadingProgress(
+                              label: 'Saving attendance resolution',
+                            ),
                           if (controller.message != null &&
                               !controller.resolved)
                             Semantics(

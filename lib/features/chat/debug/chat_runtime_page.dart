@@ -5,6 +5,8 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../shared/widgets/loading_feedback.dart';
+
 import '../../../shared/navigation/app_routes.dart';
 import '../../applications/my_applications_repository.dart';
 import '../../notifications/notifications_repository.dart';
@@ -217,7 +219,8 @@ class _ChatRuntimePageState extends State<ChatRuntimePage> {
                     ),
                   ],
                 ),
-                if (c.busy) const LinearProgressIndicator(),
+                if (c.busy)
+                  const LoadingProgress(label: 'Running Chat diagnostics'),
                 if (c.error != null)
                   SelectableText(
                     c.error!,

@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_memory.dart';
@@ -96,13 +98,6 @@ class _JobPostingsPageState extends State<JobPostingsPage>
         : null;
     final revision = memory?.revision;
     final request = ++_loadRequest;
-    final company = access?.company?['company_id'];
-    final retain =
-        memory?.actorId == accountId &&
-        accountId != null &&
-        access?.allowed == true &&
-        company != null &&
-        memory?.observedAccess('postings-company') == company;
     bool current() =>
         mounted &&
         request == _loadRequest &&
@@ -110,7 +105,8 @@ class _JobPostingsPageState extends State<JobPostingsPage>
         memory?.revision == revision;
     setState(() {
       refreshing = true;
-      loading = !retain;
+      // Hide postings until the live company access check succeeds.
+      loading = true;
       error = null;
     });
     try {
@@ -256,10 +252,7 @@ class _JobPostingsPageState extends State<JobPostingsPage>
       applicantUnseen: unseen,
       navigationLocked: busy,
       child: loading
-          ? const WorkspaceContent(
-              maxWidth: 720,
-              child: WorkspaceLoadingRows(label: 'Loading job postings'),
-            )
+          ? const PageLoading(label: 'Loading job postings')
           : WorkspaceContent(
               scrollKey: const PageStorageKey('employer-postings-scroll'),
               maxWidth: double.infinity,
@@ -443,7 +436,8 @@ class _JobPostingsPageState extends State<JobPostingsPage>
                       ],
                     ),
                   ],
-                  if (busy || refreshing) const LinearProgressIndicator(),
+                  if (busy || refreshing)
+                    const LoadingProgress(label: 'Updating job postings'),
                 ],
               ),
             ),

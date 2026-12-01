@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/mobile_back_action.dart';
@@ -235,6 +237,8 @@ class _WorkCompletionReportPageState extends State<WorkCompletionReportPage> {
           role: widget.employer ? 'employer' : 'job_seeker',
           focused: true,
           leading: MobileBackAction(fallback: widget.fallback),
+          loadingLabel: result == null ? 'Loading work report' : null,
+          loadingLeading: _toolbar(context, false),
           child: ColoredBox(
             color: JobMateTheme.divider,
             child: LayoutBuilder(
@@ -258,21 +262,15 @@ class _WorkCompletionReportPageState extends State<WorkCompletionReportPage> {
                             WorkCompletionReportDocument(data: result.data)
                           else
                             Card(
-                              color: result == null ? Colors.white : null,
-                              key: result == null
-                                  ? const ValueKey('work-report-loading-panel')
-                                  : null,
                               margin: EdgeInsets.zero,
                               child: Padding(
                                 padding: const EdgeInsets.all(20),
                                 child: Semantics(
                                   liveRegion: true,
-                                  child: result == null
-                                      ? _loadingPanel(context)
-                                      : _failure(
-                                          (result as WorkCompletionReportUnavailable)
-                                              .reason,
-                                        ),
+                                  child: _failure(
+                                    (result as WorkCompletionReportUnavailable)
+                                        .reason,
+                                  ),
                                 ),
                               ),
                             ),
@@ -288,36 +286,6 @@ class _WorkCompletionReportPageState extends State<WorkCompletionReportPage> {
       ),
     );
   }
-
-  Widget _loadingPanel(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(
-      minHeight: MediaQuery.sizeOf(context).width >= 600 ? 188 : 160,
-    ),
-    child: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(
-            color: JobMateTheme.darkTeal,
-            semanticsLabel: 'Loading work report',
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Loading report...',
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(color: JobMateTheme.heading),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Retrieving attendance and work verification records.',
-            style: TextStyle(color: JobMateTheme.body),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    ),
-  );
 
   Widget _toolbar(BuildContext context, bool ready) => LayoutBuilder(
     builder: (context, constraints) {
@@ -384,7 +352,7 @@ class _WorkCompletionReportPageState extends State<WorkCompletionReportPage> {
     final icon = active
         ? SizedBox.square(
             dimension: 16,
-            child: CircularProgressIndicator(strokeWidth: 2, color: color),
+            child: LoadingIndicator(compact: true, color: color),
           )
         : Icon(switch (action) {
             ReportPdfAction.open => LucideIcons.externalLink,

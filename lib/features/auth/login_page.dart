@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/widgets/auth_layout.dart';
 import '../../shared/widgets/auth_style.dart';
 import '../../shared/widgets/loading_overlay.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../../shared/navigation/app_routes.dart';
 
 class LoginPage extends StatefulWidget {
@@ -30,7 +31,7 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) {
     return LoadingOverlay(
       isLoading: _isLoading,
-      message: 'Logging in...',
+      inline: true,
       child: Scaffold(
         body: AuthLayout(
           branded: true,
@@ -79,7 +80,10 @@ class _LoginPageState extends State<LoginPage> {
               const SizedBox(height: 4),
               FilledButton(
                 onPressed: _isLoading ? null : _handleLogin,
-                child: Text(_isLoading ? 'Signing in...' : 'Sign In'),
+                child: ActionButtonLabel(
+                  label: _isLoading ? 'Signing in...' : 'Sign In',
+                  loading: _isLoading,
+                ),
               ),
               const SizedBox(height: 16),
               TextButton(

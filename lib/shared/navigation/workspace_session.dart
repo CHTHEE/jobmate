@@ -15,6 +15,8 @@ typedef WorkspaceAccount = ({
   String status,
   String? name,
   String? avatarUrl,
+  String? phone,
+  String? verificationStatus,
 });
 
 bool workspaceAccessDenied(Object error) =>
@@ -33,6 +35,13 @@ WorkspaceAccount? recentWorkspaceAccount(SupabaseClient client) =>
       client,
     ).peek<WorkspaceAccount>(_workspaceAccountKey, maxAge: workspaceFreshness);
 
+void invalidateWorkspaceAccount(SupabaseClient client, String actorId) {
+  final memory = workspaceSession(client);
+  if (memory.actorId == actorId) {
+    memory.invalidate((key) => key == _workspaceAccountKey);
+  }
+}
+
 Future<WorkspaceAccount?> loadWorkspaceAccount(
   SupabaseClient client, {
   bool reuseFresh = false,
@@ -44,7 +53,9 @@ Future<WorkspaceAccount?> loadWorkspaceAccount(
   final account = await memory.read(_workspaceAccountKey, () async {
     final row = await client
         .from('users')
-        .select('role, status, name, profile_image_url')
+        .select(
+          'role, status, name, profile_image_url, phone_num, verification_status',
+        )
         .eq('user_id', id)
         .single();
     return (
@@ -53,6 +64,8 @@ Future<WorkspaceAccount?> loadWorkspaceAccount(
       status: row['status'] as String,
       name: row['name'] as String?,
       avatarUrl: row['profile_image_url'] as String?,
+      phone: row['phone_num'] as String?,
+      verificationStatus: row['verification_status'] as String?,
     );
   }, freshFor: reuseFresh ? workspaceFreshness : Duration.zero);
   if (client.auth.currentSession?.user.id != id ||

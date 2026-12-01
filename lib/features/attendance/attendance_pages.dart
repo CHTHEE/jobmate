@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../applications/module2_widgets.dart';
@@ -293,7 +295,7 @@ class _EvidencePageState extends State<EvidencePage> {
                           : 'Choose evidence files',
                     ),
                   ),
-                  if (reading) const LinearProgressIndicator(),
+                  if (reading) const LoadingProgress(label: 'Reading evidence'),
                   for (final file in draft.files)
                     AttachmentTile(
                       file,

@@ -9,6 +9,7 @@ import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/navigation/workspace_branches.dart';
@@ -65,6 +66,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
   String _role = 'all';
   String _status = 'all';
   bool _loading = false;
+  bool _hasLoadedDirectory = false;
   bool _loadingMore = false;
   bool _permissionLoaded = false;
   bool _canManageAccounts = false;
@@ -211,16 +213,18 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       final memory = widget.directoryRepository == null && !loadMore
           ? workspaceSession(_supabase)
           : null;
-      final cached = memory?.peek<AdminAccountsPage>(key);
-      if (reuseFresh && cached != null) {
+      if (reuseFresh && memory?.peek<AdminAccountsPage>(key) != null) {
         if (!await verifyWorkspaceRole(_supabase, 'administrator')) {
           throw const AuthException('Administrator access required.');
         }
         if (!mounted || generation != _requestGeneration) return;
-        setState(() {
-          _users = List.of(cached.accounts);
-          _totalCount = cached.totalCount;
-        });
+        // A mutation may have invalidated the entry during the access check.
+        if (memory?.peek<AdminAccountsPage>(key) case final cached?) {
+          setState(() {
+            _users = List.of(cached.accounts);
+            _totalCount = cached.totalCount;
+          });
+        }
       }
       final result = memory == null
           ? await fetch()
@@ -240,6 +244,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           .where((user) => seen.add(user['user_id']))
           .toList();
       setState(() {
+        _hasLoadedDirectory = true;
         _users = [if (loadMore) ..._users, ...added];
         if (!loadMore) {
           if (!keepPhotos) _profileImages.value = const {};
@@ -636,6 +641,8 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       ),
       if (_loading && _users.isEmpty)
         const WorkspaceLoadingRows(label: 'Loading accounts'),
+      if (_loading && _users.isNotEmpty)
+        const LoadingProgress(label: 'Refreshing accounts'),
       if (_error case final error?)
         Padding(
           padding: const EdgeInsets.all(JobMateTheme.space16),
@@ -688,10 +695,10 @@ class _AdminUsersPageState extends State<AdminUsersPage>
                 ? const Center(
                     child: SizedBox.square(
                       dimension: 20,
-                      child: CircularProgressIndicator(
+                      child: LoadingIndicator(
                         key: ValueKey('admin-accounts-page-loading'),
-                        strokeWidth: 2,
-                        semanticsLabel: 'Loading more accounts',
+                        compact: true,
+                        label: 'Loading more accounts',
                       ),
                     ),
                   )
@@ -723,6 +730,9 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         icon: const Icon(Icons.refresh),
       ),
     ],
+    loadingLabel: _loading && _users.isEmpty && !_hasLoadedDirectory
+        ? 'Loading accounts'
+        : null,
     child: LayoutBuilder(
       builder: (context, box) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;

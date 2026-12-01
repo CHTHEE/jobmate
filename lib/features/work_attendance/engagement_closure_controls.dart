@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'work_attendance_lifecycle.dart';
 
 /// The Phase A RPCs are the authorization and eligibility boundary.
@@ -320,7 +322,7 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
           ),
         ),
       if (_statusLoading)
-        const LinearProgressIndicator()
+        const LoadingProgress(label: 'Loading closure status')
       else if (_status == null)
         TextButton.icon(
           onPressed: _loadStatus,
@@ -412,7 +414,7 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
               ? const SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: LoadingIndicator(compact: true),
                 )
               : Icon(
                   widget.worker
@@ -428,7 +430,7 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
           ),
         ),
       ],
-      if (_busy) const LinearProgressIndicator(),
+      if (_busy) const LoadingProgress(label: 'Updating work status'),
     ],
   );
 }
@@ -538,7 +540,7 @@ class _CompanyEngagementClosureRequestsState
     AsyncSnapshot<List<Map<String, dynamic>>> snapshot,
   ) {
     if (snapshot.connectionState != ConnectionState.done) {
-      return const LinearProgressIndicator();
+      return const LoadingProgress(label: 'Loading closure details');
     }
     if (snapshot.hasError) {
       return Card.outlined(

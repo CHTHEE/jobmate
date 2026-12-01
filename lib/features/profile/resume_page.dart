@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/loading_overlay.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import 'resume_repository.dart';
 
@@ -233,90 +234,96 @@ class _ResumePageState extends State<ResumePage> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_busy && _selected == null,
+    canPop: !_working && _selected == null,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) _back();
     },
     child: LoadingOverlay(
-      isLoading: _busy,
+      isLoading: _working,
       message: _message,
       child: Scaffold(
         appBar: ResponsivePageAppBar(
           title: const Text('My Resume'),
-          enabled: !_busy,
+          enabled: !_working,
           fallback: AppRoutes.profile,
           hasUnsavedChanges: () => _selected != null,
         ),
-        body: WorkspaceContent(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Upload or replace your resume at any time. No administrator review is required. PDF only, maximum 5 MiB.',
-              ),
-              const SizedBox(height: 20),
-              if (_error != null) ...[
-                Text(_error!),
-                const SizedBox(height: 12),
-                OutlinedButton(
-                  onPressed: _busy ? null : _load,
-                  child: const Text('Retry'),
-                ),
-              ],
-              if (_allowed) ...[
-                if (_files.isNotEmpty)
-                  _file(_files.first, current: true)
-                else
-                  const Text('You have not uploaded a resume yet.'),
-                const SizedBox(height: 20),
-                OutlinedButton.icon(
-                  onPressed: _busy || _retryRequired ? null : _choose,
-                  icon: const Icon(Icons.attach_file),
-                  label: Text(
-                    _selected == null ? 'Choose PDF' : 'Replace selected PDF',
-                  ),
-                ),
-                if (_selected != null) ...[
-                  const SizedBox(height: 12),
-                  Text('Selected: ${_selected!.name}'),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _busy ? null : _save,
-                    child: Text(
-                      _retryRequired ? 'Retry same resume' : 'Save resume',
+        body: _loading
+            ? const PageLoading(label: 'Loading resume')
+            : WorkspaceContent(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Upload or replace your resume at any time. No administrator review is required. PDF only, maximum 5 MiB.',
                     ),
-                  ),
-                  if (_retryRequired)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text(
-                        'The request result is uncertain. Retry continues the same upload.',
+                    const SizedBox(height: 20),
+                    if (_error != null) ...[
+                      Text(_error!),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: _busy ? null : _load,
+                        child: const Text('Retry'),
                       ),
-                    ),
-                  if (!_retryRequired)
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() => _selected = null),
-                      child: const Text('Cancel selection'),
-                    ),
-                ],
-                if (_files.length > 1) ...[
-                  const SizedBox(height: 24),
-                  const Text(
-                    'Previous resumes',
-                    style: TextStyle(fontSize: 20),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final file in _files.skip(1)) ...[
-                    _file(file, current: false),
-                    const SizedBox(height: 12),
+                    ],
+                    if (_allowed) ...[
+                      if (_files.isNotEmpty)
+                        _file(_files.first, current: true)
+                      else
+                        const Text('You have not uploaded a resume yet.'),
+                      const SizedBox(height: 20),
+                      OutlinedButton.icon(
+                        onPressed: _busy || _retryRequired ? null : _choose,
+                        icon: const Icon(Icons.attach_file),
+                        label: Text(
+                          _selected == null
+                              ? 'Choose PDF'
+                              : 'Replace selected PDF',
+                        ),
+                      ),
+                      if (_selected != null) ...[
+                        const SizedBox(height: 12),
+                        Text('Selected: ${_selected!.name}'),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: _busy ? null : _save,
+                          child: Text(
+                            _retryRequired
+                                ? 'Retry same resume'
+                                : 'Save resume',
+                          ),
+                        ),
+                        if (_retryRequired)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: Text(
+                              'The request result is uncertain. Retry continues the same upload.',
+                            ),
+                          ),
+                        if (!_retryRequired)
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() => _selected = null),
+                            child: const Text('Cancel selection'),
+                          ),
+                      ],
+                      if (_files.length > 1) ...[
+                        const SizedBox(height: 24),
+                        const Text(
+                          'Previous resumes',
+                          style: TextStyle(fontSize: 20),
+                        ),
+                        const SizedBox(height: 12),
+                        for (final file in _files.skip(1)) ...[
+                          _file(file, current: false),
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                    ],
                   ],
-                ],
-              ],
-            ],
-          ),
-        ),
+                ),
+              ),
       ),
     ),
   );

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/theme/jobmate_theme.dart';
 
 import 'compensation_offer.dart' show CompensationOffer;
@@ -210,7 +212,7 @@ class _EmployerStatusChangeFormState extends State<EmployerStatusChangeForm> {
             icon: busy
                 ? const SizedBox.square(
                     dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: LoadingIndicator(compact: true),
                   )
                 : const Icon(Icons.check_circle_outline, size: 18),
             label: Text(
@@ -327,7 +329,8 @@ class _EmployerStatusChangeFormState extends State<EmployerStatusChangeForm> {
                     : null,
               ),
             ),
-            if (busy) const LinearProgressIndicator(),
+            if (busy)
+              const LoadingProgress(label: 'Updating application status'),
           ],
         ],
         if (error != null && error != 'Keep the note within 2,000 characters.')

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'work_attendance_models.dart';
 import 'work_evidence_draft_controller.dart';
 import 'work_evidence_draft_page.dart';
@@ -373,10 +375,7 @@ class _WorkEvidenceQaPageState extends State<WorkEvidenceQaPage> {
             Text(
               'Confirmed real files: ${deps.coordinator.state.confirmedPaths.length} of ${widget.draft.files.length}.',
             ),
-          if (_busy)
-            const LinearProgressIndicator(
-              semanticsLabel: 'Real QA action in progress',
-            ),
+          if (_busy) const LoadingProgress(label: 'Real QA action in progress'),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text(

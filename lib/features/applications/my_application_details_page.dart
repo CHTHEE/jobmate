@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -210,6 +212,16 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
                     ? null
                     : () => moduleBack(context, AppRoutes.applications),
               ),
+        loadingLabel: repo.loading ? 'Loading application details' : null,
+        loadingLeading: kIsWeb
+            ? TextButton.icon(
+                onPressed: repo.responding
+                    ? null
+                    : () => moduleBack(context, AppRoutes.applications),
+                icon: const Icon(LucideIcons.arrowLeft, size: 18),
+                label: const Text('Back to Applications'),
+              )
+            : null,
         child: WorkspaceContent(
           maxWidth: 1040,
           centered: true,
@@ -237,9 +249,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
                     ),
                   ),
                 ),
-              if (repo.loading)
-                const Center(child: CircularProgressIndicator())
-              else if (repo.error != null)
+              if (repo.error != null)
                 ModuleState(
                   title: 'Unable to load application',
                   message: repo.error!,
@@ -423,7 +433,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (repo.responding) ...[
-            const LinearProgressIndicator(),
+            const LoadingProgress(label: 'Updating application'),
             const Text('Updating application…'),
           ],
           if (offerNotice != null) ...[
@@ -585,9 +595,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
       title: 'Compensation offer',
       leading: const ApplicationIconTile(LucideIcons.wallet),
       child: offer == null
-          ? const LinearProgressIndicator(
-              semanticsLabel: 'Loading compensation offer',
-            )
+          ? const LoadingProgress(label: 'Loading compensation offer')
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -642,7 +650,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
       child: repo.historyLoading
           ? const Column(
               children: [
-                LinearProgressIndicator(),
+                LoadingProgress(label: 'Updating application response'),
                 SizedBox(height: 12),
                 Text('Loading status history…'),
               ],

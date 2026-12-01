@@ -19,6 +19,7 @@ import '../navigation/workspace_destinations.dart';
 import 'responsive_layout.dart';
 import 'mobile_back_action.dart';
 import 'workspace_account_menu.dart';
+import 'loading_feedback.dart';
 
 const upcomingModules = <(String, IconData)>[];
 
@@ -44,12 +45,21 @@ class AppWorkspace extends StatelessWidget {
     this.showAccountMenu = true,
     this.navigationActionCounts = const {},
     this.applicantUnseen,
+    this.loadingLabel,
+    this.loadingLeading,
   });
   final String title;
   final Widget? titleWidget;
   final String path;
   final String role;
   final Widget child;
+  final String? loadingLabel;
+  final Widget? loadingLeading;
+
+  Widget get _destinationBody => switch (loadingLabel) {
+    final label? => PageLoading(label: label, leading: loadingLeading),
+    null => child,
+  };
   final List<Widget> actions;
   final Widget? leading;
   final ValueChanged<String>? onNavigate;
@@ -473,7 +483,7 @@ class AppWorkspace extends StatelessWidget {
                   width: sidebarWidth,
                   child: _sidebarDecoration(navigation(context)),
                 ),
-              Expanded(child: SafeArea(child: child)),
+              Expanded(child: SafeArea(child: _destinationBody)),
             ],
           ),
         );
@@ -523,6 +533,11 @@ class WorkspaceSidebarHost extends StatefulWidget {
   static bool isHosted(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_WorkspaceChromeScope>()?.enabled ??
       false;
+
+  static WorkspaceAccount? activeNativeAccountOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_AdminNavigationScope>()
+          ?.account;
 
   @override
   State<WorkspaceSidebarHost> createState() => _WorkspaceSidebarHostState();
@@ -672,6 +687,7 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
         path: widget.path,
         builder: (permissions) => _AdminNavigationScope(
           permissions: permissions,
+          account: account?.status == 'active' ? account : null,
           child: widget.child,
         ),
       );
@@ -913,12 +929,14 @@ class _AdminNavigationScope extends InheritedWidget {
   const _AdminNavigationScope({
     required this.permissions,
     required super.child,
+    this.account,
   });
   final Map<String, dynamic>? permissions;
+  final WorkspaceAccount? account;
 
   @override
   bool updateShouldNotify(_AdminNavigationScope oldWidget) =>
-      permissions != oldWidget.permissions;
+      permissions != oldWidget.permissions || account != oldWidget.account;
 }
 
 class _HostedWorkspaceContent extends StatelessWidget {
@@ -948,7 +966,7 @@ class _HostedWorkspaceContent extends StatelessWidget {
         child: Text('This workspace is unavailable to your account.'),
       );
     }
-    return SafeArea(child: workspace.child);
+    return SafeArea(child: workspace._destinationBody);
   }
 }
 
@@ -1678,15 +1696,15 @@ class _MobileAccountAvatarState extends State<_MobileAccountAvatar> {
       final client = Supabase.instance.client;
       final userId = client.auth.currentUser?.id;
       if (userId == null) return;
-      final row = await client
-          .from('users')
-          .select('name, profile_image_url')
-          .eq('user_id', userId)
-          .maybeSingle();
-      if (!mounted || client.auth.currentUser?.id != userId) return;
+      final account = await loadWorkspaceAccount(client, reuseFresh: true);
+      if (!mounted ||
+          account?.id != userId ||
+          client.auth.currentUser?.id != userId) {
+        return;
+      }
       setState(() {
-        _name = row?['name'] as String?;
-        _avatarUrl = row?['profile_image_url'] as String?;
+        _name = account?.name;
+        _avatarUrl = account?.avatarUrl;
       });
     } catch (_) {
       // Navigation remains available if the optional photo cannot load.

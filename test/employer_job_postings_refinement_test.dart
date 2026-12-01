@@ -242,7 +242,7 @@ void main() {
         MaterialApp(home: JobPostingsPage(repository: repo)),
       );
       await tester.pump();
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.bySemanticsLabel('Loading job postings'), findsOneWidget);
       expect(find.byType(PostingSummary), findsNothing);
       expect(find.text('No job postings yet'), findsNothing);
       pending.completeError(StateError('Fetch failed'));

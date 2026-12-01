@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../jobs/workplace_coordinates.dart';
 
 typedef DiscoveryPlace = ({
@@ -159,10 +161,7 @@ class _DiscoveryPlaceDialogState extends State<DiscoveryPlaceDialog> {
               counterText: '',
             ),
           ),
-          if (_loading)
-            const LinearProgressIndicator(
-              semanticsLabel: 'Searching locations',
-            ),
+          if (_loading) const LoadingProgress(label: 'Searching locations'),
           if (_message case final message?)
             Padding(
               padding: const EdgeInsets.only(top: 12),

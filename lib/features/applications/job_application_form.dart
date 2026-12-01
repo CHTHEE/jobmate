@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../profile/resume_repository.dart';
@@ -222,7 +224,7 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
         ] else if (!invalidSession) ...[
           if (unavailable case final reason? when reason != error) Text(reason),
           if (loading)
-            const LinearProgressIndicator()
+            const LoadingStatus(label: 'Loading resume options')
           else if (resumeError != null) ...[
             Text('Unable to load resumes: $resumeError'),
             TextButton(
@@ -278,7 +280,6 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
               alignLabelWithHint: true,
             ),
           ),
-          if (busy) const LinearProgressIndicator(),
         ],
         if (error != null)
           Semantics(

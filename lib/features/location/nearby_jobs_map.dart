@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/theme/jobmate_theme.dart';
 import '../jobs/workplace_coordinates.dart';
 import 'nearby_job_results.dart';
@@ -550,9 +552,7 @@ class _NearbyJobsMapState extends State<NearbyJobsMap> {
                       if (!_ready)
                         const Align(
                           alignment: Alignment.topCenter,
-                          child: LinearProgressIndicator(
-                            semanticsLabel: 'Loading map',
-                          ),
+                          child: LoadingProgress(label: 'Loading map'),
                         ),
                     ],
                   ),

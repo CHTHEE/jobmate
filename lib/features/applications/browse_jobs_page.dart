@@ -8,6 +8,7 @@ import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../jobs/job_display.dart';
 import 'module2_repository.dart';
@@ -131,6 +132,9 @@ class _BrowseJobsPageState extends State<BrowseJobsPage>
             icon: const Icon(Icons.refresh),
           ),
         ],
+        loadingLabel: !repo.loaded && (repo.loading || repo.error == null)
+            ? 'Loading jobs'
+            : null,
         child: WorkspaceContent(
           scrollKey: const PageStorageKey('browse-jobs-scroll'),
           widthPolicy: ContentWidth.fluid,
@@ -236,9 +240,9 @@ class _BrowseJobsPageState extends State<BrowseJobsPage>
                 ),
               ],
               const SizedBox(height: JobMateTheme.space8),
-              if (!repo.loaded && (repo.loading || repo.error == null))
-                const WorkspaceLoadingRows(label: 'Loading jobs')
-              else if (repo.error != null)
+              if (repo.loaded && repo.loading)
+                const LoadingProgress(label: 'Refreshing jobs'),
+              if (repo.error != null)
                 ModuleState(
                   title: 'Unable to load jobs',
                   message: repo.error!,

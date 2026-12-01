@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import '../jobs/workplace_coordinates.dart';
@@ -585,7 +587,7 @@ class _WorkAssignmentCreationDialogState
       children: [
         const SizedBox.square(
           dimension: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: LoadingIndicator(compact: true),
         ),
         const SizedBox(width: 8),
         Flexible(
@@ -728,14 +730,14 @@ class _WorkAssignmentCreationDialogState
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (_busy && !saving)
-                          const LinearProgressIndicator(
-                            semanticsLabel: 'Creating or checking assignment',
+                          const LoadingProgress(
+                            label: 'Creating or checking assignment',
                           ),
                         if (candidatesReady &&
                             _candidate != null &&
                             _engagementLoading)
-                          const LinearProgressIndicator(
-                            semanticsLabel: 'Checking engagement status',
+                          const LoadingProgress(
+                            label: 'Checking engagement status',
                           ),
                         if (candidatesReady &&
                             _candidate != null &&
@@ -1169,8 +1171,8 @@ class _SaveAssignmentLabel extends StatelessWidget {
               SizedBox.square(
                 dimension: 16,
                 child: saving
-                    ? CircularProgressIndicator(
-                        strokeWidth: 2,
+                    ? LoadingIndicator(
+                        compact: true,
                         color: Theme.of(context).colorScheme.primary,
                       )
                     : null,

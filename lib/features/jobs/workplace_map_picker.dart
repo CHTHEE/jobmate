@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../shared/theme/jobmate_theme.dart';
@@ -273,7 +276,7 @@ class _WorkplaceMapPickerState extends State<_WorkplaceMapPicker> {
                         ),
                       )
                     else if (!_timedOut)
-                      const CircularProgressIndicator(),
+                      const LoadingStatus(label: 'Getting your location'),
                     const Positioned.fill(
                       child: IgnorePointer(
                         child: DecoratedBox(

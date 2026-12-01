@@ -5,6 +5,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -523,6 +525,13 @@ class SandboxPaymentsPageState extends State<SandboxPaymentsPage> {
             : null,
         navigationLocked: _working || _opening || _confirming,
         onNavigate: _navigate,
+        loadingLabel: _loading ? 'Loading payments' : null,
+        loadingLeading: _detailRoute
+            ? TextButton(
+                onPressed: _busy ? null : _back,
+                child: const Text('Payment history'),
+              )
+            : null,
         child: WorkspaceContent(
           maxWidth: 1120,
           centered: true,
@@ -547,9 +556,7 @@ class SandboxPaymentsPageState extends State<SandboxPaymentsPage> {
               ),
               _notice(),
               const SizedBox(height: 20),
-              if (_loading)
-                const Center(child: CircularProgressIndicator())
-              else if (_integrationPending)
+              if (_integrationPending)
                 _state(
                   'Payments are being connected',
                   'Verified assignments and payment history will appear here after the assignment and payment services are connected. Checkout is currently unavailable.',
@@ -567,7 +574,8 @@ class SandboxPaymentsPageState extends State<SandboxPaymentsPage> {
                       ),
                     ),
                   ),
-                if (_working || _opening) const LinearProgressIndicator(),
+                if (_working || _opening)
+                  const LoadingProgress(label: 'Updating payment status'),
                 if (_detail != null)
                   ..._details(_detail!)
                 else if (_assignments.isEmpty)

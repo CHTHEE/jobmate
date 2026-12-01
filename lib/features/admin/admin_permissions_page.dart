@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/loading_overlay.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -1101,7 +1103,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
 
   Widget _buildBody(BuildContext context) {
     if (_isLoading && _admins.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const PageLoading(label: 'Loading administrator permissions');
     }
 
     if (_errorMessage != null && _admins.isEmpty) {
@@ -1298,10 +1300,10 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
                                                 child: SizedBox(
                                                   width: 22,
                                                   height: 22,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                      ),
+                                                  child: LoadingIndicator(
+                                                    compact: true,
+                                                    label: 'Saving permissions',
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1471,7 +1473,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         titleWidget: const SizedBox.shrink(),
         path: AppRoutes.adminPermissions,
         role: 'administrator',
-        navigationLocked: _isBusy,
+        navigationLocked: _isUpdating,
         child: _buildBody(context),
       ),
     );

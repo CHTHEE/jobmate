@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/jobmate_theme.dart';
 import 'app_workspace.dart';
+import 'loading_feedback.dart';
 import 'responsive_layout.dart';
 
 class WorkspaceLoadingRows extends StatelessWidget {
@@ -16,6 +17,18 @@ class WorkspaceLoadingRows extends StatelessWidget {
     child: ExcludeSemantics(
       child: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              JobMateTheme.space16,
+              JobMateTheme.space8,
+              JobMateTheme.space16,
+              JobMateTheme.space4,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(label),
+            ),
+          ),
           for (final fraction in const [.75, .6, .7])
             Padding(
               padding: const EdgeInsets.symmetric(
@@ -63,10 +76,10 @@ class ActionButtonLabel extends StatelessWidget {
       spacing: JobMateTheme.space8,
       children: [
         if (loading)
-          const ExcludeSemantics(
-            child: SizedBox.square(
-              dimension: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
+          ExcludeSemantics(
+            child: LoadingIndicator(
+              compact: true,
+              color: DefaultTextStyle.of(context).style.color,
             ),
           ),
         Text(label),

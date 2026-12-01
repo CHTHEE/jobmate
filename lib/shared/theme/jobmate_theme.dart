@@ -211,6 +211,8 @@ abstract final class JobMateTheme {
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: darkTeal,
+        circularTrackColor: teal100,
+        strokeWidth: 3,
         linearTrackColor: teal100,
       ),
       chipTheme: base.chipTheme.copyWith(

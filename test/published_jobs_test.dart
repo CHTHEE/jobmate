@@ -173,7 +173,7 @@ void main() {
       MaterialApp(home: BrowseJobsPage(repository: repo)),
     );
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.bySemanticsLabel('Loading jobs'), findsOneWidget);
     pending.completeError(StateError('Service unavailable'));
     await tester.pumpAndSettle();
     expect(find.text('Unable to load jobs'), findsOneWidget);
@@ -189,6 +189,19 @@ void main() {
     expect(find.text('Flutter Developer'), findsOneWidget);
     expect(find.text('Actual Company'), findsOneWidget);
     expect(find.text('Salary not disclosed'), findsOneWidget);
+
+    final refresh = Completer<List<Map<String, dynamic>>>();
+    source.fetch = () => refresh.future;
+    final readsBeforeRefresh = source.calls;
+    await tester.tap(find.byTooltip('Refresh jobs'));
+    await tester.pump();
+    expect(find.bySemanticsLabel('Refreshing jobs'), findsOneWidget);
+    expect(find.bySemanticsLabel('Loading jobs'), findsNothing);
+    expect(find.text('Flutter Developer'), findsOneWidget);
+    expect(source.calls, readsBeforeRefresh + 1);
+    refresh.complete([publishedRow('real-id')]);
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Refreshing jobs'), findsNothing);
   });
 
   for (final width in [320.0, 1440.0]) {

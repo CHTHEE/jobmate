@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/auth_layout.dart';
 import '../../shared/navigation/app_routes.dart';
 
@@ -149,7 +151,7 @@ class _SuspendedAccountPageState extends State<SuspendedAccountPage> {
               ),
               const SizedBox(height: 8),
               if (_loadingHistory)
-                const Center(child: CircularProgressIndicator())
+                const LoadingStatus(label: 'Loading account status')
               else if (_historyError)
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

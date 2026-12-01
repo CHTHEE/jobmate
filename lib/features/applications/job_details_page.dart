@@ -10,6 +10,7 @@ import '../../shared/widgets/app_workspace.dart';
 import '../jobs/job_display.dart';
 import 'module2_repository.dart';
 import 'browse_job_card.dart' show EmploymentTypeBadge;
+import '../../shared/widgets/loading_feedback.dart';
 import 'module2_widgets.dart';
 import 'job_details_presentation.dart';
 import 'job_marketplace_format.dart';
@@ -258,6 +259,14 @@ class _JobDetailsPageState extends State<JobDetailsPage>
               icon: const Icon(Icons.refresh),
             ),
           ],
+          loadingLabel: repo.loading || (!repo.loaded && repo.error == null)
+              ? 'Loading job details'
+              : null,
+          loadingLeading: TextButton.icon(
+            onPressed: () => moduleBack(context, AppRoutes.browseJobs),
+            icon: const Icon(Icons.arrow_back),
+            label: Text('Back to ${origin.label}'),
+          ),
           child: WorkspaceContent(
             maxWidth: 1280,
             centered: true,
@@ -272,9 +281,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
                     label: Text('Back to ${origin.label}'),
                   ),
                 ),
-                if (repo.loading || (!repo.loaded && repo.error == null))
-                  const Center(child: CircularProgressIndicator())
-                else if (repo.error != null)
+                if (repo.error != null)
                   ModuleState(
                     title: 'Unable to load job',
                     message: repo.error!,
@@ -561,7 +568,7 @@ class _ApplyDemoFormState extends State<ApplyDemoForm> {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ),
-          if (busy) const LinearProgressIndicator(),
+          if (busy) const LoadingProgress(label: 'Preparing job application'),
         ],
       ],
     ),

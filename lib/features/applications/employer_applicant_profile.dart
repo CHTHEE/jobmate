@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/theme/jobmate_theme.dart';
 import '../jobs/job_display.dart';
 import '../chat/chat_application_button.dart';
@@ -506,8 +508,8 @@ class _ApplicantProfileDialogState extends State<_ApplicantProfileDialog> {
                   const Padding(
                     padding: EdgeInsets.all(24),
                     child: Center(
-                      child: CircularProgressIndicator(
-                        semanticsLabel: 'Loading applicant profile',
+                      child: LoadingIndicator(
+                        label: 'Loading applicant profile',
                       ),
                     ),
                   )

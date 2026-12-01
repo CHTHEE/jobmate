@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -1125,7 +1127,7 @@ class JobFormPageState extends State<JobFormPage> {
         const Divider(height: 1),
         Expanded(
           child: loading && !_creating
-              ? const Center(child: CircularProgressIndicator())
+              ? const LoadingStatus(label: 'Loading job posting')
               : SingleChildScrollView(
                   padding: EdgeInsets.all(compact ? 16 : 20),
                   child: Column(
@@ -1258,7 +1260,7 @@ class JobFormPageState extends State<JobFormPage> {
         children: [
           const SizedBox.square(
             dimension: 16,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: LoadingIndicator(compact: true),
           ),
           const SizedBox(width: 8),
           Flexible(
@@ -1523,7 +1525,6 @@ class JobFormPageState extends State<JobFormPage> {
                       ),
                     ],
                   ),
-                  if (aiFormatting) const LinearProgressIndicator(),
                   if (aiError != null)
                     Text(
                       aiError!,
@@ -1557,8 +1558,8 @@ class JobFormPageState extends State<JobFormPage> {
                 ],
               ),
             ),
-            if (busy && (aiFormatting || !aiConfirmationPending))
-              const LinearProgressIndicator(),
+            if (busy && !aiFormatting && !aiConfirmationPending)
+              const LoadingProgress(label: 'Saving job posting'),
           ],
         ),
       ),
@@ -1578,7 +1579,14 @@ class JobFormPageState extends State<JobFormPage> {
         ? null
         : BackButton(onPressed: busy ? null : _backToPostings),
     child: loading && !_creating
-        ? const Center(child: CircularProgressIndicator())
+        ? PageLoading(
+            label: 'Loading job posting',
+            leading: TextButton.icon(
+              onPressed: busy ? null : _backToPostings,
+              icon: const Icon(Icons.arrow_back, size: 18),
+              label: const Text('Back to Job Postings'),
+            ),
+          )
         : WorkspaceContent(
             widthPolicy: ContentWidth.detail,
             child: Column(

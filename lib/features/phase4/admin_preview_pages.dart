@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -66,30 +69,29 @@ class _AdminPreviewGateState extends State<AdminPreviewGate> {
       if (snapshot.data == true) return widget.child;
       return Scaffold(
         appBar: const ResponsivePageAppBar(title: Text('Administrator access')),
-        body: Center(
-          child: SingleChildScrollView(
-            padding: ResponsiveLayout.pagePadding(context),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (snapshot.connectionState != ConnectionState.done)
-                  const CircularProgressIndicator()
-                else
-                  ModuleState(
-                    title: snapshot.hasError
-                        ? 'Unable to verify administrator access'
-                        : 'Access denied',
-                    message: 'An active administrator account and the existing server access check are required. No UI role switch can grant access.',
-                    action: snapshot.hasError
-                        ? () => setState(() {
-                            access = load();
-                          })
-                        : null,
+        body: snapshot.connectionState != ConnectionState.done
+            ? const PageLoading(label: 'Checking administrator access')
+            : Center(
+                child: SingleChildScrollView(
+                  padding: ResponsiveLayout.pagePadding(context),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ModuleState(
+                        title: snapshot.hasError
+                            ? 'Unable to verify administrator access'
+                            : 'Access denied',
+                        message: 'An active administrator account and the existing server access check are required. No UI role switch can grant access.',
+                        action: snapshot.hasError
+                            ? () => setState(() {
+                                access = load();
+                              })
+                            : null,
+                      ),
+                    ],
                   ),
-              ],
-            ),
-          ),
-        ),
+                ),
+              ),
       );
     },
   );

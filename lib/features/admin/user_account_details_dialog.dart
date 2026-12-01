@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -535,7 +537,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
             child: SizedBox(
               height: 20,
               width: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: LoadingIndicator(compact: true),
             ),
           )
         else ...[
@@ -849,7 +851,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     if (_activityLoading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 16),
-        child: Center(child: CircularProgressIndicator()),
+        child: LoadingStatus(label: 'Loading account details'),
       );
     }
     final activity = _activity;
@@ -1176,7 +1178,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
         content: SizedBox(
           width: widget.sectioned ? 760 : 600,
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const LoadingStatus(label: 'Loading account activity')
               : widget.sectioned &&
                     !_scoringSessionInvalid &&
                     _error == null &&

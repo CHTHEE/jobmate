@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/theme/jobmate_theme.dart';
 import 'workplace_coordinates.dart';
 
@@ -272,8 +274,7 @@ class _WorkplacePlaceSearchFieldState extends State<WorkplacePlaceSearchField> {
           );
         },
       ),
-      if (_loading)
-        const LinearProgressIndicator(semanticsLabel: 'Searching for places'),
+      if (_loading) const LoadingProgress(label: 'Searching for places'),
       if (_message case final message?)
         Padding(
           padding: const EdgeInsets.only(top: 8),

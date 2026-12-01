@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'chat_attachment_models.dart';
 import 'chat_attachments.dart';
 import 'chat_download.dart';
@@ -84,8 +86,8 @@ class _ChatAttachmentCardState extends State<ChatAttachmentCard> {
                               );
                             }
                             if (!snapshot.hasData) {
-                              return const Center(
-                                child: CircularProgressIndicator(),
+                              return const LoadingStatus(
+                                label: 'Loading image',
                               );
                             }
                             return Center(
@@ -269,7 +271,7 @@ class _ChatAttachmentCardState extends State<ChatAttachmentCard> {
         ? const SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: LoadingIndicator(compact: true),
           )
         : Icon(
             Icons.download_outlined,

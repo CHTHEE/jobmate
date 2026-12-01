@@ -257,7 +257,7 @@ void main() {
     source.fetch = () => pending.future;
     await showPage(tester);
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.bySemanticsLabel('Loading applications'), findsOneWidget);
     pending.completeError(StateError('Unavailable'));
     await tester.pumpAndSettle();
     expect(find.text('Unable to load applications'), findsOneWidget);

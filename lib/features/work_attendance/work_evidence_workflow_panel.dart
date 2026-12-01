@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/mobile_back_action.dart';
 import 'work_attendance_models.dart';
 import 'work_evidence_draft_controller.dart';
@@ -139,7 +141,8 @@ class _WorkEvidenceWorkflowPanelState extends State<WorkEvidenceWorkflowPanel> {
                           'Review recorded.',
                         ].contains(controller.message))
                       Text(controller.message!),
-                    if (controller.busy) const LinearProgressIndicator(),
+                    if (controller.busy)
+                      const LoadingProgress(label: 'Updating work evidence'),
                     FilledButton(
                       onPressed:
                           !controller.current ||
@@ -326,7 +329,8 @@ class _WorkEvidenceWorkflowPanelState extends State<WorkEvidenceWorkflowPanel> {
                       ),
                     ],
                   ),
-              if (controller.loading) const LinearProgressIndicator(),
+              if (controller.loading)
+                const LoadingProgress(label: 'Loading work evidence'),
               if (controller.message != null &&
                   ![
                     'Evidence submitted.',
@@ -751,7 +755,8 @@ class _ReviewDialogState extends State<_ReviewDialog> {
                     ),
                   ],
                   if (c.message != null) Text(c.message!),
-                  if (c.busy) const LinearProgressIndicator(),
+                  if (c.busy)
+                    const LoadingProgress(label: 'Updating evidence review'),
                 ],
               ),
             ),

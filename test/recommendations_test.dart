@@ -1315,7 +1315,7 @@ void main() {
     applications.fetch = () => pending.future;
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     await tester.pump();
-    expect(find.text('Loading recommendations'), findsOneWidget);
+    expect(find.text('Loading recommendations...'), findsOneWidget);
     pending.completeError(StateError('offline'));
     await tester.pumpAndSettle();
     expect(find.text('Unable to check previous applications'), findsOneWidget);

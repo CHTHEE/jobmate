@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -343,7 +345,7 @@ class _UniversalSearchPageState extends State<UniversalSearchPage> {
           ),
         ),
         const SizedBox(height: 16),
-        if (_loading) const Center(child: CircularProgressIndicator()),
+        if (_loading) const LoadingStatus(label: 'Searching companies'),
         if (_error != null)
           WorkspaceCard(title: 'Unable to search', child: Text(_error!))
         else if (!_loading && _companies.isEmpty)

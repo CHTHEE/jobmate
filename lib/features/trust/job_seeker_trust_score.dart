@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import '../phase4/reputation_gateway.dart'
     show companyTrustReputationEligibilityEnabled;
@@ -361,7 +363,7 @@ class _JobSeekerTrustScoreContentState extends State<JobSeekerTrustScoreContent>
         body = const WorkspaceCard(
           title: 'Trust Score',
           subtitle: 'Private to your Job Seeker account.',
-          child: Center(child: CircularProgressIndicator()),
+          child: LoadingStatus(label: 'Loading Trust details'),
         );
       } else if (snapshot.hasError) {
         body = _error();

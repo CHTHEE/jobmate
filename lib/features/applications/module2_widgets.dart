@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,8 +6,10 @@ import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/navigation/workspace_session.dart';
 import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'module2_repository.dart';
@@ -57,6 +58,45 @@ class _Module2GateState extends State<Module2Gate>
     );
   }
 
+  Widget _checkingAccess(BuildContext context) {
+    const label = 'Checking account access';
+    final router = GoRouter.maybeOf(context);
+    final path =
+        widget.workspacePath ??
+        (router == null ? null : GoRouterState.of(context).uri.path);
+    final account = WorkspaceSidebarHost.activeNativeAccountOf(context);
+    final title = path == null
+        ? null
+        : workspaceDestinations(widget.role).values
+              .expand((destinations) => destinations)
+              .where((destination) => destination.$1 == path)
+              .firstOrNull
+              ?.$2;
+    if (WorkspaceSidebarHost.isHosted(context)) {
+      return const PageLoading(label: label);
+    }
+    if (account != null &&
+        account.role == widget.role &&
+        path != null &&
+        WorkspaceBranch.isHosted(context)) {
+      return AppWorkspace(
+        title: title ?? 'Account access',
+        path: path,
+        role: widget.role,
+        accountName: account.name,
+        accountAvatarUrl: account.avatarUrl ?? '',
+        child: const PageLoading(label: label),
+      );
+    }
+    return Scaffold(
+      backgroundColor: JobMateTheme.background,
+      appBar: router == null
+          ? null
+          : const ResponsivePageAppBar(title: Text('Account access')),
+      body: const SafeArea(child: PageLoading(label: label)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<bool>(
     future: access,
@@ -75,35 +115,7 @@ class _Module2GateState extends State<Module2Gate>
                   child: ExcludeFocus(excluding: checking, child: widget.child),
                 ),
               ),
-            if (checking && WorkspaceSidebarHost.isHosted(context))
-              const WorkspaceContent(
-                maxWidth: 720,
-                child: WorkspaceLoadingRows(label: 'Checking account access'),
-              )
-            else if (checking && kIsWeb && widget.workspacePath != null)
-              AppWorkspace(
-                title: 'Account access',
-                path: widget.workspacePath!,
-                role: widget.role,
-                child: const WorkspaceContent(
-                  maxWidth: 720,
-                  child: WorkspaceLoadingRows(label: 'Checking account access'),
-                ),
-              )
-            else if (checking)
-              Scaffold(
-                backgroundColor: JobMateTheme.background,
-                appBar: kIsWeb
-                    ? const ResponsivePageAppBar(title: SizedBox.shrink())
-                    : null,
-                body: SafeArea(
-                  child: Center(
-                    child: CircularProgressIndicator(
-                      semanticsLabel: 'Checking account access',
-                    ),
-                  ),
-                ),
-              ),
+            if (checking) _checkingAccess(context),
           ],
         );
       }

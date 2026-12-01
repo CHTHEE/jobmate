@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/jobmate_theme.dart';
+import 'loading_feedback.dart';
 import 'responsive_layout.dart';
 
 class AppStartupException implements Exception {
@@ -69,9 +70,7 @@ class _AppStartupState extends State<AppStartup> {
                       ),
                       const SizedBox(height: 24),
                       if (!snapshot.hasError) ...[
-                        const CircularProgressIndicator(),
-                        const SizedBox(height: 16),
-                        const Text('Starting JobMate…'),
+                        const LoadingStatus(label: 'Starting JobMate…'),
                       ] else ...[
                         const Text(
                           'JobMate could not start',

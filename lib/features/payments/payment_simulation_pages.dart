@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'application_payment_repository.dart';
 import 'payment_models.dart';
 import '../../shared/theme/jobmate_theme.dart';
@@ -82,9 +84,7 @@ class _SimulationCheckoutState extends State<SimulationCheckout> {
                   ),
                 ),
               if (!ready && !snapshot.hasError)
-                const LinearProgressIndicator(
-                  semanticsLabel: 'Loading payment methods',
-                )
+                const LoadingProgress(label: 'Loading payment methods')
               else if (snapshot.hasError) ...[
                 const Text('Could not load recipient details.'),
                 TextButton(
@@ -363,7 +363,7 @@ class _SimulatedPaymentProcessingPageState
                     ),
                     const SizedBox(height: 20),
                     if (_error == null) ...[
-                      const Center(child: CircularProgressIndicator()),
+                      const LoadingStatus(label: 'Loading payment status'),
                       const SizedBox(height: 20),
                       LinearProgressIndicator(value: fraction),
                       Text(

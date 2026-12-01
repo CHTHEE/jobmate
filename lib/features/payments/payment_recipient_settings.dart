@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import 'payment_simulation_gateway.dart';
 
@@ -80,7 +82,9 @@ class _PaymentRecipientSettingsState extends State<PaymentRecipientSettings> {
           return const Text('Sign in to manage payment details.');
         }
         if (snapshot.connectionState != ConnectionState.done) {
-          return const LinearProgressIndicator();
+          return const LoadingProgress(
+            label: 'Loading payment recipient settings',
+          );
         }
         if (snapshot.hasError) {
           return Column(
@@ -265,7 +269,10 @@ class _RecipientEditorState extends State<_RecipientEditor> {
                             : 'Enter a valid number.';
                       },
                     ),
-                    if (_busy) const LinearProgressIndicator(),
+                    if (_busy)
+                      const LoadingProgress(
+                        label: 'Saving payment recipient settings',
+                      ),
                     if (_error != null) Text(_error!),
                   ],
                 ),

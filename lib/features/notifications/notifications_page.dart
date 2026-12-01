@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/mobile_back_action.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'notifications_repository.dart';
@@ -165,7 +167,11 @@ class _NotificationsPageState extends State<NotificationsPage>
       }
       return Scaffold(
         appBar: ResponsivePageAppBar(title: const Text('Notifications')),
-        body: SafeArea(child: ResponsiveContent(maxWidth: 900, child: body)),
+        body: SafeArea(
+          child: repo.loading
+              ? const PageLoading(label: 'Loading notifications')
+              : ResponsiveContent(maxWidth: 900, child: body),
+        ),
       );
     },
   );
@@ -175,7 +181,7 @@ class _NotificationsPageState extends State<NotificationsPage>
         ? repo.notifications.where((item) => !item.read).toList()
         : repo.notifications;
     return repo.loading
-        ? const Center(child: CircularProgressIndicator())
+        ? const LoadingStatus(label: 'Loading notifications')
         : repo.error != null
         ? Center(
             child: Padding(
@@ -232,7 +238,7 @@ class _NotificationsPageState extends State<NotificationsPage>
                   trailing: repo.marking(item.id)
                       ? const SizedBox.square(
                           dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: LoadingIndicator(compact: true),
                         )
                       : item.read
                       ? const Icon(Icons.check, size: 18)

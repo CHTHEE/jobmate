@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/auth_layout.dart';
@@ -31,7 +33,7 @@ class _AdminInvitationGateState extends State<AdminInvitationGate>
   final _supabase = Supabase.instance.client;
 
   late Future<Map<String, dynamic>?> _invitationFuture;
-  late Future<Map<String, dynamic>> _accountFuture;
+  late Future<WorkspaceAccount> _accountFuture;
 
   @override
   void initState() {
@@ -54,7 +56,7 @@ class _AdminInvitationGateState extends State<AdminInvitationGate>
     });
   }
 
-  Future<Map<String, dynamic>> _loadAccount({bool reuseFresh = false}) async {
+  Future<WorkspaceAccount> _loadAccount({bool reuseFresh = false}) async {
     if (_supabase.auth.currentUser?.id != widget.userId) {
       throw StateError('The signed-in account has changed.');
     }
@@ -68,7 +70,7 @@ class _AdminInvitationGateState extends State<AdminInvitationGate>
       throw StateError('The signed-in account has changed.');
     }
 
-    return {'role': account.role, 'status': account.status};
+    return account;
   }
 
   Future<Map<String, dynamic>?> _loadInvitation() async {
@@ -108,12 +110,12 @@ class _AdminInvitationGateState extends State<AdminInvitationGate>
   }
 
   Widget _signedInPage() {
-    return FutureBuilder<Map<String, dynamic>>(
+    return FutureBuilder<WorkspaceAccount>(
       future: _accountFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+            body: PageLoading(label: 'Checking account status'),
           );
         }
 
@@ -122,25 +124,25 @@ class _AdminInvitationGateState extends State<AdminInvitationGate>
         }
 
         final account = snapshot.data!;
-        if (account['status'] == 'suspended') {
+        if (account.status == 'suspended') {
           return SuspendedAccountPage(
             key: ValueKey(widget.userId),
-            role: account['role'] as String? ?? '',
+            role: account.role,
             gateway: SupabaseSuspendedAccountGateway(_supabase, widget.userId),
             onRetry: _reload,
             onSignOut: _signOut,
           );
         }
-        if (account['status'] != 'active') {
+        if (account.status != 'active') {
           return _statusPage(
             'This account is not active. Contact JobMate support.',
           );
         }
-        if (account['role'] == 'administrator') {
+        if (account.role == 'administrator') {
           return AdminDashboardPage(email: widget.email);
         }
 
-        return HomePage(email: widget.email);
+        return HomePage(email: widget.email, account: account);
       },
     );
   }
@@ -183,7 +185,7 @@ class _AdminInvitationGateState extends State<AdminInvitationGate>
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+            body: PageLoading(label: 'Checking administrator invitation'),
           );
         }
 

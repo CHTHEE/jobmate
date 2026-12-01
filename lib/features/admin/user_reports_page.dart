@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -374,7 +376,8 @@ class _UserReportsPageState extends State<UserReportsPage> {
             ),
           ),
         ),
-        if (_targetLoading) const LinearProgressIndicator(),
+        if (_targetLoading)
+          const LoadingProgress(label: 'Searching report targets'),
         if (_targetOptions.isEmpty &&
             _targetQuery.text.trim().length >= 2 &&
             !_targetLoading &&
@@ -513,7 +516,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
         if (_loading)
           const Padding(
             padding: EdgeInsets.all(24),
-            child: Center(child: CircularProgressIndicator()),
+            child: LoadingStatus(label: 'Loading reports'),
           ),
         if (!_loading && _error == null)
           ResponsivePagination(
@@ -803,10 +806,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
                   ),
                 ),
                 const Divider(height: 1),
-                if (_loading)
-                  const LinearProgressIndicator(
-                    semanticsLabel: 'Loading reports',
-                  ),
+                if (_loading) const LoadingProgress(label: 'Loading reports'),
                 if (_error != null)
                   AdminQueueNotice(
                     icon: Icons.error_outline,
@@ -870,7 +870,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (_loading)
-              const CircularProgressIndicator()
+              const LoadingStatus(label: 'Loading report details')
             else ...[
               Text(_error ?? 'Report details are unavailable.'),
               TextButton(onPressed: _load, child: const Text('Retry')),
@@ -992,6 +992,9 @@ class _UserReportsPageState extends State<UserReportsPage> {
       title: widget.admin ? 'User Reports' : 'My Reports',
       path: path,
       role: role,
+      loadingLabel: _loading && _rows.isEmpty && _loadedOffset == null
+          ? 'Loading reports'
+          : null,
       child: widget.reportId != null
           ? _details()
           : widget.admin

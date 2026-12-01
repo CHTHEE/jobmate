@@ -554,7 +554,8 @@ void main() {
         home: ApplicationPaymentPage(role: 'employer', repository: repository),
       ),
     );
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Loading payments...'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     pending.completeError(Exception('offline'));
     await tester.pumpAndSettle();
     expect(

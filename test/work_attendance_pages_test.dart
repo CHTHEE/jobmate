@@ -541,7 +541,8 @@ void main() {
     source.workerRead = () => pending.future;
     await showPage(tester);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(banner, findsOneWidget);
+    expect(find.text('Loading assignments...'), findsOneWidget);
+    expect(banner, findsNothing);
     expect(empty, findsNothing);
     expect(find.byTooltip('Refresh assignments'), findsOneWidget);
     pending.completeError(Exception('offline'));

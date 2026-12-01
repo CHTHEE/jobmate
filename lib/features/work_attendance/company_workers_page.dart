@@ -106,6 +106,9 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
             icon: const Icon(Icons.refresh),
           ),
         ],
+        loadingLabel: _repository.loading && _repository.companyName == null
+            ? 'Loading company workers'
+            : null,
         child: WorkspaceContent(
           maxWidth: double.infinity,
           child: Column(
@@ -132,9 +135,7 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
                 ],
               ),
               const SizedBox(height: 16),
-              if (_repository.loading && _repository.companyName == null)
-                const _WorkersLoading()
-              else if (_repository.error != null)
+              if (_repository.error != null)
                 Semantics(
                   liveRegion: true,
                   child: ModuleState(
@@ -322,68 +323,6 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
       );
     },
   );
-}
-
-class _WorkersLoading extends StatelessWidget {
-  const _WorkersLoading();
-
-  @override
-  Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.outlineVariant;
-    Widget bar(double width) => Container(
-      width: width,
-      height: 9,
-      decoration: ShapeDecoration(color: color, shape: const StadiumBorder()),
-    );
-    Widget placeholder({required bool worker}) => Card.outlined(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            if (worker) ...[
-              CircleAvatar(backgroundColor: color),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
-              child: Wrap(
-                direction: Axis.vertical,
-                spacing: 10,
-                children: [bar(worker ? 140 : 46), bar(worker ? 96 : 56)],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    return Semantics(
-      liveRegion: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Loading company workers'),
-          const SizedBox(height: 12),
-          ExcludeSemantics(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ResponsiveGrid(
-                  minItemWidth: 108,
-                  spacing: 8,
-                  children: List.generate(3, (_) => placeholder(worker: false)),
-                ),
-                const SizedBox(height: 24),
-                for (var i = 0; i < 2; i++) ...[
-                  placeholder(worker: true),
-                  const SizedBox(height: 12),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _WorkersOverview extends StatelessWidget {

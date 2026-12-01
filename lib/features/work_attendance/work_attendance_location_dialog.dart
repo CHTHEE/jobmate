@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'work_attendance_location_service.dart';
 import 'work_attendance_models.dart';
 
@@ -78,7 +80,7 @@ class _WorkAttendanceLocationDialogState
                 'Your account changed. Close this dialog and reopen attendance.',
               )
             else if (_loading) ...[
-              const Center(child: CircularProgressIndicator()),
+              const LoadingStatus(label: 'Getting your location'),
               const SizedBox(height: 12),
               const Text(
                 'Requesting your current device location. '

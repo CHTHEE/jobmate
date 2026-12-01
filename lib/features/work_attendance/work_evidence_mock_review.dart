@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import 'work_attendance_models.dart';
 import 'work_evidence_repository.dart';
 
@@ -238,9 +240,7 @@ class _MockWorkEvidenceReviewPanelState
               ],
             ),
             if (_sending)
-              const LinearProgressIndicator(
-                semanticsLabel: 'Mock review in progress',
-              ),
+              const LoadingProgress(label: 'Mock review in progress'),
             if (_message != null)
               Semantics(liveRegion: true, child: Text(_message!)),
           ],

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/responsive_layout.dart';
 import 'company_review_gateway.dart';
 
@@ -109,7 +111,7 @@ class _CompanyLogoReviewDetailsState extends State<CompanyLogoReviewDetails> {
                     ),
                     const SizedBox(height: 16),
                     if (_loading)
-                      const Center(child: CircularProgressIndicator()),
+                      const LoadingStatus(label: 'Loading logo review'),
                     if (_error != null)
                       Text(
                         _error!,

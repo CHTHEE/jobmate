@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/widgets/loading_feedback.dart';
+
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/operational_records.dart';
@@ -387,7 +389,10 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
       title: 'Company Verification',
       path: AppRoutes.companyReviews,
       role: 'administrator',
-      navigationLocked: _busy,
+      loadingLabel: _loading && _requests.isEmpty && _offset == 0
+          ? 'Loading company reviews'
+          : null,
+      navigationLocked: _working || _confirming,
       child: SafeArea(
         child: Stack(
           children: [
@@ -410,8 +415,8 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
                       const Padding(
                         padding: EdgeInsets.all(JobMateTheme.space16),
                         child: Center(
-                          child: CircularProgressIndicator(
-                            semanticsLabel: 'Loading verification requests',
+                          child: LoadingIndicator(
+                            label: 'Loading verification requests',
                           ),
                         ),
                       )
@@ -473,9 +478,7 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              CircularProgressIndicator(),
-                              SizedBox(height: 16),
-                              Text('Saving company review...'),
+                              LoadingStatus(label: 'Saving company review...'),
                             ],
                           ),
                         ),
