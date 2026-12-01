@@ -8,6 +8,7 @@ import 'dashboard_content.dart';
 import '../company/company_membership_selection.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_destinations.dart';
+import '../../shared/navigation/workspace_session.dart';
 
 class HomePage extends StatefulWidget {
   final String email;
@@ -67,6 +68,7 @@ class _HomePageState extends State<HomePage> {
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : WorkspaceContent(
+                scrollKey: const PageStorageKey('home-dashboard-scroll'),
                 maxWidth:
                     _accountRole == 'job_seeker' || _accountRole == 'employer'
                     ? double.infinity
@@ -285,6 +287,16 @@ class _HomePageState extends State<HomePage> {
         }
       }
       if (!current()) return;
+      workspaceSession(client).observeAccess(
+        'account',
+        (role, profile['status']),
+      );
+      if (role == 'employer') {
+        workspaceSession(client).observeAccess(
+          'home-company',
+          (company?['company_id'], memberRole, company?['verification_status']),
+        );
+      }
       setState(() {
         _profile = profile;
         _accountRole = role;

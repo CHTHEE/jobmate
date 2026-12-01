@@ -1,5 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/navigation/workspace_session.dart';
+import 'company_management_gateway.dart';
+
 /// The review page has no direct table-write capability.
 abstract class CompanyReviewGateway {
   void checkSession();
@@ -80,6 +83,9 @@ class SupabaseCompanyReviewGateway implements CompanyReviewGateway {
       throw const FormatException(
         'Unable to confirm the review result. Refresh the queue.',
       );
+    }
+    if (reviewRpc == 'review_company_request') {
+      workspaceSession(client).invalidate(isAdminCompanyDirectoryKey);
     }
     return result as String;
   }

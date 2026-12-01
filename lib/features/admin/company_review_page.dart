@@ -5,7 +5,9 @@ import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/responsive_layout.dart';
+import 'admin_queue_notice.dart';
 import 'admin_record_presentation.dart';
 import 'company_rejection_dialog.dart';
 import 'company_review_details.dart';
@@ -24,6 +26,7 @@ class CompanyReviewPage extends StatefulWidget {
 class _CompanyReviewPageState extends State<CompanyReviewPage> {
   static const _pageSize = 20;
   late final CompanyReviewGateway _documentGateway;
+  final _queueScroll = ScrollController();
   late final CompanyReviewGateway _logoGateway =
       widget.logoGateway ??
       SupabaseCompanyLogoReviewGateway(Supabase.instance.client);
@@ -46,6 +49,12 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
         widget.gateway ??
         SupabaseCompanyReviewGateway(Supabase.instance.client);
     _loadRequests();
+  }
+
+  @override
+  void dispose() {
+    _queueScroll.dispose();
+    super.dispose();
   }
 
   String _message(Object error) {
@@ -166,6 +175,7 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
 
   void _changePage(int amount) {
     if (_busy || _offset + amount < 0 || (amount > 0 && !_hasMore)) return;
+    if (_queueScroll.hasClients) _queueScroll.jumpTo(0);
     setState(() {
       _offset += amount;
       _requests = [];
@@ -175,6 +185,7 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
 
   void _selectQueue(bool logo) {
     if (_busy || logo == _isLogo) return;
+    if (_queueScroll.hasClients) _queueScroll.jumpTo(0);
     setState(() {
       _isLogo = logo;
       _offset = 0;
@@ -185,51 +196,189 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
     _loadRequests();
   }
 
-  Widget _requestCard(Map<String, dynamic> request) => WorkspaceCard(
-    title: request['company_name'] as String? ?? 'Company application',
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _requestCard(Map<String, dynamic> request) {
+    final name = request['company_name'] as String? ?? 'Company application';
+    final snapshot = request['profile_snapshot'];
+    final metadata = [
+      if (snapshot is Map) ...[
+        for (final key in ['industry', 'location'])
+          if (snapshot[key] case final String value
+              when value.trim().isNotEmpty)
+            value.trim(),
+      ],
+    ];
+    final theme = Theme.of(context);
+    final identity = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        AdminRecordAvatar(name: name),
+        const SizedBox(width: JobMateTheme.space12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: theme.textTheme.titleMedium),
+              if (metadata.isNotEmpty) Text(metadata.join(' · ')),
+              const SizedBox(height: JobMateTheme.space4),
+              Text(
+                _isLogo
+                    ? 'Logo change request'
+                    : 'Document: ${request['original_name'] ?? 'Not available'}',
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final requestStatus = Wrap(
+      spacing: JobMateTheme.space12,
+      runSpacing: JobMateTheme.space4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        const OperationalStatus('Pending review', 'pending'),
         Text(
-          'Submitted: ${companySubmissionDate(context, request['submitted_at'])}',
+          'Submitted ${companySubmissionDate(context, request['submitted_at'])}',
+          style: theme.textTheme.bodySmall,
         ),
-        Text(
-          _isLogo
-              ? 'Company photo change'
-              : 'Document: ${request['original_name'] ?? 'Not available'}',
-        ),
-        const Align(
-          alignment: Alignment.centerLeft,
-          child: OperationalStatus('Pending review', 'pending'),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
+      ],
+    );
+
+    return Card.outlined(
+      margin: const EdgeInsets.only(bottom: JobMateTheme.space8),
+      child: Padding(
+        padding: const EdgeInsets.all(JobMateTheme.space16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            OutlinedButton.icon(
-              onPressed: _busy ? null : () => _showDetails(request),
-              icon: const Icon(Icons.fact_check_outlined),
-              label: const Text('View Details'),
+            LayoutBuilder(
+              builder: (context, box) {
+                final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+                if (box.maxWidth < 640 * scale) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      identity,
+                      const SizedBox(height: JobMateTheme.space8),
+                      requestStatus,
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: identity),
+                    const SizedBox(width: JobMateTheme.space16),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: box.maxWidth * .45),
+                      child: requestStatus,
+                    ),
+                  ],
+                );
+              },
             ),
-            AdminCompanyLink(
-              companyId: request['company_id'],
-              enabled: !_busy,
-            ),
-            FilledButton.tonal(
-              onPressed: _busy ? null : () => _review(request, approve: false),
-              child: const Text('Reject'),
-            ),
-            FilledButton.icon(
-              onPressed: _busy ? null : () => _review(request, approve: true),
-              icon: const Icon(Icons.check),
-              label: const Text('Approve'),
+            const Divider(height: JobMateTheme.space24),
+            Wrap(
+              spacing: JobMateTheme.space8,
+              runSpacing: JobMateTheme.space8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : () => _showDetails(request),
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: const Text('View Details'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _busy
+                      ? null
+                      : () => _review(request, approve: true),
+                  icon: const Icon(Icons.check),
+                  label: const Text('Approve'),
+                ),
+                FilledButton.tonal(
+                  onPressed: _busy
+                      ? null
+                      : () => _review(request, approve: false),
+                  child: const Text('Reject'),
+                ),
+                IntrinsicWidth(
+                  child: AdminCompanyLink(
+                    companyId: request['company_id'],
+                    enabled: !_busy,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
+
+  Widget _queueToolbar() {
+    final text = Theme.of(context).textTheme;
+    return Card.outlined(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(JobMateTheme.space16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: JobMateTheme.space8,
+              runSpacing: JobMateTheme.space8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ChoiceChip(
+                  label: const Text('Company documents'),
+                  selected: !_isLogo,
+                  onSelected: _busy ? null : (_) => _selectQueue(false),
+                ),
+                ChoiceChip(
+                  label: const Text('Logo changes'),
+                  selected: _isLogo,
+                  onSelected: _busy ? null : (_) => _selectQueue(true),
+                ),
+                Tooltip(
+                  message: 'Refresh verification queue',
+                  child: TextButton.icon(
+                    onPressed: _busy ? null : _loadRequests,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Refresh'),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: JobMateTheme.space24),
+            Wrap(
+              spacing: JobMateTheme.space12,
+              runSpacing: JobMateTheme.space4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  _isLogo
+                      ? 'Pending logo changes'
+                      : 'Pending company applications',
+                  style: text.titleMedium,
+                ),
+                if (!_loading && _error == null && _requests.isNotEmpty)
+                  Text(
+                    '${_requests.length} on this page',
+                    style: text.labelMedium,
+                  ),
+              ],
+            ),
+            const SizedBox(height: JobMateTheme.space4),
+            Text(
+              _isLogo
+                  ? 'Compare the current and proposed logo before deciding.'
+                  : 'Check the submitted profile and supporting PDF before deciding.',
+              style: text.bodyMedium,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -239,110 +388,78 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
       path: AppRoutes.companyReviews,
       role: 'administrator',
       navigationLocked: _busy,
-      actions: [
-        IconButton(
-          tooltip: 'Refresh verification queue',
-          onPressed: _busy ? null : _loadRequests,
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
       child: SafeArea(
         child: Stack(
           children: [
             ResponsiveContent(
-              maxWidth: 1200,
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : RefreshIndicator(
-                      onRefresh: _loadRequests,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: ResponsiveLayout.pagePadding(context),
-                        children: [
-                          const PageHeading(
-                            title: 'Company Verification',
-                            description: 'Review pending company documents and logo changes.',
-                          ),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 8,
-                            children: [
-                              ChoiceChip(
-                                label: const Text('Company documents'),
-                                selected: !_isLogo,
-                                onSelected: _busy
-                                    ? null
-                                    : (_) => _selectQueue(false),
-                              ),
-                              ChoiceChip(
-                                label: const Text('Logo changes'),
-                                selected: _isLogo,
-                                onSelected: _busy
-                                    ? null
-                                    : (_) => _selectQueue(true),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          Text(
-                            _isLogo
-                                ? 'Pending logo changes'
-                                : 'Pending company applications',
-                            style: Theme.of(context).textTheme.headlineSmall,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _isLogo
-                                ? 'Compare the current and proposed photo. Only approval replaces the company logo.'
-                                : 'Review the submitted details and private supporting PDF before making a decision.',
-                          ),
-                          const SizedBox(height: 20),
-                          if (_error != null) ...[
-                            Text(
-                              _error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            OutlinedButton(
-                              onPressed: _busy ? null : _loadRequests,
-                              child: const Text('Retry'),
-                            ),
-                          ] else if (_requests.isEmpty) ...[
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 24),
-                              child: Icon(Icons.task_alt, size: 48),
-                            ),
-                            Text(
-                              _isLogo
-                                  ? 'No logo changes are waiting on this page.'
-                                  : 'No company applications are waiting on this page.',
-                              textAlign: TextAlign.center,
-                            ),
-                          ] else
-                            ResponsiveGrid(
-                              minItemWidth: 410,
-                              maxColumns: 2,
-                              children: [
-                                for (final request in _requests)
-                                  _requestCard(request),
-                              ],
-                            ),
-                          const SizedBox(height: 20),
-                          if (_error == null || _offset > 0)
-                            ResponsivePagination(
-                              page: _offset ~/ _pageSize + 1,
-                              onPrevious: _busy || _offset == 0
-                                  ? null
-                                  : () => _changePage(-_pageSize),
-                              onNext: _busy || !_hasMore
-                                  ? null
-                                  : () => _changePage(_pageSize),
-                            ),
-                        ],
-                      ),
+              maxWidth: 1060,
+              child: RefreshIndicator(
+                onRefresh: _loadRequests,
+                child: ListView(
+                  controller: _queueScroll,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: ResponsiveLayout.pagePadding(context),
+                  children: [
+                    const PageHeading(
+                      title: 'Company Verification',
+                      description: 'Review supporting documents and company logo changes.',
                     ),
+                    _queueToolbar(),
+                    const SizedBox(height: JobMateTheme.space12),
+                    if (_loading)
+                      const Padding(
+                        padding: EdgeInsets.all(JobMateTheme.space16),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            semanticsLabel: 'Loading verification requests',
+                          ),
+                        ),
+                      )
+                    else if (_error != null)
+                      Card.outlined(
+                        margin: EdgeInsets.zero,
+                        child: AdminQueueNotice(
+                          icon: Icons.error_outline,
+                          title: 'Could not load the verification queue',
+                          description: _error!,
+                          action: OutlinedButton(
+                            onPressed: _busy ? null : _loadRequests,
+                            child: const Text('Retry'),
+                          ),
+                        ),
+                      )
+                    else if (_requests.isEmpty)
+                      Card.outlined(
+                        margin: EdgeInsets.zero,
+                        child: AdminQueueNotice(
+                          icon: _isLogo
+                              ? Icons.image_outlined
+                              : Icons.fact_check_outlined,
+                          title: _isLogo
+                              ? 'No logo changes are waiting on this page.'
+                              : 'No company applications are waiting on this page.',
+                          description: _offset > 0
+                              ? 'Go to the previous page to check earlier requests.'
+                              : _isLogo
+                              ? 'Submitted logo changes will appear here for review.'
+                              : 'Submitted company profiles and supporting documents will appear here for review.',
+                        ),
+                      )
+                    else
+                      for (final request in _requests) _requestCard(request),
+                    if (!_loading && (_hasMore || _offset > 0))
+                      ResponsivePagination(
+                        page: _offset ~/ _pageSize + 1,
+                        onPrevious: _busy || _offset == 0
+                            ? null
+                            : () => _changePage(-_pageSize),
+                        onNext: _busy || _error != null || !_hasMore
+                            ? null
+                            : () => _changePage(_pageSize),
+                      ),
+                  ],
+                ),
+              ),
             ),
             if (_working)
               const Positioned.fill(

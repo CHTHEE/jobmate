@@ -9,6 +9,7 @@ import 'my_applications_repository.dart';
 import '../jobs/workplace_coordinates.dart';
 import 'employer_applicants_repository.dart';
 import 'hiring_membership_source.dart';
+import '../../shared/navigation/workspace_session.dart';
 
 // Temporary diagnostics: never log raw exceptions, object paths or signed URLs.
 void debugPublishedLogo(String message) {
@@ -337,7 +338,7 @@ class PublishedJobsRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> load() async {
+  Future<void> load({bool reuseFresh = false}) async {
     if (_disposed) return;
     if (source.userId != _actorId) reset();
     if (loading) return;
@@ -349,38 +350,45 @@ class PublishedJobsRepository extends ChangeNotifier {
     final actor = source.userId;
     final generation = ++_generation;
     _deadlineRefresh?.cancel();
-    _jobs.clear();
     error = null;
-    loaded = false;
     loading = true;
+    final reader = source;
+    final memory = reader is SupabasePublishedJobsSource
+        ? workspaceSession(reader.client)
+        : null;
+    const key = ('job_seeker', 'published-jobs');
+    final cached = reuseFresh && !loaded
+        ? memory?.peek<PublishedJobsResult>(key)
+        : null;
+    if (cached != null) {
+      try {
+        _applyResult(cached);
+      } on Object {
+        memory?.invalidate((entry) => entry == key);
+      }
+    }
     notifyListeners();
     try {
       if (actor == null) throw StateError('Sign in to browse jobs.');
-      final result = await source.list();
+      final result = memory != null
+          ? await memory.read(
+              key,
+              reader.list,
+              freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
+            )
+          : await reader.list();
       if (_disposed || generation != _generation || source.userId != actor) {
         return;
       }
-      final ids = <Object>{};
-      final jobs = result.rows
-          .where((row) {
-            if (!requirePublished) return true;
-            final status = row['status'];
-            final id = row['job_id'];
-            // The published RPC may omit status. Honor an explicit non-published
-            // value instead of allowing the projection to normalize it.
-            return (status == null || status == 'published') &&
-                id is String &&
-                id.isNotEmpty &&
-                ids.add(id);
-          })
-          .map(BrowseJob.published)
-          .toList();
-      _catalogueComplete = result.total == jobs.length;
-      _jobs.addAll(jobs);
-      loaded = true;
+      if (!identical(cached, result) || !loaded) _applyResult(result);
     } catch (failure) {
       if (_disposed || generation != _generation || source.userId != actor) {
         return;
+      }
+      if (workspaceAccessDenied(failure) || failure is StateError) {
+        _jobs.clear();
+        loaded = false;
+        _catalogueComplete = false;
       }
       error = failure is StateError
           ? failure.message.toString()
@@ -398,6 +406,23 @@ class PublishedJobsRepository extends ChangeNotifier {
         }
       }
     }
+  }
+
+  void _applyResult(PublishedJobsResult result) {
+    final ids = <Object>{};
+    final jobs = result.rows.where((row) {
+      if (!requirePublished) return true;
+      final status = row['status'];
+      final id = row['job_id'];
+      // The published RPC can omit status. Reject explicit non-published rows.
+      return (status == null || status == 'published') &&
+          id is String && id.isNotEmpty && ids.add(id);
+    }).map(BrowseJob.published).toList();
+    _catalogueComplete = result.total == jobs.length;
+    _jobs
+      ..clear()
+      ..addAll(jobs);
+    loaded = true;
   }
 
   List<BrowseJob> searchJobs({
@@ -671,8 +696,7 @@ class Module2Repository extends ChangeNotifier {
   }
 
   void reset() {
-    _browse?.reset();
-    _myApplications?.reset();
+    resetWorkspaceReads();
     _saved.clear();
     _noteDrafts.clear();
     _applications.clear();
@@ -765,5 +789,10 @@ class Module2Repository extends ChangeNotifier {
       );
     }
     notifyListeners();
+  }
+
+  void resetWorkspaceReads() {
+    _browse?.reset();
+    _myApplications?.reset();
   }
 }

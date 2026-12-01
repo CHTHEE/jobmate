@@ -2,9 +2,13 @@ import 'dart:typed_data';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/navigation/workspace_session.dart';
 import '../company/company_logo.dart';
 import 'job_validation.dart';
 import 'job_ai_formatter.dart';
+
+(String, String, String) employerPostingsKey(String companyId) =>
+    ('employer', 'postings', companyId);
 
 class JobAccess {
   const JobAccess(this.company, this.message, {this.logo});
@@ -126,9 +130,15 @@ class JobPostingsRepository {
       'list_employer_job_postings',
       params: {'p_company_id': companyId},
     );
-    return (rows as List)
+    final postings = (rows as List)
         .map((row) => Map<String, dynamic>.from(row as Map))
         .toList();
+    if (postings.any(
+      (row) => row['company_id'] != null && row['company_id'] != companyId,
+    )) {
+      throw StateError('Posting company mismatch.');
+    }
+    return postings;
   }
 
   Future<Map<String, dynamic>> save(
@@ -163,7 +173,7 @@ class JobPostingsRepository {
     if (jobId == null) data['ai_assisted'] = data['ai_assisted'] == true;
     // The RPC scopes ownership and compares status atomically. Keep updates
     // partial: publishing from the list sends only the status field.
-    return await client
+    final saved = await client
         .rpc(
           'save_employer_job_posting',
           params: {
@@ -174,9 +184,14 @@ class JobPostingsRepository {
           },
         )
         .single();
+    if (client.auth.currentUser?.id == actor) {
+      _invalidateLists(companyId);
+    }
+    return saved;
   }
 
   Future<void> close(String jobId) async {
+    final actor = client.auth.currentUser?.id;
     final access = await loadAccess();
     if (!access.allowed) throw StateError(access.message!);
     await client.rpc(
@@ -185,6 +200,16 @@ class JobPostingsRepository {
         'p_company_id': access.company!['company_id'],
         'p_job_id': jobId,
       },
+    );
+    if (client.auth.currentUser?.id == actor) {
+      _invalidateLists(access.company!['company_id'] as String);
+    }
+  }
+
+  void _invalidateLists(String companyId) {
+    workspaceSession(client).invalidate(
+      (key) => key == employerPostingsKey(companyId) ||
+          key == ('job_seeker', 'published-jobs'),
     );
   }
 }

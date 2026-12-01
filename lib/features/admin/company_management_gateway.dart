@@ -1,4 +1,16 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../shared/navigation/workspace_session.dart';
+
+const adminCompanyDirectoryPageSize = 5;
+Object adminCompanyDirectoryKey(
+  String search,
+  String? verification,
+  String? restriction,
+) => ('administrator', 'company-directory', search, verification, restriction);
+
+bool isAdminCompanyDirectoryKey(Object key) =>
+    key is (String, String, String, String?, String?) &&
+    key.$1 == 'administrator' && key.$2 == 'company-directory';
 
 abstract interface class CompanyManagementGateway {
   Future<List<Map<String, dynamic>>> list({
@@ -53,9 +65,11 @@ class SupabaseCompanyManagementGateway implements CompanyManagementGateway {
           .select('*')
           .eq('user_id', actorId)
           .maybeSingle();
-      return client.auth.currentUser?.id == actorId &&
-          (profile?['can_manage_company_restrictions'] == true ||
-              profile?['can_manage_admin_permissions'] == true);
+      if (client.auth.currentUser?.id != actorId) return false;
+      final allowed = profile?['can_manage_company_restrictions'] == true ||
+          profile?['can_manage_admin_permissions'] == true;
+      workspaceSession(client).observeAccess('admin-company-restrictions', allowed);
+      return allowed;
     } catch (_) {
       return false;
     }
@@ -105,6 +119,7 @@ class SupabaseCompanyManagementGateway implements CompanyManagementGateway {
     String action,
     String reason,
   ) async {
+    final actor = client.auth.currentSession?.user.id;
     await client.rpc(
       'set_company_restriction',
       params: {
@@ -113,5 +128,8 @@ class SupabaseCompanyManagementGateway implements CompanyManagementGateway {
         'p_reason': reason,
       },
     );
+    if (client.auth.currentSession?.user.id == actor) {
+      workspaceSession(client).invalidate(isAdminCompanyDirectoryKey);
+    }
   }
 }

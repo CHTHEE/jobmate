@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_memory.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
@@ -49,8 +52,9 @@ class CompanyManagementPage extends StatefulWidget {
   State<CompanyManagementPage> createState() => _CompanyManagementPageState();
 }
 
-class _CompanyManagementPageState extends State<CompanyManagementPage> {
-  static const _pageSize = 5;
+class _CompanyManagementPageState extends State<CompanyManagementPage>
+    with RefreshOnWorkspaceReturn<CompanyManagementPage> {
+  static const _pageSize = adminCompanyDirectoryPageSize;
   final _searchController = TextEditingController();
   late final CompanyManagementGateway _gateway =
       widget.gateway ??
@@ -66,6 +70,9 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
   String? _verificationStatus;
   String? _restrictionStatus;
   int _filterRevision = 0;
+  WorkspaceView? _view;
+  Object? _visibleDirectoryKey;
+  bool _directoryLoadFailed = false;
   bool _loading = false, _loadingMore = false, _detailsLoading = false;
   bool _busy = false, _hasMore = false;
   bool _canManageRestrictions = false;
@@ -109,14 +116,26 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
   void initState() {
     super.initState();
     _selectedCompanyId = widget.companyId;
+    _view = WorkspaceViewScope.of(context);
+    final previous = _view?.fields;
+    if (previous is (String, String?, String?, String?)) {
+      _search = _searchController.text = previous.$1;
+      _verificationStatus = previous.$2;
+      _restrictionStatus = previous.$3;
+      _selectedCompanyId ??= previous.$4;
+    }
     _detailsLoading = _selectedCompanyId != null;
     _listController.addListener(_onListScroll);
     _configureScoring();
-    _load();
+    _load(reuseFresh: true);
   }
 
   @override
   void dispose() {
+    _view?.fields = (
+      _searchController.text.trim(), _verificationStatus,
+      _restrictionStatus, _selectedCompanyId,
+    );
     _searchDebounce?.cancel();
     _searchController.dispose();
     _listController
@@ -232,30 +251,74 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     if (_listController.position.extentAfter < 220) _loadMore();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({
+    bool reuseFresh = false,
+    bool keepDetails = false,
+  }) async {
     if (_scoringSessionInvalid) return;
     final generation = ++_requestGeneration;
+    final search = _search;
+    final verification = _verificationStatus;
+    final restriction = _restrictionStatus;
+    final key = adminCompanyDirectoryKey(search, verification, restriction);
     setState(() {
       _loading = true;
       _loadingMore = false;
       _error = null;
-      _detailsLoading = _selectedCompanyId != null;
-      _companies = [];
-      _hasMore = false;
+      _directoryLoadFailed = false;
+      _detailsLoading = _company == null && _selectedCompanyId != null;
+      if (_visibleDirectoryKey != key) {
+        _companies = [];
+        _hasMore = false;
+      }
     });
     try {
       // Directory access is read-only for every active Admin. Keep its
       // initial load independent from optional restriction permissions.
-      unawaited(_loadRestrictionPermission());
-      final rows = await _gateway
+      final restrictionAccess = _loadRestrictionPermission();
+      Future<List<Map<String, dynamic>>> fetch() => _gateway
           .list(
             limit: _pageSize + 1,
             offset: 0,
-            search: _search,
-            verificationStatus: _verificationStatus,
-            restrictionStatus: _restrictionStatus,
+            search: search,
+            verificationStatus: verification,
+            restrictionStatus: restriction,
           )
           .timeout(const Duration(seconds: 20));
+      final client = widget.gateway == null && widget.companyId == null
+          ? Supabase.instance.client
+          : null;
+      final memory = client == null ? null : workspaceSession(client);
+      final cached = memory?.peek<List<Map<String, dynamic>>>(key);
+      if (reuseFresh && cached != null && client != null) {
+        if (WorkspaceBranch.isHosted(context) &&
+            memory?.peek<List<Map<String, dynamic>>>(
+              key, maxAge: workspaceFreshness,
+            ) != null) {
+          setState(() {
+            _visibleDirectoryKey = key;
+            _companies = cached.take(_pageSize).toList();
+            _hasMore = cached.length > _pageSize;
+          });
+        }
+        if (!await verifyWorkspaceRole(client, 'administrator')) {
+          throw const AuthException('Administrator access required.');
+        }
+        if (!mounted || generation != _requestGeneration || !_sessionIsCurrent) {
+          return;
+        }
+        setState(() {
+          _visibleDirectoryKey = key;
+          _companies = cached.take(_pageSize).toList();
+          _hasMore = cached.length > _pageSize;
+        });
+      }
+      final rows = memory == null
+          ? await fetch()
+          : await memory.read(
+              key, fetch,
+              freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
+            );
       if (!mounted || generation != _requestGeneration) return;
       final companies = rows.take(_pageSize).toList();
       final requested = _selectedCompanyId;
@@ -265,20 +328,38 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
           (companies.isEmpty
               ? null
               : companies.first['company_id']?.toString());
+      final preserveDetails = keepDetails && requested == selected &&
+          selected != null && _company != null;
       setState(() {
+        _visibleDirectoryKey = key;
         _companies = companies;
         _hasMore = rows.length > _pageSize;
         _selectedCompanyId = selected;
-        _company = null;
-        _history = [];
-        _clearCompanyScoring();
-        _detailsError = null;
-        _detailsLoading = selected != null;
+        if (!preserveDetails) {
+          _company = null;
+          _history = [];
+          _clearCompanyScoring();
+          _detailsError = null;
+          _detailsLoading = selected != null;
+        }
       });
-      if (selected != null) await _loadCompanyDetails(selected);
-    } catch (_) {
+      if (selected != null) {
+        await _loadCompanyDetails(
+          selected, silent: preserveDetails, restrictionAccess: restrictionAccess,
+        );
+      }
+    } catch (error) {
       if (mounted && generation == _requestGeneration) {
         setState(() {
+          _directoryLoadFailed = true;
+          if (workspaceAccessDenied(error) || error is StateError) {
+            _companies = [];
+            _hasMore = false;
+            _company = null;
+            _history = [];
+            _selectedCompanyId = null;
+            _clearCompanyScoring();
+          }
           _error = 'We could not load company information. Please try again.';
           if (_selectedCompanyId != null && _company == null) {
             _detailsError =
@@ -293,6 +374,19 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
           if (_company == null) _detailsLoading = false;
         });
       }
+    }
+  }
+
+  @override
+  void refreshOnReturn() {
+    if (widget.gateway != null || widget.companyId != null ||
+        _companies.length > _pageSize || _loading || _loadingMore || _busy) {
+      return;
+    }
+    final key = adminCompanyDirectoryKey(_search, _verificationStatus, _restrictionStatus);
+    if (workspaceSession(Supabase.instance.client)
+          .peek<List<Map<String, dynamic>>>(key, maxAge: workspaceFreshness) == null) {
+      unawaited(_load(keepDetails: true));
     }
   }
 
@@ -359,7 +453,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     await _load();
   }
 
-  Future<void> _loadCompanyDetails(String companyId) async {
+  Future<void> _loadCompanyDetails(
+    String companyId, {
+    bool silent = false,
+    Future<bool>? restrictionAccess,
+  }) async {
     if (_scoringSessionInvalid) return;
     final generation = ++_detailGeneration;
     bool isCurrent() =>
@@ -370,14 +468,15 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
         (_scoringSessionSource == null ||
             _scoringSessionSource!.currentUserId == _scoringActorId);
     setState(() {
-      _detailsLoading = true;
+      _detailsLoading = !silent;
       _detailsError = null;
     });
     try {
-      final canManage = await _gateway.canManageRestrictions().timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => false,
-      );
+      final canManage = await (restrictionAccess ??
+          _gateway.canManageRestrictions().timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => false,
+          ));
       if (!isCurrent()) return;
       final company = canManage
           ? await _gateway
@@ -399,16 +498,19 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
         _canManageRestrictions = canManage;
         _detailsError = null;
       });
-      if (_scoringEnabled) {
+      if (_scoringEnabled && !silent) {
         unawaited(_loadCompanyReputation(companyId));
         unawaited(_loadCompanyActivity(companyId));
         unawaited(_loadCompanyTrust(companyId));
       }
-    } catch (_) {
+    } catch (error) {
       if (isCurrent()) {
         setState(() {
-          _company = null;
-          _history = [];
+          if (!silent || workspaceAccessDenied(error) || error is StateError) {
+            _company = null;
+            _history = [];
+            _clearCompanyScoring();
+          }
           _detailsError = 'We could not load company details. Please retry.';
         });
       }
@@ -676,7 +778,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     }
   }
 
-  Future<void> _loadRestrictionPermission() async {
+  Future<bool> _loadRestrictionPermission() async {
     try {
       final canManage = await _gateway.canManageRestrictions().timeout(
         const Duration(seconds: 10),
@@ -685,9 +787,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
       if (mounted && !_scoringSessionInvalid) {
         setState(() => _canManageRestrictions = canManage);
       }
+      return canManage;
     } catch (error) {
       debugPrint('Company restriction permission lookup failed: $error');
       if (mounted) setState(() => _canManageRestrictions = false);
+      return false;
     }
   }
 
@@ -796,6 +900,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
                           MediaQuery.textScalerOf(context).scale(14) / 14;
                       final split = panes.maxWidth >= 760 * scale;
                       final list = Card.outlined(
+                        key: const PageStorageKey('admin-company-scroll'),
                         child: ListView(
                           key: const ValueKey('admin-company-list'),
                           controller: _listController,
@@ -878,7 +983,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
                                       TextButton(
                                         onPressed: _loadingMore || !_sessionIsCurrent
                                             ? null
-                                            : _companies.isEmpty
+                                            : _directoryLoadFailed
                                             ? _load
                                             : _loadMore,
                                         child: const Text('Retry'),

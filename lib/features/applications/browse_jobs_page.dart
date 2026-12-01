@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
@@ -34,18 +36,32 @@ class BrowseJobsPage extends StatefulWidget {
   State<BrowseJobsPage> createState() => _BrowseJobsPageState();
 }
 
-class _BrowseJobsPageState extends State<BrowseJobsPage> {
+class _BrowseJobsPageState extends State<BrowseJobsPage>
+    with RefreshOnWorkspaceReturn<BrowseJobsPage> {
   late final repo = (widget.repository ?? Module2Repository.session).browse;
   late final search = TextEditingController(text: widget.initialKeyword.trim());
   final location = TextEditingController();
   String type = '', arrangement = '', sort = 'Newest';
   bool savedOnly = false;
+  WorkspaceView? _view;
 
   @override
   void initState() {
     super.initState();
+    _view = WorkspaceViewScope.of(context);
+    final previous = _view?.fields;
+    if (previous is (String, String, String, String, String, bool)) {
+      if (widget.initialKeyword.isEmpty && widget.keywordRequest == null) {
+        search.text = previous.$1;
+      }
+      location.text = previous.$2;
+      type = previous.$3;
+      arrangement = previous.$4;
+      sort = previous.$5;
+      savedOnly = previous.$6;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) repo.load();
+      if (mounted) repo.load(reuseFresh: true);
     });
   }
 
@@ -61,10 +77,14 @@ class _BrowseJobsPageState extends State<BrowseJobsPage> {
 
   @override
   void dispose() {
+    _view?.fields = (search.text, location.text, type, arrangement, sort, savedOnly);
     search.dispose();
     location.dispose();
     super.dispose();
   }
+
+  @override
+  void refreshOnReturn() => repo.load(reuseFresh: true);
 
   void clear() => setState(() {
     search.clear();
@@ -105,6 +125,7 @@ class _BrowseJobsPageState extends State<BrowseJobsPage> {
           ),
         ],
         child: WorkspaceContent(
+          scrollKey: const PageStorageKey('browse-jobs-scroll'),
           widthPolicy: ContentWidth.fluid,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -208,7 +229,7 @@ class _BrowseJobsPageState extends State<BrowseJobsPage> {
                 ),
               ],
               const SizedBox(height: JobMateTheme.space8),
-              if (repo.loading || (!repo.loaded && repo.error == null))
+              if (!repo.loaded && (repo.loading || repo.error == null))
                 const Center(child: CircularProgressIndicator())
               else if (repo.error != null)
                 ModuleState(
@@ -216,8 +237,8 @@ class _BrowseJobsPageState extends State<BrowseJobsPage> {
                   message: repo.error!,
                   action: repo.load,
                   actionLabel: 'Retry',
-                )
-              else
+                ),
+              if (repo.loaded)
                 Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,

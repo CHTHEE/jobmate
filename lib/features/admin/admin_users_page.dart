@@ -10,6 +10,9 @@ import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_memory.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'user_account_details_dialog.dart';
 import 'admin_accounts_repository.dart';
@@ -33,8 +36,9 @@ class AdminUsersPage extends StatefulWidget {
   State<AdminUsersPage> createState() => _AdminUsersPageState();
 }
 
-class _AdminUsersPageState extends State<AdminUsersPage> {
-  static const _pageSize = 5;
+class _AdminUsersPageState extends State<AdminUsersPage>
+    with RefreshOnWorkspaceReturn<AdminUsersPage> {
+  static const _pageSize = adminUserDirectoryPageSize;
   final _supabase = Supabase.instance.client;
   final _actorId = Supabase.instance.client.auth.currentUser?.id;
   final _scrollController = ScrollController();
@@ -67,10 +71,19 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   bool _hasMore = false;
   String? _error;
   String? _pageError;
+  WorkspaceView? _view;
 
   @override
   void initState() {
     super.initState();
+    _view = WorkspaceViewScope.of(context);
+    final previous = _view?.fields;
+    if (previous is (String, String, String, String?)) {
+      _search = _searchController.text = previous.$1;
+      _role = previous.$2;
+      _status = previous.$3;
+      _selectedUserId = previous.$4;
+    }
     _scrollController.addListener(_onScroll);
     if (_actorId != null) {
       _authSubscription = _supabase.auth.onAuthStateChange.listen((event) {
@@ -92,11 +105,12 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       });
     }
     _loadAccountManagementPermission();
-    _loadUsers();
+    _loadUsers(reuseFresh: true);
   }
 
   @override
   void dispose() {
+    _view?.fields = (_searchController.text.trim(), _role, _status, _selectedUserId);
     _searchDebounce?.cancel();
     unawaited(_authSubscription?.cancel());
     _scrollController
@@ -133,10 +147,11 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           .eq('user_id', actorId)
           .maybeSingle();
       if (!mounted || _supabase.auth.currentUser?.id != actorId) return;
+      final allowed = profile?['can_manage_user_accounts'] == true ||
+          profile?['can_manage_admin_permissions'] == true;
+      workspaceSession(_supabase).observeAccess('admin-user-management', allowed);
       setState(() {
-        _canManageAccounts =
-            profile?['can_manage_user_accounts'] == true ||
-            profile?['can_manage_admin_permissions'] == true;
+        _canManageAccounts = allowed;
         _permissionLoaded = true;
       });
     } catch (error) {
@@ -151,7 +166,11 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     }
   }
 
-  Future<void> _loadUsers({bool loadMore = false}) async {
+  Future<void> _loadUsers({
+    bool loadMore = false,
+    bool reuseFresh = false,
+    bool keepPhotos = false,
+  }) async {
     if (_loading || _loadingMore || (loadMore && !_hasMore)) return;
     final generation = loadMore ? _requestGeneration : ++_requestGeneration;
     final offset = loadMore ? _nextOffset : 0;
@@ -170,13 +189,47 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           _actorId != null && _supabase.auth.currentUser?.id != _actorId) {
         throw StateError('Your signed-in account has changed.');
       }
-      final result = await _directory.fetchPage(
-        role: _role == 'all' ? null : _role,
-        status: _status == 'all' ? null : _status,
-        search: _search,
+      final role = _role == 'all' ? null : _role;
+      final status = _status == 'all' ? null : _status;
+      final search = _search;
+      final key = adminUserDirectoryKey(role, status, search);
+      Future<AdminAccountsPage> fetch() => _directory.fetchPage(
+        role: role,
+        status: status,
+        search: search,
         limit: _pageSize,
         offset: offset,
       );
+      final memory = widget.directoryRepository == null && !loadMore
+          ? workspaceSession(_supabase)
+          : null;
+      final cached = memory?.peek<AdminAccountsPage>(key);
+      if (reuseFresh && cached != null) {
+        final fresh = memory?.peek<AdminAccountsPage>(
+          key, maxAge: workspaceFreshness,
+        );
+        if (fresh != null && WorkspaceBranch.isHosted(context)) {
+          setState(() {
+            _users = List.of(fresh.accounts);
+            _totalCount = fresh.totalCount;
+            _selectedUserId ??= _users.firstOrNull?['user_id']?.toString();
+          });
+        }
+        if (!await verifyWorkspaceRole(_supabase, 'administrator')) {
+          throw const AuthException('Administrator access required.');
+        }
+        if (!mounted || generation != _requestGeneration) return;
+        setState(() {
+          _users = List.of(cached.accounts);
+          _totalCount = cached.totalCount;
+        });
+      }
+      final result = memory == null
+          ? await fetch()
+          : await memory.read(
+              key, fetch,
+              freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
+            );
       if (!mounted || generation != _requestGeneration) return;
       if (_actorId != null && _supabase.auth.currentUser?.id != _actorId) {
         throw StateError('Your signed-in account has changed.');
@@ -190,7 +243,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       setState(() {
         _users = [if (loadMore) ..._users, ...added];
         if (!loadMore) {
-          _profileImages.value = const {};
+          if (!keepPhotos) _profileImages.value = const {};
           if (!_users.any(
             (user) => user['user_id']?.toString() == _selectedUserId,
           )) {
@@ -207,6 +260,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     } on PostgrestException catch (error) {
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
+        if (workspaceAccessDenied(error)) _clearDirectory();
         final message = error.code == 'PGRST202'
             ? 'The user directory is temporarily unavailable. Please try again later.'
             : 'We could not load user accounts. Please try again.';
@@ -220,6 +274,9 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       debugPrint('Admin users load failed: $error');
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
+        if (workspaceAccessDenied(error) || error is StateError) {
+          _clearDirectory();
+        }
         final message = error is StateError
             ? error.message.toString()
             : 'Unable to load user accounts. Please retry.';
@@ -237,6 +294,27 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
         });
       }
     }
+  }
+
+  @override
+  void refreshOnReturn() {
+    if (widget.directoryRepository != null || _nextOffset > _pageSize) return;
+    final key = adminUserDirectoryKey(
+      _role == 'all' ? null : _role, _status == 'all' ? null : _status, _search,
+    );
+    if (workspaceSession(_supabase).peek<AdminAccountsPage>(
+          key, maxAge: workspaceFreshness,
+        ) == null) {
+      unawaited(_loadUsers(keepPhotos: true));
+    }
+  }
+
+  void _clearDirectory() {
+    _users = [];
+    _profileImages.value = const {};
+    _totalCount = _nextOffset = 0;
+    _hasMore = false;
+    _selectedUserId = null;
   }
 
   Future<void> _loadProfileImages(
@@ -488,7 +566,12 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     );
   }
 
-  Widget _accountList({required bool split, Widget? heading}) => ListView(
+  Widget _accountList({required bool split, Widget? heading}) => KeyedSubtree(
+    key: const PageStorageKey('admin-accounts-scroll'),
+    child: _accountRows(split: split, heading: heading),
+  );
+
+  Widget _accountRows({required bool split, Widget? heading}) => ListView(
     key: const ValueKey('admin-accounts-list'),
     controller: _scrollController,
     physics: const AlwaysScrollableScrollPhysics(),
@@ -524,7 +607,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           ],
         ),
       ),
-      if (_loading) const LinearProgressIndicator(),
+      if (_loading && _users.isEmpty) const LinearProgressIndicator(),
       if (_error case final error?)
         Padding(
           padding: const EdgeInsets.all(JobMateTheme.space16),

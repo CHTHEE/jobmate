@@ -3,6 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_memory.dart';
+import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
@@ -19,31 +22,45 @@ class MyApplicationsPage extends StatefulWidget {
   State<MyApplicationsPage> createState() => _MyApplicationsPageState();
 }
 
-class _MyApplicationsPageState extends State<MyApplicationsPage> {
+class _MyApplicationsPageState extends State<MyApplicationsPage>
+    with RefreshOnWorkspaceReturn<MyApplicationsPage> {
   final search = TextEditingController();
   String tab = 'All', status = '', sort = 'Newest';
+  WorkspaceView? _view;
   @override
   void initState() {
     super.initState();
+    _view = WorkspaceViewScope.of(context);
+    final previous = _view?.fields;
+    if (previous is (String, String, String, String)) {
+      search.text = previous.$1;
+      tab = previous.$2;
+      status = previous.$3;
+      sort = previous.$4;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.repository.load();
+      if (mounted) widget.repository.load(reuseFresh: true);
     });
   }
 
   @override
   void dispose() {
+    _view?.fields = (search.text, tab, status, sort);
     search.dispose();
     super.dispose();
   }
 
   Future<void> navigate(String path, {Object? extra}) async {
-    if (path == AppRoutes.home) {
+    if (isWorkspaceRootPath(path)) {
       context.go(path);
       return;
     }
     await context.push<void>(path, extra: extra);
     if (mounted) await widget.repository.load();
   }
+
+  @override
+  void refreshOnReturn() => widget.repository.load(reuseFresh: true);
 
   void clear() => setState(() {
     search.clear();
@@ -75,6 +92,7 @@ class _MyApplicationsPageState extends State<MyApplicationsPage> {
           ),
         ],
         child: WorkspaceContent(
+          scrollKey: const PageStorageKey('my-applications-scroll'),
           maxWidth: double.infinity,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -89,7 +107,7 @@ class _MyApplicationsPageState extends State<MyApplicationsPage> {
                 'Track and manage your job applications in one place.',
               ),
               const SizedBox(height: 24),
-              if (repo.loading || (!repo.loaded && repo.error == null))
+              if (!repo.loaded && (repo.loading || repo.error == null))
                 const Center(child: CircularProgressIndicator())
               else if (repo.error != null)
                 ModuleState(
@@ -97,8 +115,8 @@ class _MyApplicationsPageState extends State<MyApplicationsPage> {
                   message: repo.error!,
                   action: repo.load,
                   actionLabel: 'Retry',
-                )
-              else ...[
+                ),
+              if (repo.loaded) ...[
                 _ApplicationCounts(
                   total: repo.applications.length,
                   completed: repo.applications

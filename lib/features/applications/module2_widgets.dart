@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/theme/jobmate_theme.dart';
+import '../../shared/navigation/workspace_session.dart';
+import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/mobile_back_action.dart';
@@ -25,21 +27,15 @@ class Module2Gate extends StatefulWidget {
   State<Module2Gate> createState() => _Module2GateState();
 }
 
-class _Module2GateState extends State<Module2Gate> {
+class _Module2GateState extends State<Module2Gate>
+    with RefreshOnWorkspaceReturn<Module2Gate> {
   late Future<bool> access = load();
+
+  @override
+  void refreshOnReturn() => setState(() => access = load());
   Future<bool> load() async {
     if (widget.checkAccess != null) return widget.checkAccess!();
-    final client = Supabase.instance.client;
-    final id = client.auth.currentUser?.id;
-    if (id == null) return false;
-    final account = await client
-        .from('users')
-        .select('role, status')
-        .eq('user_id', id)
-        .single();
-    return client.auth.currentUser?.id == id &&
-        account['role'] == widget.role &&
-        account['status'] == 'active';
+    return verifyWorkspaceRole(Supabase.instance.client, widget.role);
   }
 
   @override

@@ -52,9 +52,12 @@ import 'features/profile/verify_password_page.dart';
 import 'features/notifications/notifications_page.dart';
 import 'shared/navigation/app_routes.dart';
 import 'shared/navigation/app_page.dart';
+import 'shared/navigation/workspace_session.dart';
+import 'shared/navigation/workspace_branches.dart';
 import 'shared/theme/jobmate_theme.dart';
 import 'shared/widgets/jobmate_scroll_behavior.dart';
 import 'shared/widgets/app_startup.dart';
+import 'shared/widgets/app_workspace.dart' show WorkspaceSidebarHost;
 
 late final _AuthRouterRefresh _authRouterRefresh;
 late final GoRouter _appRouter;
@@ -88,6 +91,8 @@ Future<void> _initializeApp() async {
 
   await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
 
+  workspaceSession(Supabase.instance.client)
+      .addListener(Module2Repository.session.resetWorkspaceReads);
   _authRouterRefresh = _AuthRouterRefresh();
   _appRouter = createAppRouter(refreshListenable: _authRouterRefresh);
 }
@@ -98,29 +103,7 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
   final buildRecommendations = createRecommendationsDestination(
     Supabase.instance.client,
   );
-  return GoRouter(
-    initialLocation: AppRoutes.home,
-    refreshListenable: refreshListenable,
-    redirect: (context, state) {
-      final isSignedIn = Supabase.instance.client.auth.currentSession != null;
-      final path = state.uri.path;
-      final publicPaths = {
-        AppRoutes.home,
-        AppRoutes.signUp,
-        AppRoutes.verifyEmail,
-        AppRoutes.forgotPassword,
-        AppRoutes.terms,
-        AppRoutes.privacy,
-      };
-      final guestOnlyPaths = {AppRoutes.signUp, AppRoutes.verifyEmail};
-
-      if (!isSignedIn && !publicPaths.contains(path)) return AppRoutes.home;
-      if (isSignedIn && guestOnlyPaths.contains(path)) {
-        return AppRoutes.home;
-      }
-      return null;
-    },
-    routes: [
+  final routes = <RouteBase>[
       if (kDebugMode)
         _appRoute(chatRuntimeAcceptancePath, (_, _) => const ChatRuntimePage()),
       _appRoute(
@@ -578,9 +561,76 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
         AppRoutes.notifications,
         (context, state) => const NotificationsPage(),
       ),
+  ];
+  final branches = routes.whereType<GoRoute>()
+      .where((route) => _workspaceBranchPaths.contains(route.path))
+      .toList();
+  final client = Supabase.instance.client;
+  return GoRouter(
+    initialLocation: AppRoutes.home,
+    refreshListenable: refreshListenable,
+    redirect: (context, state) {
+      final isSignedIn = client.auth.currentSession != null;
+      final path = state.uri.path;
+      const publicPaths = {
+        AppRoutes.home,
+        AppRoutes.signUp,
+        AppRoutes.verifyEmail,
+        AppRoutes.forgotPassword,
+        AppRoutes.terms,
+        AppRoutes.privacy,
+      };
+      const guestOnlyPaths = {AppRoutes.signUp, AppRoutes.verifyEmail};
+      if (!isSignedIn && !publicPaths.contains(path)) return AppRoutes.home;
+      if (isSignedIn && guestOnlyPaths.contains(path)) return AppRoutes.home;
+      return null;
+    },
+    routes: [
+      StatefulShellRoute(
+        pageBuilder: (context, state, shell) => NoTransitionPage<void>(
+          key: state.pageKey,
+          child: WorkspaceSidebarHost(
+            memory: workspaceSession(client),
+            path: state.uri.path,
+            child: shell,
+          ),
+        ),
+        navigatorContainerBuilder: (context, shell, children) =>
+            WorkspaceBranches(
+              index: shell.currentIndex,
+              children: children,
+              liveOnly: {
+                for (var i = 0; i < branches.length; i++)
+                  if (_liveWorkspacePaths.contains(branches[i].path)) i,
+              },
+            ),
+        branches: [
+          for (final route in branches) StatefulShellBranch(routes: [route]),
+        ],
+      ),
+      ...routes.where((route) => !branches.contains(route)),
     ],
   );
 }
+
+// These sensitive queues retain their existing reload-on-entry behavior.
+const _liveWorkspacePaths = {
+  AppRoutes.adminPermissions,
+  AppRoutes.companyReviews,
+  AppRoutes.adminReports,
+  AppRoutes.adminDisputes,
+};
+
+const _workspaceBranchPaths = {
+  AppRoutes.home,
+  AppRoutes.browseJobs,
+  AppRoutes.applications,
+  AppRoutes.jobPostings,
+  AppRoutes.adminUsers,
+  AppRoutes.adminCompanies,
+  AppRoutes.adminJobModeration,
+  ..._liveWorkspacePaths,
+};
 
 @visibleForTesting
 Widget Function() createRecommendationsDestination(SupabaseClient client) {
@@ -607,7 +657,20 @@ GoRoute _appRoute(
   return GoRoute(
     path: path,
     onExit: onExit,
-    pageBuilder: (context, state) => appPage(state, buildPage(context, state)),
+    pageBuilder: (context, state) {
+      final child = buildPage(context, state);
+      if (_workspaceBranchPaths.contains(path)) {
+        return appPage(
+          state,
+          SessionWorkspacePage(
+            memory: workspaceSession(Supabase.instance.client),
+            path: path,
+            child: child,
+          ),
+        );
+      }
+      return appPage(state, child);
+    },
   );
 }
 

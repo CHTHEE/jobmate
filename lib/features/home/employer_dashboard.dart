@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -195,7 +196,7 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
         return;
       }
       setState(() => _access = access);
-      unawaited(_loadPostings());
+      unawaited(_loadPostings(reuseFresh: true));
       _loadWork(replace: true);
     } catch (_) {
       if (_current && _scope == scope) {
@@ -206,20 +207,34 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
     }
   }
 
-  Future<void> _loadPostings({bool replace = false}) async {
+  Future<void> _loadPostings({
+    bool replace = false,
+    bool reuseFresh = false,
+  }) async {
     if (!_authorized || (_loadingPostings && !replace)) return;
     final company = _companyId!;
     final scope = _scope;
     final request = ++_postingRequest;
+    final client = widget.client;
+    final memory = client != null && widget.createData == null
+        ? workspaceSession(client)
+        : null;
+    final key = employerPostingsKey(company);
     bool current() =>
         _authorized && _scope == scope && _postingRequest == request;
     setState(() {
       _loadingPostings = true;
-      _postings = null;
+      _postings ??= memory?.peek<List<Map<String, dynamic>>>(key);
       _postingError = null;
     });
     try {
-      final rows = await _data!.listPostings(company);
+      final rows = memory == null
+          ? await _data!.listPostings(company)
+          : await memory.read(
+              key,
+              () => _data!.listPostings(company),
+              freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
+            );
       if (!current()) return;
       if (rows.any(
         (row) => row['company_id'] != null && row['company_id'] != company,
@@ -227,9 +242,14 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
         throw StateError('Posting company mismatch');
       }
       setState(() => _postings = rows);
-    } catch (_) {
+    } catch (error) {
       if (current()) {
-        setState(() => _postingError = 'Company postings could not be loaded.');
+        setState(() {
+          if (workspaceAccessDenied(error) || error is StateError) {
+            _postings = null;
+          }
+          _postingError = 'Company postings could not be loaded.';
+        });
       }
     } finally {
       if (current()) setState(() => _loadingPostings = false);

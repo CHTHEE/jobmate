@@ -1,4 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../shared/navigation/workspace_session.dart';
+import 'admin_accounts_repository.dart';
 
 import 'user_membership_details.dart';
 
@@ -88,5 +90,6 @@ class SupabaseUserManagementGateway implements UserManagementGateway {
         'Unable to confirm the saved account status.',
       );
     }
+    workspaceSession(client).invalidate(isAdminUserDirectoryKey);
   }
 }

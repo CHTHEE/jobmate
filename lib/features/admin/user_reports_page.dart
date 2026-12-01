@@ -3,11 +3,24 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
+import 'admin_queue_notice.dart';
+import 'admin_record_presentation.dart';
 import 'user_reports_gateway.dart';
+
+enum _ReportQueueOrder {
+  queue('Queue order'),
+  newest('Newest first'),
+  oldest('Oldest first');
+
+  const _ReportQueueOrder(this.label);
+  final String label;
+}
 
 class UserReportsPage extends StatefulWidget {
   const UserReportsPage({
@@ -32,6 +45,8 @@ class _UserReportsPageState extends State<UserReportsPage> {
   final _subject = TextEditingController(),
       _description = TextEditingController(),
       _targetQuery = TextEditingController();
+  final _queueSearch = TextEditingController();
+  final _queueScroll = ScrollController();
   List<Map<String, dynamic>> _rows = [], _history = [];
   List<Map<String, dynamic>> _targetOptions = [];
   Map<String, dynamic>? _report;
@@ -40,6 +55,9 @@ class _UserReportsPageState extends State<UserReportsPage> {
   bool _targetCompanies = false, _targetLoading = false;
   int _targetSearchGeneration = 0;
   int _offset = 0;
+  int? _loadedOffset;
+  String? _queueStatus, _queueCategory;
+  _ReportQueueOrder _queueOrder = _ReportQueueOrder.queue;
   bool _loading = true, _busy = false, _hasMore = false;
   bool _accountCanSubmit = false;
   bool get _canSubmit => _accountCanSubmit || widget.gateway != null;
@@ -69,6 +87,8 @@ class _UserReportsPageState extends State<UserReportsPage> {
     _subject.dispose();
     _description.dispose();
     _targetQuery.dispose();
+    _queueSearch.dispose();
+    _queueScroll.dispose();
     super.dispose();
   }
 
@@ -117,6 +137,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
         }
         setState(() {
           _rows = rows.take(_pageSize).toList();
+          _loadedOffset = _offset;
           _hasMore = rows.length > _pageSize;
           _report = null;
           _history = [];
@@ -514,6 +535,333 @@ class _UserReportsPageState extends State<UserReportsPage> {
     ),
   );
 
+  void _changeQueuePage(int pages) {
+    if (_loading) return;
+    if (_queueScroll.hasClients) _queueScroll.jumpTo(0);
+    setState(() => _offset += pages * _pageSize);
+    _load();
+  }
+
+  List<Map<String, dynamic>> _visibleQueueRows(
+    List<Map<String, dynamic>> pageRows,
+  ) {
+    final query = _queueSearch.text.trim().toLowerCase();
+    final filtered = pageRows.where((row) {
+      if (_queueStatus != null && row['status'] != _queueStatus) return false;
+      if (_queueCategory != null && row['category'] != _queueCategory) {
+        return false;
+      }
+      return [
+        row['subject'],
+        row['reporter_name'],
+        row['target_user_name'],
+        row['target_company_name'],
+        _label(row['category']),
+      ].whereType<String>().any((value) => value.toLowerCase().contains(query));
+    }).toList();
+    if (_queueOrder == _ReportQueueOrder.queue) return filtered;
+
+    DateTime? submitted(Map<String, dynamic> row) =>
+        DateTime.tryParse('${row['created_at']}');
+    // Keep server order for identical or missing timestamps.
+    final ordered = filtered.indexed.toList()
+      ..sort((a, b) {
+        final first = submitted(a.$2);
+        final second = submitted(b.$2);
+        if (first == null && second != null) return 1;
+        if (first != null && second == null) return -1;
+        if (first != null && second != null) {
+          final byDate = first.compareTo(second);
+          if (byDate != 0) {
+            return _queueOrder == _ReportQueueOrder.newest ? -byDate : byDate;
+          }
+        }
+        return a.$1.compareTo(b.$1);
+      });
+    return ordered.map((entry) => entry.$2).toList();
+  }
+
+  void _clearQueueFilters() => setState(() {
+    _queueSearch.clear();
+    _queueStatus = _queueCategory = null;
+    _queueOrder = _ReportQueueOrder.queue;
+  });
+
+  Widget _queueFilter<T>({
+    required String label,
+    required T initial,
+    required Map<T, String> options,
+    required ValueChanged<T> onChanged,
+  }) => ResponsiveFilter(
+    child: DropdownButtonFormField<T>(
+      key: ValueKey((label, initial)),
+      initialValue: initial,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label),
+      items: [
+        for (final option in options.entries)
+          DropdownMenuItem(
+            value: option.key,
+            child: Text(option.value, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: _loading
+          ? null
+          : (value) {
+              if (value != null) onChanged(value);
+            },
+    ),
+  );
+
+  Widget _adminReportRow(Map<String, dynamic> row) {
+    final theme = Theme.of(context);
+    final target = row['target_company_name'] ?? row['target_user_name'];
+    final reporter = row['reporter_name'];
+    final reportId = row['report_id'];
+    final submitted = DateTime.tryParse('${row['created_at']}');
+    final status = row['status'];
+    final summary = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (row['category'] != null)
+          Text(
+            adminRecordLabel(row['category']),
+            style: theme.textTheme.labelMedium,
+          ),
+        Text(
+          (row['subject'] ?? 'Report').toString(),
+          style: theme.textTheme.titleMedium,
+        ),
+        if (target is String && target.trim().isNotEmpty)
+          Text('Target: $target'),
+        if (reporter is String && reporter.trim().isNotEmpty)
+          Text('Submitted by $reporter'),
+        if (submitted != null)
+          Text(
+            adminRecordDate(context, submitted),
+            style: theme.textTheme.bodySmall,
+          ),
+      ],
+    );
+    final actions = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: JobMateTheme.space8,
+      runSpacing: JobMateTheme.space4,
+      children: [
+        if (status != null) OperationalStatus(adminRecordLabel(status), status),
+        FilledButton.tonalIcon(
+          onPressed: reportId is String
+              ? () => context.push('${AppRoutes.adminReports}/$reportId')
+              : null,
+          icon: const Icon(Icons.arrow_forward),
+          label: const Text('Review details'),
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.all(JobMateTheme.space16),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          if (box.maxWidth < 660 * scale) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                summary,
+                const SizedBox(height: JobMateTheme.space12),
+                actions,
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: summary),
+              const SizedBox(width: JobMateTheme.space16),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth * .45),
+                child: actions,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _adminDirectory() {
+    final pageRows = _loadedOffset == _offset
+        ? _rows
+        : <Map<String, dynamic>>[];
+    final visible = _visibleQueueRows(pageRows);
+    final text = Theme.of(context).textTheme;
+    final reportNoun = pageRows.length == 1 ? 'report' : 'reports';
+    final filters = [
+      _queueStatus != null,
+      _queueCategory != null,
+      _queueOrder != _ReportQueueOrder.queue,
+    ].where((selected) => selected).length;
+
+    return ResponsiveContent(
+      maxWidth: 1060,
+      child: ListView(
+        key: const ValueKey('user-reports-directory-scroll'),
+        controller: _queueScroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: ResponsiveLayout.pagePadding(context),
+        children: [
+          const PageHeading(
+            title: 'Report queue',
+            description: 'Review reported concerns and record the next step. Report outcomes are separate from restrictions and job moderation.',
+          ),
+          Card.outlined(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(JobMateTheme.space16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ExpandableFilterBar(
+                        search: TextField(
+                          controller: _queueSearch,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(
+                            labelText: 'Search this page',
+                            hintText: 'Subject, target or reporter',
+                            prefixIcon: Icon(Icons.search),
+                          ),
+                        ),
+                        activeCount: filters,
+                        onClear: _clearQueueFilters,
+                        filters: [
+                          _queueFilter<String>(
+                            label: 'Status',
+                            initial: _queueStatus ?? '',
+                            options: const {
+                              '': 'Any status',
+                              'open': 'Open',
+                              'investigating': 'Investigating',
+                              'information_requested': 'Information requested',
+                              'resolved': 'Resolved',
+                              'dismissed': 'Dismissed',
+                            },
+                            onChanged: (value) => setState(
+                              () => _queueStatus = value.isEmpty ? null : value,
+                            ),
+                          ),
+                          _queueFilter<String>(
+                            label: 'Report category',
+                            initial: _queueCategory ?? '',
+                            options: const {
+                              '': 'Any category',
+                              'account_safety': 'Account safety',
+                              'job_content': 'Job content',
+                              'company_conduct': 'Company conduct',
+                              'other': 'Other',
+                            },
+                            onChanged: (value) => setState(
+                              () =>
+                                  _queueCategory = value.isEmpty ? null : value,
+                            ),
+                          ),
+                          _queueFilter<_ReportQueueOrder>(
+                            label: 'Sort this page',
+                            initial: _queueOrder,
+                            options: {
+                              for (final order in _ReportQueueOrder.values)
+                                order: order.label,
+                            },
+                            onChanged: (value) =>
+                                setState(() => _queueOrder = value),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: JobMateTheme.space8),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        runSpacing: JobMateTheme.space4,
+                        spacing: JobMateTheme.space8,
+                        children: [
+                          Text(
+                            _error == null && _loadedOffset == _offset
+                                ? '${visible.length} of ${pageRows.length} $reportNoun on this page'
+                                : 'Search and filters apply to the current page.',
+                            style: text.bodySmall,
+                          ),
+                          TextButton.icon(
+                            onPressed: _loading ? null : _load,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Refresh'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                if (_loading)
+                  const LinearProgressIndicator(
+                    semanticsLabel: 'Loading reports',
+                  ),
+                if (_error != null)
+                  AdminQueueNotice(
+                    icon: Icons.error_outline,
+                    title: 'Report queue unavailable',
+                    description: _error!,
+                  )
+                else if (!_loading && pageRows.isEmpty)
+                  AdminQueueNotice(
+                    icon: Icons.inbox_outlined,
+                    title: 'No reports on this page',
+                    description: _offset > 0
+                        ? 'Go back a page to see earlier results.'
+                        : 'Reports you have permission to review will appear here.',
+                  )
+                else if (!_loading && visible.isEmpty)
+                  AdminQueueNotice(
+                    icon: Icons.search_off,
+                    title: 'No matching reports on this page',
+                    description:
+                        'Try a different search or clear the page filters.',
+                    action: TextButton(
+                      onPressed: _clearQueueFilters,
+                      child: const Text('Clear search and filters'),
+                    ),
+                  ),
+                if (_error == null)
+                  for (final (index, row) in visible.indexed) ...[
+                    if (index > 0) const Divider(height: 1),
+                    _adminReportRow(row),
+                  ],
+                if (_offset > 0 || _hasMore) ...[
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: JobMateTheme.space12,
+                    ),
+                    child: ResponsivePagination(
+                      page: _offset ~/ _pageSize + 1,
+                      onPrevious: _loading || _offset == 0
+                          ? null
+                          : () => _changeQueuePage(-1),
+                      onNext: _loading || _error != null || !_hasMore
+                          ? null
+                          : () => _changeQueuePage(1),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _details() {
     final report = _report;
     if (report == null) {
@@ -644,7 +992,11 @@ class _UserReportsPageState extends State<UserReportsPage> {
       title: widget.admin ? 'User Reports' : 'My Reports',
       path: path,
       role: role,
-      child: widget.reportId == null ? _directory() : _details(),
+      child: widget.reportId != null
+          ? _details()
+          : widget.admin
+          ? _adminDirectory()
+          : _directory(),
     );
   }
 }

@@ -10,6 +10,7 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'admin_internal_trust_permission_control.dart';
 import 'admin_internal_trust_permission_gateway.dart';
@@ -539,6 +540,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
           : enabled
           ? 'Invitation permission granted.'
           : 'Invitation permission revoked. Unaccepted invitations were revoked.';
+      workspaceSession(_supabase).reset();
     } on PostgrestException catch (error) {
       message = error.message;
     } on StateError catch (error) {
@@ -615,6 +617,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
           SupabaseAdminInternalTrustPermissionGateway(_supabase);
       await gateway.setPermission(targetUserId: targetUserId, canView: enabled);
       _checkSession();
+      workspaceSession(_supabase).reset();
     } catch (error) {
       message = internalTrustPermissionFailureMessage(error);
     } finally {
@@ -681,6 +684,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         params: {'p_target_user_id': targetUserId, 'p_can_manage': enabled},
       );
       _checkSession();
+      workspaceSession(_supabase).reset();
     } on PostgrestException catch (error) {
       message = error.code == '42501'
           ? 'You are not authorized to change delegated administrator access.'

@@ -1,6 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../profile/resume_repository.dart';
+import '../../shared/navigation/workspace_session.dart';
+import 'my_applications_repository.dart' show isMyApplicationsCacheKey;
 
 abstract class JobApplicationGateway {
   String? get actorId;
@@ -62,6 +64,7 @@ class SupabaseJobApplicationGateway implements JobApplicationGateway {
         'Unable to confirm submission. Refresh before retrying.',
       );
     }
+    workspaceSession(client).invalidate(isMyApplicationsCacheKey);
     return id;
   }
 }

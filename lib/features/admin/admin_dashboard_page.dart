@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -12,6 +14,9 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../phase4/phase4_store.dart';
 import 'admin_invitation_dialog.dart';
+import 'admin_accounts_repository.dart';
+import 'company_management_gateway.dart';
+import 'job_moderation_gateway.dart';
 
 typedef AdminDashboardSnapshot = ({
   Map<String, dynamic> permissions,
@@ -50,6 +55,8 @@ class _SupabaseDashboardSource implements AdminDashboardSource {
     if (data is! Map || data['isAdmin'] is! bool) {
       throw const FormatException('Invalid admin access response');
     }
+    final memory = workspaceSession(client);
+    memory.observeAccess('administrator-active', data['isAdmin']);
     if (data['isAdmin'] != true) return null;
     final superadmin = data['canManageAdminPermissions'];
     final invite = data['canInviteAdmins'];
@@ -65,6 +72,14 @@ class _SupabaseDashboardSource implements AdminDashboardSource {
               .eq('user_id', actor)
               .single();
     if (actorId != actor) return null;
+    memory.observeAccess(
+      'administrator-dashboard',
+      (superadmin, invite, profile?['can_view_internal_trust_scores'],
+        profile?['can_manage_company_restrictions'],
+        profile?['can_manage_user_accounts'], profile?['can_review_companies'],
+        profile?['can_manage_job_moderation'], profile?['can_manage_user_reports'],
+        profile?['can_manage_disputes']),
+    );
     final result = await client.rpc('get_admin_dashboard_summary');
     if (actorId != actor) return null;
     if (result is! List || result.length != 1 || result.single is! Map) {
@@ -145,7 +160,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final current = ModalRoute.isCurrentOf(context) ?? true;
+    final current = WorkspaceBranch.isVisible(context);
     if (current && !_routeWasCurrent && _snapshot != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _refreshVisible();
@@ -162,7 +177,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
   void _refreshVisible() {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
-        (ModalRoute.of(context)?.isCurrent ?? true)) {
+        WorkspaceBranch.isVisible(context)) {
       unawaited(_load());
     }
   }
@@ -197,17 +212,68 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
         _snapshot = result;
         _error = result == null ? 'Administrator access is required.' : null;
       });
-    } catch (_) {
+      final source = _source;
+      if (result != null && source is _SupabaseDashboardSource) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _source?.actorId != actor || revision != _revision ||
+              !WorkspaceBranch.isVisible(context)) return;
+          _warmDirectories(
+            source.client,
+            canModerate: result.permissions['can_manage_job_moderation'] == true,
+          );
+        });
+      }
+    } catch (error) {
       if (!mounted || revision != _revision || _source?.actorId != actor) {
         return;
       }
       setState(() {
-        _snapshot = null;
+        if (workspaceAccessDenied(error)) _snapshot = null;
         _error = 'The administrator workspace could not be loaded.';
       });
     } finally {
       if (mounted && revision == _revision) setState(() => _loading = false);
     }
+  }
+
+  void _warmDirectories(SupabaseClient client, {required bool canModerate}) {
+    final memory = workspaceSession(client);
+    unawaited(memory.warm('admin-directories', [
+      () async {
+        await memory.read(
+          adminUserDirectoryKey(null, null, ''),
+          () => SupabaseAdminAccountsRepository(client)
+              .fetchPage(
+                role: null,
+                status: null,
+                search: '',
+                limit: adminUserDirectoryPageSize,
+                offset: 0,
+              )
+              .timeout(const Duration(seconds: 20)),
+          freshFor: workspaceFreshness,
+        );
+      },
+      if (canModerate)
+        () async {
+          await memory.read(
+            adminModerationFirstPageKey,
+            () => SupabaseJobModerationGateway(client)
+                .list(status: null, limit: adminModerationPageSize + 1, offset: 0)
+                .timeout(const Duration(seconds: 20)),
+            freshFor: workspaceFreshness,
+          );
+        },
+      () async {
+        await memory.read(
+          adminCompanyDirectoryKey('', null, null),
+          () => SupabaseCompanyManagementGateway(client)
+              .list(limit: adminCompanyDirectoryPageSize + 1, offset: 0, search: '')
+              .timeout(const Duration(seconds: 20)),
+          freshFor: workspaceFreshness,
+        );
+      },
+    ]));
   }
 
   @override
@@ -231,6 +297,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
       showAccountMenu: true,
       navigationGroups: groups,
       child: WorkspaceContent(
+        scrollKey: const PageStorageKey('admin-dashboard-scroll'),
         maxWidth: double.infinity,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,7 +366,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
     registeredUsers: snapshot?.registeredUsers,
     pendingReviews: snapshot?.pendingCompanyReviews,
     administrators: snapshot?.administratorAccounts,
-    loading: _loading,
+    loading: _loading && snapshot == null,
   );
 
   Widget _buildTools(Map<String, dynamic>? permissions) {

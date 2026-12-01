@@ -111,8 +111,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
         _reputation = null;
       });
     });
-    _loadApplications();
-    _loadRecommendations();
+    unawaited(_loadDashboardApplications());
     _loadWork();
     _loadReputation();
   }
@@ -127,11 +126,16 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
     if (_current) unawaited(_data!.applications.load());
   }
 
-  Future<void> _loadRecommendations() async {
+  Future<void> _loadDashboardApplications() async {
+    await _data!.applications.load(reuseFresh: true);
+    if (_current) await _loadRecommendations(reuseFresh: true);
+  }
+
+  Future<void> _loadRecommendations({bool reuseFresh = false}) async {
     if (!_current || _loadingProfile) return;
     final data = _data!;
     setState(() => _loadingProfile = true);
-    unawaited(data.jobs.load());
+    unawaited(data.jobs.load(reuseFresh: reuseFresh));
     JobSeekerProfileData? profile;
     try {
       profile = await data.loadProfile(_actor!);

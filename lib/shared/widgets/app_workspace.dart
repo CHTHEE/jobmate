@@ -10,6 +10,9 @@ import '../../features/chat/chat_unread.dart';
 import '../../features/applications/applicant_unseen_controller.dart';
 import '../../features/search/universal_search_page.dart';
 import '../navigation/app_routes.dart';
+import '../navigation/workspace_branches.dart';
+import '../navigation/workspace_memory.dart';
+import '../navigation/workspace_session.dart';
 import 'auth_style.dart';
 import '../theme/jobmate_theme.dart';
 import '../navigation/workspace_destinations.dart';
@@ -87,6 +90,10 @@ class AppWorkspace extends StatelessWidget {
   Widget build(BuildContext context) {
     if ((role == 'administrator' || role == 'admin') &&
         navigationGroups == null) {
+      final shell = context.dependOnInheritedWidgetOfExactType<_SidebarScope>();
+      if (shell != null) {
+        return _buildWorkspace(context, adminWorkspaceDestinations(shell.permissions));
+      }
       return _AdminNavigationPermissions(
         builder: (permissions) =>
             _buildWorkspace(context, adminWorkspaceDestinations(permissions)),
@@ -449,12 +456,8 @@ class AppWorkspace extends StatelessWidget {
                 SizedBox(
                   key: const ValueKey('workspace-sidebar'),
                   width: JobMateTheme.sidebarWidth,
-                  child: DecoratedBox(
-                    decoration: const BoxDecoration(
-                      border: Border(
-                        right: BorderSide(color: JobMateTheme.divider),
-                      ),
-                    ),
+                  child: _SidebarAnchor(
+                    path: path,
                     child: navigation(context),
                   ),
                 ),
@@ -467,13 +470,168 @@ class AppWorkspace extends StatelessWidget {
   );
 }
 
+/// The desktop menu lives above the branch navigators. Each page keeps its
+/// existing AppBar, drawer, actions and SafeArea, and supplies a menu anchor.
+class WorkspaceSidebarHost extends StatefulWidget {
+  const WorkspaceSidebarHost({
+    super.key,
+    required this.memory,
+    required this.path,
+    required this.child,
+  });
+
+  final WorkspaceMemory memory;
+  final String path;
+  final Widget child;
+
+  @override
+  State<WorkspaceSidebarHost> createState() => _WorkspaceSidebarHostState();
+}
+
+class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
+  final _link = LayerLink();
+  final _placement = ValueNotifier<_SidebarPlacement?>(null);
+
+  @override
+  void dispose() {
+    _placement.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.memory,
+    builder: (context, _) {
+      final revision = widget.memory.revision;
+      return _AdminNavigationPermissions(
+        enabled: widget.path.startsWith('/admin-'),
+        location: widget.path,
+        revision: revision,
+        builder: (permissions) => _SidebarScope(
+          link: _link,
+          permissions: permissions,
+          revision: revision,
+          publish: (placement) {
+            if (mounted && placement.path == widget.path &&
+                placement.revision == widget.memory.revision) {
+              _placement.value = placement;
+            }
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              widget.child,
+              if (kIsWeb)
+                Positioned.fill(
+                  child: ValueListenableBuilder<_SidebarPlacement?>(
+                    valueListenable: _placement,
+                    builder: (context, placement, _) {
+                      if (placement == null || placement.revision != revision) {
+                        return const SizedBox.shrink();
+                      }
+                      return IgnorePointer(
+                        ignoring: placement.path != widget.path,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: CompositedTransformFollower(
+                            link: _link,
+                            showWhenUnlinked: false,
+                            child: SizedBox.fromSize(
+                              size: placement.size,
+                              child: Theme(
+                                data: JobMateTheme.apply(Theme.of(context)),
+                                child: _sidebarDecoration(placement.menu),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+typedef _SidebarPlacement = ({
+  String path, int revision, Size size, Widget menu,
+});
+
+class _SidebarScope extends InheritedWidget {
+  const _SidebarScope({
+    required this.link,
+    required this.permissions,
+    required this.revision,
+    required this.publish,
+    required super.child,
+  });
+  final LayerLink link;
+  final Map<String, dynamic>? permissions;
+  final int revision;
+  final ValueChanged<_SidebarPlacement> publish;
+
+  @override
+  bool updateShouldNotify(_SidebarScope oldWidget) =>
+      permissions != oldWidget.permissions || revision != oldWidget.revision;
+}
+
+class _SidebarAnchor extends StatelessWidget {
+  const _SidebarAnchor({required this.path, required this.child});
+
+  final String path;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final shell = context.dependOnInheritedWidgetOfExactType<_SidebarScope>();
+    if (shell == null) return _sidebarDecoration(child);
+    if (!WorkspaceBranch.isSelected(context)) return const SizedBox.expand();
+    return CompositedTransformTarget(
+      link: shell.link,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final placement = (
+            path: path,
+            revision: shell.revision,
+            size: constraints.biggest,
+            menu: child,
+          );
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) shell.publish(placement);
+          });
+          return const SizedBox.expand();
+        },
+      ),
+    );
+  }
+}
+
+Widget _sidebarDecoration(Widget child) => DecoratedBox(
+  decoration: const BoxDecoration(
+    border: Border(right: BorderSide(color: JobMateTheme.divider)),
+  ),
+  child: child,
+);
+
 /// Loads sidebar flags for the signed-in Admin. The invitation and
 /// permission-management flags come from the protected Edge access check;
 /// every protected route/RPC remains authorized by the backend.
 class _AdminNavigationPermissions extends StatefulWidget {
-  const _AdminNavigationPermissions({required this.builder});
+  const _AdminNavigationPermissions({
+    required this.builder,
+    this.enabled = true,
+    this.location,
+    this.revision = 0,
+  });
 
   final Widget Function(Map<String, dynamic>?) builder;
+  final bool enabled;
+  final String? location;
+  final int revision;
 
   @override
   State<_AdminNavigationPermissions> createState() =>
@@ -481,33 +639,79 @@ class _AdminNavigationPermissions extends StatefulWidget {
 }
 
 class _AdminNavigationPermissionsState
-    extends State<_AdminNavigationPermissions> {
+    extends State<_AdminNavigationPermissions> with WidgetsBindingObserver {
   String? _userId;
-  late Future<Map<String, dynamic>?> _permissions;
+  Map<String, dynamic>? _permissions;
   StreamSubscription<AuthState>? _authSubscription;
+  SupabaseClient? _client;
+  DateTime? _lastCheck;
+  bool _checking = false;
   var _generation = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     try {
       final client = Supabase.instance.client;
-      _userId = client.auth.currentUser?.id;
-      _permissions = _load(client, _userId, ++_generation);
+      _client = client;
+      _reload();
       _authSubscription = client.auth.onAuthStateChange.listen((_) {
-        if (!mounted) return;
-        _reload(client);
+        if (mounted) _reload(force: true);
       });
     } catch (_) {
       _userId = null;
-      _permissions = Future.value(null);
     }
   }
 
-  void _reload(SupabaseClient client) {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted &&
+        (ModalRoute.isCurrentOf(context) ?? true)) {
+      _reload();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _AdminNavigationPermissions oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.revision != oldWidget.revision) {
+      _permissions = null;
+      _lastCheck = null;
+      _checking = false;
+      _generation++;
+      _reload();
+    } else if (widget.location != oldWidget.location ||
+        widget.enabled != oldWidget.enabled) {
+      _reload();
+    }
+  }
+
+  Future<void> _reload({bool force = false}) async {
+    final client = _client;
+    if (client == null) return;
+    final actor = client.auth.currentSession?.user.id;
+    if (_userId != actor) {
+      setState(() {
+        _userId = actor;
+        _permissions = null;
+        _lastCheck = null;
+        _checking = false;
+        _generation++;
+      });
+    }
+    if (!widget.enabled || actor == null || _checking) return;
+    final lastCheck = _lastCheck;
+    if (!force && lastCheck != null &&
+        DateTime.now().difference(lastCheck) < workspaceFreshness) return;
+    _checking = true;
+    final generation = ++_generation;
+    final next = await _load(client, actor, generation);
+    if (!_isCurrent(client, actor, generation)) return;
     setState(() {
-      _userId = client.auth.currentUser?.id;
-      _permissions = _load(client, _userId, ++_generation);
+      _checking = false;
+      _lastCheck = next == null ? null : DateTime.now();
+      _permissions = next;
     });
   }
 
@@ -525,6 +729,12 @@ class _AdminNavigationPermissionsState
       if (!_isCurrent(client, userId, generation)) return null;
 
       final accessData = access.data;
+      if (accessData is Map && accessData['isAdmin'] is bool) {
+        workspaceSession(client).observeAccess(
+          'administrator-active',
+          accessData['isAdmin'],
+        );
+      }
       if (accessData is! Map ||
           accessData['isAdmin'] != true ||
           accessData['canInviteAdmins'] is! bool ||
@@ -571,6 +781,21 @@ class _AdminNavigationPermissionsState
         });
       }
       if (!_isCurrent(client, userId, generation)) return null;
+      workspaceSession(client).observeAccess(
+        'administrator-navigation',
+        (
+          permissions['can_invite_admins'],
+          permissions['can_manage_admin_permissions'],
+          permissions['can_review_companies'],
+          permissions['can_manage_user_accounts'],
+          permissions['can_manage_disputes'],
+          permissions['can_manage_company_restrictions'],
+          permissions['can_manage_user_reports'],
+          permissions['can_manage_job_moderation'],
+          permissions['can_view_internal_trust_scores'],
+          permissions['can_manage_other_admin_permissions'],
+        ),
+      );
       return permissions;
     } catch (error) {
       debugPrint('Admin navigation permission lookup failed: $error');
@@ -585,20 +810,13 @@ class _AdminNavigationPermissionsState
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _authSubscription?.cancel();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>?>(
-    key: ValueKey(_generation),
-    future: _permissions,
-    builder: (context, snapshot) => widget.builder(
-      snapshot.connectionState == ConnectionState.done && !snapshot.hasError
-          ? snapshot.data
-          : null,
-    ),
-  );
+  Widget build(BuildContext context) => widget.builder(_permissions);
 }
 
 String _primaryLabel(String path, [double space = double.infinity]) =>
@@ -886,15 +1104,18 @@ class WorkspaceContent extends StatelessWidget {
     this.widthPolicy,
     this.title,
     this.centered = false,
+    this.scrollKey,
   });
   final Widget child;
   final double maxWidth;
   final ContentWidth? widthPolicy;
   final String? title;
   final bool centered;
+  final PageStorageKey<String>? scrollKey;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => SingleChildScrollView(
+      key: scrollKey,
       padding: ResponsiveLayout.pagePaddingForWidth(constraints.maxWidth),
       child: ResponsiveContent(
         maxWidth: maxWidth,

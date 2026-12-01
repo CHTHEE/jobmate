@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -30,8 +32,8 @@ class JobModerationPage extends StatefulWidget {
 }
 
 class _JobModerationPageState extends State<JobModerationPage>
-    with WidgetsBindingObserver {
-  static const _pageSize = 30;
+    with WidgetsBindingObserver, RefreshOnWorkspaceReturn<JobModerationPage> {
+  static const _pageSize = adminModerationPageSize;
   static const _snapshotBatchSize = 101;
 
   late final JobModerationGateway _gateway =
@@ -57,6 +59,7 @@ class _JobModerationPageState extends State<JobModerationPage>
   bool _loading = false;
   bool _refreshing = false;
   bool _hasMore = false;
+  DateTime? _loadedAt;
 
   bool get _usesCompleteSnapshot =>
       _search.isNotEmpty ||
@@ -71,7 +74,7 @@ class _JobModerationPageState extends State<JobModerationPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.startFlagged) _moderationStatus = 'flagged';
-    if (widget.jobId == null) unawaited(_load());
+    if (widget.jobId == null) unawaited(_load(reuseFresh: true));
     _pollTimer = Timer.periodic(
       const Duration(seconds: 90),
       (_) => _refreshVisible(),
@@ -95,18 +98,33 @@ class _JobModerationPageState extends State<JobModerationPage>
     if (state == AppLifecycleState.resumed) _refreshVisible();
   }
 
+  @override
+  void refreshOnReturn() {
+    final loadedAt = _loadedAt;
+    final source = _gateway;
+    final invalidated = source is SupabaseJobModerationGateway &&
+        _offset == 0 && !_usesCompleteSnapshot && _moderationStatus == null &&
+        workspaceSession(source.client).peek<List<Map<String, dynamic>>>(
+          adminModerationFirstPageKey,
+        ) == null;
+    if (invalidated || loadedAt == null ||
+        DateTime.now().difference(loadedAt) >= workspaceFreshness) {
+      _refreshVisible();
+    }
+  }
+
   void _refreshVisible() {
     if (widget.jobId != null) return;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
-        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        WorkspaceBranch.isVisible(context) &&
         !_loading &&
         !_refreshing) {
       unawaited(_load(silent: _jobs.isNotEmpty));
     }
   }
 
-  Future<void> _load({bool silent = false}) async {
+  Future<void> _load({bool silent = false, bool reuseFresh = false}) async {
     if (_loading && !silent) return;
     final generation = ++_requestGeneration;
     setState(() {
@@ -141,11 +159,29 @@ class _JobModerationPageState extends State<JobModerationPage>
         _completeRows = all;
         _applyCompleteSnapshot(generation);
       } else {
-        final rows = await _gateway.list(
-          status: _moderationStatus,
-          limit: _pageSize + 1,
-          offset: _offset,
-        );
+        final source = _gateway;
+        final status = _moderationStatus;
+        final offset = _offset;
+        Future<List<Map<String, dynamic>>> fetch() =>
+            source.list(status: status, limit: _pageSize + 1, offset: offset);
+        final memory = source is SupabaseJobModerationGateway &&
+                status == null && offset == 0
+            ? workspaceSession(source.client)
+            : null;
+        final warm = reuseFresh
+            ? memory?.peek<List<Map<String, dynamic>>>(
+                adminModerationFirstPageKey, maxAge: workspaceFreshness,
+              )
+            : null;
+        if (warm != null) {
+          setState(() => _jobs = warm.take(_pageSize).toList());
+        }
+        final rows = memory == null
+            ? await fetch()
+            : await memory.read(
+                adminModerationFirstPageKey, fetch,
+                freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
+              );
         if (!mounted || generation != _requestGeneration) return;
         setState(() {
           _completeRows = [];
@@ -154,12 +190,14 @@ class _JobModerationPageState extends State<JobModerationPage>
           _totalResults = null;
         });
       }
-    } catch (_) {
+      _loadedAt = DateTime.now();
+    } catch (error) {
       if (mounted && generation == _requestGeneration) {
         setState(() {
           _error = 'We could not load job reviews. Please try again.';
-          if (!silent) {
+          if (!silent || workspaceAccessDenied(error) || error is StateError) {
             _jobs = [];
+            _completeRows = [];
             _hasMore = false;
             _totalResults = null;
           }

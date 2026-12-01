@@ -1,5 +1,12 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+const adminUserDirectoryPageSize = 5;
+Object adminUserDirectoryKey(String? role, String? status, String search) =>
+    ('administrator', 'user-directory', role, status, search);
+bool isAdminUserDirectoryKey(Object key) =>
+    key is (String, String, String?, String?, String) &&
+    key.$1 == 'administrator' && key.$2 == 'user-directory';
+
 class AdminAccountsPage {
   const AdminAccountsPage({
     required this.accounts,

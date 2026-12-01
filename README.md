@@ -783,6 +783,17 @@ The app uses `MaterialApp.router` with `go_router`, authentication redirects and
 `configureAppNavigation` enables GoRouter's Web imperative-URL compatibility
 option for existing pushed detail flows; root menu/tab links use `go`.
 This keeps pushed route URLs visible without replacing the router/history API.
+Browse Jobs, My Applications, My Job Postings and the Admin Users and Companies
+directories restore their list preferences and scroll state from session memory.
+The dashboard and these lists, plus Job Moderation, stay mounted in separate
+GoRouter branches while moving within the main workspace. Wide Web uses one
+sidebar across those branches. Permission management, verification, reports
+and disputes reload on entry. Focused detail and form routes keep their
+existing navigation and exit guards.
+Their dashboard and directory reads reuse recent data for up to 30 seconds and
+deduplicate identical requests. Returning to an older snapshot refreshes it in
+the background. Protected detail pages and their actions retain their live
+authorization and refresh paths.
 It does not make transient OTP state or fictional demo records survive refresh;
 live browser Back/Forward and direct-link acceptance remain to be verified.
 
@@ -898,7 +909,7 @@ return actions; they do not get a second workspace shell.
 
 - Use touch-friendly layouts, comfortably sized targets and mobile-appropriate dialogs, spacing and navigation.
 - Use the shared bottom NavigationBar at root destinations, including wide tablets. Three primary role destinations, a separate Account avatar and More are shown where the account menu is enabled. Account opens profile and settings; More opens the grouped navigation sheet with Sign out at the bottom. The mobile More sheet omits Dashboard and Job Seeker Browse Jobs; the Job Seeker Jobs tab opens `/jobs`, while the dashboard search icon opens the search panel. Web sidebar entries remain available. Screens that intentionally hide the account menu retain only More. Do not render the Web sidebar/drawer as native primary navigation.
-- Root tab switches use GoRouter `go` and `NoTransitionPage` rather than stacking duplicate root pages or sliding the bottom bar. Route selection remains synchronized with the URL; this does not introduce a StatefulShellRoute or preserve every disposed root widget's local filter/scroll state. Existing store-backed drafts are retained. Focused forms/details hide the bar and keep guarded contextual Back with native Material transitions. The bar also hides while the software keyboard is open to preserve form space.
+- Root tab switches use GoRouter `go` and `NoTransitionPage` to avoid stacking duplicate root pages or sliding the bottom bar. Route selection remains synchronized with the URL. The main list pages listed above restore supported filter and scroll state within the signed-in session. Existing store-backed drafts are retained. Focused forms/details hide the bar and keep guarded contextual Back with native Material transitions. The bar also hides while the software keyboard is open to preserve form space.
 - Keep contextual AppBar back arrows on pushed detail, create and edit screens where appropriate. Respect Android system Back.
 - Use scrollable forms that remain usable when the keyboard opens. Respect SafeArea and system insets.
 - Do not rely on hover-dependent controls. Protect unsaved changes when navigating back.

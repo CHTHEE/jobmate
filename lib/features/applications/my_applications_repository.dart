@@ -3,7 +3,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/navigation/workspace_session.dart';
 import 'compensation_offer.dart';
+
+const _applicationsKey = ('job_seeker', 'applications');
+const _completeApplicationsKey = ('job_seeker', 'complete-applications');
+
+bool isMyApplicationsCacheKey(Object key) =>
+    key == _applicationsKey || key == _completeApplicationsKey;
 
 enum MyApplicationStatus {
   submitted('Applied'),
@@ -133,6 +140,7 @@ class SupabaseMyApplicationsSource
   final SupabaseClient client;
   @override
   Future<String> respond(String applicationId, String action) async {
+    final requestActor = userId;
     if (!ApplicationResponseAction.values.any(
       (value) => value.wireName == action,
     )) {
@@ -156,6 +164,9 @@ class SupabaseMyApplicationsSource
     );
     if (result is! String) {
       throw const FormatException('Invalid application response.');
+    }
+    if (requestActor == userId) {
+      workspaceSession(client).invalidate(isMyApplicationsCacheKey);
     }
     return result;
   }
@@ -181,6 +192,7 @@ class SupabaseMyApplicationsSource
     String offerId,
     int offerVersion,
   ) async {
+    final requestActor = userId;
     final result = await client.rpc(
       'accept_application_compensation_offer_v1',
       params: {
@@ -196,6 +208,9 @@ class SupabaseMyApplicationsSource
         result['status'] != 'hired' ||
         result['accepted'] != true) {
       throw const FormatException('Invalid compensation acceptance response.');
+    }
+    if (requestActor == userId) {
+      workspaceSession(client).invalidate(isMyApplicationsCacheKey);
     }
   }
 
@@ -602,35 +617,68 @@ class MyApplicationsRepository extends ChangeNotifier {
     return rows;
   }
 
-  Future<void> load() async {
+  Future<void> load({bool reuseFresh = false}) async {
     if (_disposed) return;
     if (source.userId != _actorId) reset();
     if (loading) return;
     final actor = source.userId;
     final generation = ++_generation;
-    _applications.clear();
-    _complete = false;
     loading = true;
-    loaded = false;
     error = null;
+    final reader = source;
+    final memory = reader is SupabaseMyApplicationsSource
+        ? workspaceSession(reader.client)
+        : null;
+    final key = verifyCompleteness ? _completeApplicationsKey : _applicationsKey;
+    final cached = reuseFresh && !loaded
+        ? memory?.peek<MyApplicationSnapshot>(key) ??
+            (!verifyCompleteness
+                ? memory?.peek<MyApplicationSnapshot>(_completeApplicationsKey)
+                : null)
+        : null;
+    if (cached != null) {
+      try {
+        _applySnapshot(cached);
+      } on Object {
+        memory?.invalidate(isMyApplicationsCacheKey);
+      }
+    }
     notifyListeners();
     try {
       if (actor == null) throw StateError('Sign in to view your applications.');
-      final reader = source;
-      final snapshot =
-          verifyCompleteness && reader is CompleteMyApplicationsSource
-          ? await (reader as CompleteMyApplicationsSource).listSnapshot()
-          : (rows: await reader.list(), complete: false);
+      final MyApplicationSnapshot snapshot;
+      if (memory != null && reader is SupabaseMyApplicationsSource) {
+        final complete = reuseFresh && !verifyCompleteness
+            ? memory.peek<MyApplicationSnapshot>(
+                _completeApplicationsKey,
+                maxAge: workspaceFreshness,
+              )
+            : null;
+        snapshot = (complete?.complete == true ? complete : null) ??
+            await memory.read<MyApplicationSnapshot>(
+              key,
+              verifyCompleteness
+                  ? reader.listSnapshot
+                  : () async => (rows: await reader.list(), complete: false),
+              freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
+            );
+      } else if (verifyCompleteness && reader is CompleteMyApplicationsSource) {
+        snapshot = await (reader as CompleteMyApplicationsSource).listSnapshot();
+      } else {
+        snapshot = (rows: await reader.list(), complete: false);
+      }
       if (_disposed || generation != _generation || source.userId != actor) {
         return;
       }
-      final applications = snapshot.rows.map(MyJobApplication.new).toList();
-      _applications.addAll(applications);
-      _complete = snapshot.complete;
-      loaded = true;
+      if (!identical(cached, snapshot) || !loaded) _applySnapshot(snapshot);
     } catch (failure) {
       if (_disposed || generation != _generation || source.userId != actor) {
         return;
+      }
+      if (workspaceAccessDenied(failure) || failure is StateError) {
+        _applications.clear();
+        _complete = false;
+        loaded = false;
       }
       error = failure is StateError
           ? failure.message.toString()
@@ -647,6 +695,15 @@ class MyApplicationsRepository extends ChangeNotifier {
         }
       }
     }
+  }
+
+  void _applySnapshot(MyApplicationSnapshot snapshot) {
+    final applications = snapshot.rows.map(MyJobApplication.new).toList();
+    _applications
+      ..clear()
+      ..addAll(applications);
+    _complete = snapshot.complete;
+    loaded = true;
   }
 
   void reset() {

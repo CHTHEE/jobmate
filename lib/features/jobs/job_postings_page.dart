@@ -3,6 +3,9 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_memory.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -32,7 +35,8 @@ class JobPostingsPage extends StatefulWidget {
   State<JobPostingsPage> createState() => _JobPostingsPageState();
 }
 
-class _JobPostingsPageState extends State<JobPostingsPage> {
+class _JobPostingsPageState extends State<JobPostingsPage>
+    with RefreshOnWorkspaceReturn<JobPostingsPage> {
   static const _deadlinePassed = 'deadline_passed';
   late final repo =
       widget.repository ?? JobPostingsRepository(Supabase.instance.client);
@@ -45,22 +49,48 @@ class _JobPostingsPageState extends State<JobPostingsPage> {
   List<Map<String, dynamic>> jobs = [];
   String filter = 'all';
   String query = '';
+  final _searchController = TextEditingController();
+  WorkspaceView? _view;
   String? error;
   bool loading = true, refreshing = false, busy = false;
   bool get actionsLocked => busy || refreshing;
   @override
   void initState() {
     super.initState();
+    _view = WorkspaceViewScope.of(context);
     filter =
         ['all', 'draft', 'published', 'closed'].contains(widget.initialStatus)
         ? widget.initialStatus
         : 'all';
-    load();
+    final previous = _view?.fields;
+    if (previous is (String, String, String)) {
+      query = _searchController.text = previous.$1;
+      if (previous.$3 == widget.initialStatus) filter = previous.$2;
+    }
+    load(reuseFresh: true);
   }
 
-  Future<void> load() async {
+  @override
+  void didUpdateWidget(covariant JobPostingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialStatus != widget.initialStatus) {
+      filter = ['draft', 'published', 'closed'].contains(widget.initialStatus)
+          ? widget.initialStatus
+          : 'all';
+    }
+  }
+
+  @override
+  void dispose() {
+    _view?.fields = (query, filter, widget.initialStatus);
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> load({bool reuseFresh = false}) async {
     if (refreshing) return;
     final accountId = repo.client.auth.currentUser?.id;
+    final memory = widget.repository == null ? workspaceSession(repo.client) : null;
     setState(() {
       refreshing = true;
       loading = access == null;
@@ -69,6 +99,10 @@ class _JobPostingsPageState extends State<JobPostingsPage> {
     try {
       final result = await repo.loadAccess();
       if (!mounted || repo.client.auth.currentUser?.id != accountId) return;
+      final companyId = result.allowed
+          ? result.company!['company_id'] as String
+          : null;
+      memory?.observeAccess('postings-company', companyId);
       if (mounted && widget.repository == null) {
         _applicantUnseen?.enterWorkspace(
           accountId: accountId,
@@ -77,9 +111,25 @@ class _JobPostingsPageState extends State<JobPostingsPage> {
               : null,
         );
       }
-      final records = result.allowed
-          ? await repo.list(result.company!['company_id'].toString())
-          : <Map<String, dynamic>>[];
+      var records = <Map<String, dynamic>>[];
+      if (companyId != null) {
+        final key = employerPostingsKey(companyId);
+        final cached = memory?.peek<List<Map<String, dynamic>>>(key);
+        if (cached != null) {
+          setState(() {
+            access = result;
+            jobs = List.of(cached);
+            loading = false;
+          });
+        }
+        records = memory == null
+            ? await repo.list(companyId)
+            : await memory.read(
+                key,
+                () => repo.list(companyId),
+                freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
+              );
+      }
       if (mounted && repo.client.auth.currentUser?.id == accountId) {
         setState(() {
           access = result;
@@ -90,8 +140,10 @@ class _JobPostingsPageState extends State<JobPostingsPage> {
       if (mounted && repo.client.auth.currentUser?.id == accountId) {
         setState(() {
           error = jobError(e);
-          access = null;
-          jobs = [];
+          if (workspaceAccessDenied(e) || e is StateError) {
+            access = null;
+            jobs = [];
+          }
         });
       }
     } finally {
@@ -107,6 +159,9 @@ class _JobPostingsPageState extends State<JobPostingsPage> {
       }
     }
   }
+
+  @override
+  void refreshOnReturn() => load(reuseFresh: true);
 
   bool _sameSession(String? actor) =>
       repo.signedIn && repo.client.auth.currentUser?.id == actor;
@@ -180,6 +235,7 @@ class _JobPostingsPageState extends State<JobPostingsPage> {
               ),
             )
           : WorkspaceContent(
+              scrollKey: const PageStorageKey('employer-postings-scroll'),
               maxWidth: double.infinity,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -270,6 +326,7 @@ class _JobPostingsPageState extends State<JobPostingsPage> {
                           ? null
                           : () => setState(() => filter = 'all'),
                       search: TextField(
+                        controller: _searchController,
                         onChanged: (value) => setState(() => query = value),
                         decoration: const InputDecoration(
                           prefixIcon: Icon(Icons.search),
