@@ -9,16 +9,27 @@ abstract interface class ReputationCriteriaGateway {
   Future<WorkerPublishedReputationData> workerPublishedData();
 }
 
+/// Enables the approved Company-Trust-aware aggregate projection only after
+/// the atomic Stage D package has been deployed and verified.
+const bool companyTrustReputationEligibilityEnabled = bool.fromEnvironment(
+  'JOBMATE_COMPANY_TRUST_REPUTATION_ELIGIBILITY',
+  defaultValue: false,
+);
+
 class WorkerPublishedReputationData {
   const WorkerPublishedReputationData({
     required this.criteria,
     required this.recentEvaluations,
     this.additionalSkills = const [],
+    this.eligibleApplicationCount,
+    this.excludedApplicationCount,
   });
 
   final List<Map<String, dynamic>> criteria;
   final List<Map<String, dynamic>> recentEvaluations;
   final List<Map<String, dynamic>> additionalSkills;
+  final int? eligibleApplicationCount;
+  final int? excludedApplicationCount;
 }
 
 abstract interface class ReputationSessionSource {
@@ -68,11 +79,17 @@ List<Map<String, dynamic>> companyReputationSummariesFromRpc(dynamic result) {
 
 class SupabaseReputationGateway
     implements ReputationGateway, ReputationCriteriaGateway {
-  SupabaseReputationGateway(this.client)
-    : _actorId = client.auth.currentUser?.id;
+  SupabaseReputationGateway(
+    this.client, {
+    bool? companyTrustEligibilityEnabledForTesting,
+  }) : _actorId = client.auth.currentUser?.id,
+       _companyTrustEligibilityEnabled =
+           companyTrustEligibilityEnabledForTesting ??
+           companyTrustReputationEligibilityEnabled;
 
   final SupabaseClient client;
   final String? _actorId;
+  final bool _companyTrustEligibilityEnabled;
 
   void _checkSession() {
     if (_actorId == null || client.auth.currentUser?.id != _actorId) {
@@ -99,6 +116,12 @@ class SupabaseReputationGateway
 
   @override
   Future<WorkerPublishedReputationData> workerPublishedData() async {
+    Map<String, dynamic>? breakdown;
+    if (_companyTrustEligibilityEnabled) {
+      breakdown = workerReputationBreakdownFromRpc(
+        await _rpc('get_my_worker_reputation_breakdown_v1'),
+      );
+    }
     final result = await _rpc('list_my_application_soft_skill_evaluations');
     if (result is! List) {
       throw const FormatException('Evaluation history is unavailable.');
@@ -112,12 +135,123 @@ class SupabaseReputationGateway
         })
         .toList(growable: false);
     return WorkerPublishedReputationData(
-      criteria: aggregatePublishedCoreCriteria(history),
+      criteria: breakdown == null
+          ? aggregatePublishedCoreCriteria(history)
+          : _criteriaGroup(breakdown, 'core'),
       recentEvaluations: recentPublishedReceivedEvaluations(history),
-      additionalSkills: aggregatePublishedComparableWorkerSkills(history),
+      additionalSkills: breakdown == null
+          ? aggregatePublishedComparableWorkerSkills(history)
+          : _criteriaGroup(breakdown, 'worker_additional'),
+      eligibleApplicationCount:
+          breakdown?['eligible_application_count'] as int?,
+      excludedApplicationCount:
+          breakdown?['excluded_application_count'] as int?,
     );
   }
 }
+
+Map<String, dynamic> workerReputationBreakdownFromRpc(dynamic result) {
+  if (result is! Map) {
+    throw const FormatException('Worker Reputation breakdown is unavailable.');
+  }
+  final row = Map<String, dynamic>.from(result);
+  const expected = {
+    'contract_version',
+    'published_application_count',
+    'eligible_application_count',
+    'excluded_application_count',
+    'criteria',
+  };
+  if (row.length != expected.length ||
+      !row.keys.toSet().containsAll(expected) ||
+      row['contract_version'] != 'worker-reputation-breakdown-v1' ||
+      row['criteria'] is! List) {
+    throw const FormatException('Invalid Worker Reputation breakdown.');
+  }
+  int count(String key) {
+    final value = row[key];
+    if (value is! num ||
+        !value.isFinite ||
+        value < 0 ||
+        value != value.round()) {
+      throw FormatException('Invalid Worker Reputation count: $key.');
+    }
+    return value.toInt();
+  }
+
+  final published = count('published_application_count');
+  final eligible = count('eligible_application_count');
+  final excluded = count('excluded_application_count');
+  if (eligible + excluded != published) {
+    throw const FormatException('Inconsistent Worker Reputation counts.');
+  }
+  final criteria = <Map<String, dynamic>>[];
+  final seen = <String>{};
+  for (final value in row['criteria'] as List) {
+    if (value is! Map) {
+      throw const FormatException('Invalid Worker Reputation criterion.');
+    }
+    final criterion = Map<String, dynamic>.from(value);
+    const criterionKeys = {
+      'skill_id',
+      'label',
+      'group',
+      'average',
+      'sample_count',
+    };
+    final id = criterion['skill_id'];
+    final label = criterion['label'];
+    final group = criterion['group'];
+    final average = criterion['average'];
+    final sample = criterion['sample_count'];
+    if (criterion.length != criterionKeys.length ||
+        !criterion.keys.toSet().containsAll(criterionKeys) ||
+        id is! String ||
+        id.trim().isEmpty ||
+        !seen.add(id) ||
+        label is! String ||
+        label.trim().isEmpty ||
+        group is! String ||
+        !{'core', 'worker_additional'}.contains(group) ||
+        average is! num ||
+        !average.isFinite ||
+        average < 1 ||
+        average > 5 ||
+        sample is! num ||
+        !sample.isFinite ||
+        sample < 1 ||
+        sample > eligible ||
+        sample != sample.round()) {
+      throw const FormatException('Invalid Worker Reputation criterion.');
+    }
+    criteria.add(Map.unmodifiable(criterion));
+  }
+  return Map.unmodifiable({
+    ...row,
+    'published_application_count': published,
+    'eligible_application_count': eligible,
+    'excluded_application_count': excluded,
+    'criteria': List.unmodifiable(criteria),
+  });
+}
+
+List<Map<String, dynamic>> _criteriaGroup(
+  Map<String, dynamic> breakdown,
+  String group,
+) => List.unmodifiable(
+  (breakdown['criteria'] as List)
+      .whereType<Map>()
+      .map(Map<String, dynamic>.from)
+      .where((criterion) => criterion['group'] == group)
+      .map(
+        (criterion) => Map<String, dynamic>.unmodifiable({
+          'skill_id': criterion['skill_id'],
+          'label': criterion['label'],
+          'average': criterion['average'],
+          'sample_count': criterion['sample_count'],
+        }),
+      ),
+);
 
 List<Map<String, dynamic>> recentPublishedReceivedEvaluations(
   Iterable<Map<String, dynamic>> history, {

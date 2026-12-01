@@ -1,181 +1,403 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
-import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/operational_records.dart';
-import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/responsive_layout.dart';
+import 'admin_record_presentation.dart';
 import 'job_moderation_gateway.dart';
 
 class JobModerationPage extends StatefulWidget {
-  const JobModerationPage({super.key, this.jobId, this.gateway});
+  const JobModerationPage({
+    super.key,
+    this.jobId,
+    this.gateway,
+    this.startFlagged = false,
+  });
+
   final String? jobId;
   final JobModerationGateway? gateway;
+  final bool startFlagged;
 
   @override
   State<JobModerationPage> createState() => _JobModerationPageState();
 }
 
-class _JobModerationPageState extends State<JobModerationPage> {
+class _JobModerationPageState extends State<JobModerationPage>
+    with WidgetsBindingObserver {
   static const _pageSize = 30;
+  static const _snapshotBatchSize = 101;
+
   late final JobModerationGateway _gateway =
       widget.gateway ?? SupabaseJobModerationGateway(Supabase.instance.client);
-  List<Map<String, dynamic>> _jobs = [], _history = [];
-  Map<String, dynamic>? _job;
-  String? _filter, _error;
+  final _searchController = TextEditingController();
+  final _companyController = TextEditingController();
+  Timer? _searchDebounce;
+  Timer? _pollTimer;
+  List<Map<String, dynamic>> _jobs = [];
+  List<Map<String, dynamic>> _completeRows = [];
+  String? _moderationStatus;
+  String? _employmentType;
+  String? _postingStatus;
+  DateTimeRange? _postingDates;
+  String _search = '';
+  String _company = '';
+  String _sort = 'priority';
+  String? _error;
   int _offset = 0;
-  bool _loading = true, _busy = false, _hasMore = false;
+  int _requestGeneration = 0;
+  int _filterRevision = 0;
+  int? _totalResults;
+  bool _loading = false;
+  bool _refreshing = false;
+  bool _hasMore = false;
+
+  bool get _usesCompleteSnapshot =>
+      _search.isNotEmpty ||
+      _company.isNotEmpty ||
+      _employmentType != null ||
+      _postingStatus != null ||
+      _postingDates != null ||
+      _sort != 'priority';
 
   @override
   void initState() {
     super.initState();
-    _load();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.startFlagged) _moderationStatus = 'flagged';
+    if (widget.jobId == null) unawaited(_load());
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 90),
+      (_) => _refreshVisible(),
+    );
   }
 
   @override
   void didUpdateWidget(covariant JobModerationPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.jobId != widget.jobId) _load();
+    if (oldWidget.startFlagged != widget.startFlagged) {
+      _moderationStatus = widget.startFlagged ? 'flagged' : null;
+      _offset = 0;
+      unawaited(_load());
+    } else if (oldWidget.jobId != widget.jobId && widget.jobId == null) {
+      unawaited(_load());
+    }
   }
 
-  Future<void> _load() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshVisible();
+  }
+
+  void _refreshVisible() {
+    if (widget.jobId != null) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        !_loading &&
+        !_refreshing) {
+      unawaited(_load(silent: _jobs.isNotEmpty));
+    }
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (_loading && !silent) return;
+    final generation = ++_requestGeneration;
     setState(() {
-      _loading = true;
+      if (silent) {
+        _refreshing = true;
+      } else {
+        _loading = true;
+      }
       _error = null;
     });
     try {
-      if (widget.jobId == null) {
+      if (_usesCompleteSnapshot) {
+        final all = <Map<String, dynamic>>[];
+        final ids = <Object?>{};
+        var cursor = 0;
+        while (true) {
+          final rows = await _gateway.list(
+            status: _moderationStatus,
+            limit: _snapshotBatchSize,
+            offset: cursor,
+          );
+          if (!mounted || generation != _requestGeneration) return;
+          if (rows.any((row) => !ids.add(row['job_id']))) {
+            throw const FormatException(
+              'Job Moderation changed while filters were loading.',
+            );
+          }
+          all.addAll(rows);
+          if (rows.length < _snapshotBatchSize) break;
+          cursor += rows.length;
+        }
+        _completeRows = all;
+        _applyCompleteSnapshot(generation);
+      } else {
         final rows = await _gateway.list(
-          status: _filter,
+          status: _moderationStatus,
           limit: _pageSize + 1,
           offset: _offset,
         );
-        if (!mounted) return;
+        if (!mounted || generation != _requestGeneration) return;
         setState(() {
+          _completeRows = [];
           _jobs = rows.take(_pageSize).toList();
           _hasMore = rows.length > _pageSize;
-          _job = null;
-          _history = [];
-        });
-      } else {
-        final result = await Future.wait([
-          _gateway.details(widget.jobId!),
-          _gateway.history(widget.jobId!),
-        ]);
-        if (!mounted) return;
-        setState(() {
-          _job = result[0] as Map<String, dynamic>;
-          _history = result[1] as List<Map<String, dynamic>>;
+          _totalResults = null;
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'We could not load job reviews. Please try again.',
-        );
+      if (mounted && generation == _requestGeneration) {
+        setState(() {
+          _error = 'We could not load job reviews. Please try again.';
+          if (!silent) {
+            _jobs = [];
+            _hasMore = false;
+            _totalResults = null;
+          }
+        });
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && generation == _requestGeneration) {
+        setState(() {
+          _loading = false;
+          _refreshing = false;
+        });
+      }
     }
+  }
+
+  void _applyCompleteSnapshot(int generation) {
+    final query = _search.toLowerCase();
+    final company = _company.toLowerCase();
+    final filtered = _completeRows.where((row) {
+      final title = (row['title'] ?? '').toString().toLowerCase();
+      final companyName = (row['company_name'] ?? '').toString().toLowerCase();
+      if (query.isNotEmpty &&
+          !title.contains(query) &&
+          !companyName.contains(query)) {
+        return false;
+      }
+      if (company.isNotEmpty && !companyName.contains(company)) return false;
+      if (_employmentType != null &&
+          row['employment_type'] != _employmentType) {
+        return false;
+      }
+      if (_postingStatus != null && row['job_status'] != _postingStatus) {
+        return false;
+      }
+      final dates = _postingDates;
+      if (dates != null) {
+        final created = DateTime.tryParse('${row['created_at']}')?.toLocal();
+        if (created == null) return false;
+        final date = DateUtils.dateOnly(created);
+        if (date.isBefore(DateUtils.dateOnly(dates.start)) ||
+            date.isAfter(DateUtils.dateOnly(dates.end))) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+    if (_sort != 'priority') {
+      filtered.sort((a, b) {
+        final first = DateTime.tryParse('${a['created_at']}');
+        final second = DateTime.tryParse('${b['created_at']}');
+        final comparison = switch ((first, second)) {
+          (final left?, final right?) => left.compareTo(right),
+          (null, null) => 0,
+          (null, _) => -1,
+          (_, null) => 1,
+        };
+        return _sort == 'oldest' ? comparison : -comparison;
+      });
+    }
+    if (_offset >= filtered.length && _offset > 0) {
+      _offset =
+          ((filtered.length - 1).clamp(0, filtered.length) ~/ _pageSize) *
+          _pageSize;
+    }
+    final page = filtered.skip(_offset).take(_pageSize).toList();
+    if (!mounted || generation != _requestGeneration) return;
+    setState(() {
+      _jobs = page;
+      _totalResults = filtered.length;
+      _hasMore = _offset + page.length < filtered.length;
+    });
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _requestGeneration++;
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() {
+        _search = value.trim();
+        _offset = 0;
+      });
+      unawaited(_load());
+    });
+  }
+
+  void _onCompanyChanged(String value) {
+    _searchDebounce?.cancel();
+    _requestGeneration++;
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() {
+        _company = value.trim();
+        _offset = 0;
+      });
+      unawaited(_load());
+    });
+  }
+
+  void _setFilter(void Function() update) {
+    setState(() {
+      update();
+      _offset = 0;
+    });
+    unawaited(_load());
+  }
+
+  void _clearFilters() {
+    _companyController.clear();
+    setState(() {
+      _company = '';
+      _moderationStatus = null;
+      _employmentType = null;
+      _postingStatus = null;
+      _postingDates = null;
+      _sort = 'priority';
+      _offset = 0;
+      _filterRevision++;
+    });
+    unawaited(_load());
   }
 
   void _changePage(int direction) {
     if (_loading || (direction > 0 && !_hasMore)) return;
     final next = _offset + direction * _pageSize;
     if (next < 0) return;
-    setState(() {
-      _offset = next;
-      _jobs = [];
-    });
-    _load();
-  }
-
-  void _changeFilter(String? value) {
-    setState(() {
-      _filter = value;
-      _offset = 0;
-      _jobs = [];
-    });
-    _load();
-  }
-
-  Future<void> _act(String action) async {
-    if (_busy || widget.jobId == null) return;
-    final reason = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => _ModerationReasonDialog(action: action),
-    );
-    if (reason == null || !mounted) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await _gateway.act(widget.jobId!, action, reason);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_success(action))));
-      await _load();
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'The moderation action was not confirmed. Refresh and check the saved status before retrying.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    setState(() => _offset = next);
+    if (_usesCompleteSnapshot && _completeRows.isNotEmpty) {
+      _applyCompleteSnapshot(_requestGeneration);
+    } else {
+      unawaited(_load());
     }
   }
 
-  String _success(String action) => switch (action) {
-    'flag' => 'Job flagged for investigation.',
-    'start_review' => 'Moderation review started.',
-    'note' => 'Investigation note recorded.',
-    'clear' => 'Job cleared.',
-    'restrict' => 'Job restriction recorded.',
-    'restore' => 'Job restriction restored.',
-    _ => 'Moderation status updated.',
-  };
+  Future<void> _choosePostingDates() async {
+    final now = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(now.year + 1, 12, 31),
+      initialDateRange: _postingDates,
+    );
+    if (range != null && mounted) {
+      _setFilter(() => _postingDates = range);
+    }
+  }
 
-  String _label(Object? value) =>
-      (value?.toString() ?? '').replaceAll('_', ' ').trim();
+  Future<void> _openReview(Map<String, dynamic> row) async {
+    final jobId = row['job_id'];
+    if (jobId is! String || jobId.isEmpty) return;
+    final changed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.all(16),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 960,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+          ),
+          child: _JobModerationReviewPanel(
+            jobId: jobId,
+            gateway: _gateway,
+            onClose: (didChange) => Navigator.of(context).pop(didChange),
+          ),
+        ),
+      ),
+    );
+    if (changed == true && mounted) await _load(silent: _jobs.isNotEmpty);
+  }
+
+  int get _activeFilterCount => [
+    _company.isNotEmpty,
+    _moderationStatus != null,
+    _employmentType != null,
+    _postingStatus != null,
+    _postingDates != null,
+    _sort != 'priority',
+  ].where((active) => active).length;
 
   Widget _integrationNotice() => Card.outlined(
     color: Theme.of(context).colorScheme.surfaceContainerLow,
     child: const Padding(
       padding: EdgeInsets.all(16),
-      child: Text(
-        'A restriction does not yet hide this posting everywhere in JobMate.',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'A restriction does not yet hide this posting everywhere in JobMate.',
+            ),
+          ),
+        ],
       ),
     ),
   );
 
-  Widget _directory() => ResponsiveContent(
-    maxWidth: 1050,
-    child: ListView(
+  Widget _directory() => LayoutBuilder(
+    builder: (context, constraints) => ListView(
       key: const ValueKey('job-moderation-directory-scroll'),
       padding: ResponsiveLayout.pagePadding(context),
       children: [
         const PageHeading(
-          title: 'Review Job Postings',
-          description: 'Review existing Job Postings without changing draft, published or closed status.',
+          title: 'Job Moderation',
+          description: 'Review job posting content and record moderation decisions without changing the employer\'s posting lifecycle.',
         ),
         _integrationNotice(),
         const SizedBox(height: 16),
         ExpandableFilterBar(
-          activeCount: _filter == null ? 0 : 1,
-          onClear: _loading ? null : () => _changeFilter(null),
+          search: TextField(
+            key: const ValueKey('job-moderation-search'),
+            controller: _searchController,
+            onChanged: _onSearchChanged,
+            decoration: const InputDecoration(
+              labelText: 'Search job title or company',
+              prefixIcon: Icon(Icons.search),
+            ),
+          ),
+          activeCount: _activeFilterCount,
+          onClear: _activeFilterCount == 0 ? null : _clearFilters,
           filters: [
             ResponsiveFilter(
-              width: 240,
+              child: TextField(
+                key: const ValueKey('job-moderation-company-filter'),
+                controller: _companyController,
+                onChanged: _onCompanyChanged,
+                decoration: const InputDecoration(labelText: 'Company'),
+              ),
+            ),
+            ResponsiveFilter(
+              width: 304,
               child: DropdownButtonFormField<String?>(
+                key: ValueKey('job-moderation-status-filter-$_filterRevision'),
+                initialValue: _moderationStatus,
                 isExpanded: true,
-                initialValue: _filter,
                 decoration: const InputDecoration(
                   labelText: 'Moderation status',
                 ),
@@ -196,238 +418,207 @@ class _JobModerationPageState extends State<JobModerationPage> {
                     child: Text('Restricted'),
                   ),
                 ],
-                onChanged: _loading ? null : _changeFilter,
+                onChanged: _loading
+                    ? null
+                    : (value) => _setFilter(() => _moderationStatus = value),
+              ),
+            ),
+            ResponsiveFilter(
+              width: 304,
+              child: DropdownButtonFormField<String?>(
+                key: ValueKey(
+                  'job-moderation-employment-filter-$_filterRevision',
+                ),
+                initialValue: _employmentType,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Employment type'),
+                items: const [
+                  DropdownMenuItem<String?>(value: null, child: Text('All')),
+                  DropdownMenuItem(
+                    value: 'full_time',
+                    child: Text('Full time'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'part_time',
+                    child: Text('Part time'),
+                  ),
+                  DropdownMenuItem(value: 'contract', child: Text('Contract')),
+                  DropdownMenuItem(
+                    value: 'internship',
+                    child: Text('Internship'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'temporary',
+                    child: Text('Temporary'),
+                  ),
+                ],
+                onChanged: _loading
+                    ? null
+                    : (value) => _setFilter(() => _employmentType = value),
+              ),
+            ),
+            ResponsiveFilter(
+              width: 304,
+              child: DropdownButtonFormField<String?>(
+                key: ValueKey('job-moderation-posting-filter-$_filterRevision'),
+                initialValue: _postingStatus,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Posting status'),
+                items: const [
+                  DropdownMenuItem<String?>(value: null, child: Text('All')),
+                  DropdownMenuItem(value: 'draft', child: Text('Draft')),
+                  DropdownMenuItem(
+                    value: 'published',
+                    child: Text('Published'),
+                  ),
+                  DropdownMenuItem(value: 'closed', child: Text('Closed')),
+                ],
+                onChanged: _loading
+                    ? null
+                    : (value) => _setFilter(() => _postingStatus = value),
+              ),
+            ),
+            ResponsiveFilter(
+              child: OutlinedButton.icon(
+                key: const ValueKey('job-moderation-date-filter'),
+                onPressed: _loading ? null : _choosePostingDates,
+                icon: const Icon(Icons.date_range_outlined),
+                label: Text(
+                  _postingDates == null
+                      ? 'Posting date range'
+                      : '${MaterialLocalizations.of(context).formatShortDate(_postingDates!.start)} – ${MaterialLocalizations.of(context).formatShortDate(_postingDates!.end)}',
+                ),
+              ),
+            ),
+            ResponsiveFilter(
+              width: 304,
+              child: DropdownButtonFormField<String>(
+                key: ValueKey('job-moderation-sort-$_filterRevision'),
+                initialValue: _sort,
+                decoration: const InputDecoration(labelText: 'Sort'),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'priority',
+                    child: Text('Review priority'),
+                  ),
+                  DropdownMenuItem(value: 'newest', child: Text('Newest')),
+                  DropdownMenuItem(value: 'oldest', child: Text('Oldest')),
+                ],
+                onChanged: _loading
+                    ? null
+                    : (value) {
+                        if (value != null) _setFilter(() => _sort = value);
+                      },
               ),
             ),
           ],
         ),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: TextButton.icon(
-            onPressed: _loading ? null : _load,
-            icon: const Icon(Icons.refresh),
-            label: const Text('Refresh'),
-          ),
-        ),
-        if (_error != null) _errorPanel(),
-        if (_jobs.isEmpty && !_loading && _error == null)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: Text('No jobs match this moderation filter.')),
-          ),
-        if (_jobs.isNotEmpty)
-          Card.outlined(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (index, row) in _jobs.indexed) ...[
-                  if (index > 0) const Divider(height: 1),
-                  OperationalRow(
-                    title: (row['title'] ?? 'Job posting').toString(),
-                    summary: [
-                      (row['company_name'] ?? 'Company').toString(),
-                      'Posting: ${_label(row['job_status'])}',
-                      if (row['employment_type'] != null)
-                        _label(row['employment_type']),
-                    ].join(' · '),
-                    status: OperationalStatus(
-                      'Review: ${_label(row['moderation_status'])}',
-                      row['moderation_status'],
-                    ),
-                    onOpen: row['job_id'] is String
-                        ? () => context.push(
-                            '${AppRoutes.adminJobModeration}/${row['job_id']}',
-                          )
-                        : null,
-                  ),
-                ],
-              ],
+        const SizedBox(height: 14),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            Text(
+              _totalResults == null
+                  ? 'Showing ${_jobs.length} postings on this page'
+                  : '${_totalResults!} matching postings',
             ),
-          ),
-        if (_loading)
+            if (_usesCompleteSnapshot)
+              const Text('Filtered from the complete authorized directory'),
+          ],
+        ),
+        if (_refreshing) const LinearProgressIndicator(),
+        if (_error != null) _errorPanel(),
+        if (_loading && _jobs.isEmpty)
           const Padding(
-            padding: EdgeInsets.all(24),
+            padding: EdgeInsets.all(32),
             child: Center(child: CircularProgressIndicator()),
-          ),
-        if (!_loading && _error == null)
-          ResponsivePagination(
-            page: _offset ~/ _pageSize + 1,
-            onPrevious: _offset == 0 ? null : () => _changePage(-1),
-            onNext: !_hasMore ? null : () => _changePage(1),
+          )
+        else if (_jobs.isEmpty && _error == null)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(
+              child: Text('No job postings match the selected criteria.'),
+            ),
+          )
+        else if (constraints.maxWidth >= 900)
+          _desktopTable()
+        else
+          for (final row in _jobs) _mobileCard(row),
+        if (!_loading && _error == null && (_jobs.isNotEmpty || _offset > 0))
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: ResponsivePagination(
+              page: _offset ~/ _pageSize + 1,
+              onPrevious: _offset == 0 ? null : () => _changePage(-1),
+              onNext: !_hasMore ? null : () => _changePage(1),
+            ),
           ),
       ],
     ),
   );
 
-  Widget _details() {
-    final item = _job;
-    if (item == null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_loading)
-              const CircularProgressIndicator()
-            else ...[
-              Text(_error ?? 'Job details are unavailable.'),
-              TextButton(onPressed: _load, child: const Text('Retry')),
-            ],
-          ],
-        ),
-      );
-    }
-    final status = item['moderation_status']?.toString() ?? 'unflagged';
-    return ResponsiveContent(
-      maxWidth: 1050,
-      child: ListView(
-        key: const ValueKey('job-moderation-details-scroll'),
-        padding: ResponsiveLayout.pagePadding(context),
-        children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () => context.go(AppRoutes.adminJobModeration),
-              icon: const Icon(Icons.arrow_back),
-              label: const Text('Job Moderation directory'),
-            ),
-          ),
-          PageHeading(
-            title: (item['title'] ?? 'Job posting').toString(),
-            description:
-                '${item['company_name'] ?? 'Company'} · Posting: ${_label(item['job_status'])}',
-            actions: [OperationalStatus(_label(status), status)],
-          ),
-          _integrationNotice(),
-          const SizedBox(height: 16),
-          if (_error != null) _errorPanel(),
-          WorkspaceCard(
-            title: 'Job details',
-            subtitle: 'Job ID ${item['job_id'] ?? ''}',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _info('Department', item['department']),
-                _info('Employment type', item['employment_type']),
-                _info('Work arrangement', item['work_arrangement']),
-                _info('Location', item['location']),
-                _info('Original description', item['original_description']),
-                _info('Role overview', item['role_overview']),
-                _info('Responsibilities', item['responsibilities']),
-                _info('Requirements', item['requirements']),
-                _info('Benefits', item['benefits']),
-                _info('Created', item['created_at']),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          WorkspaceCard(
-            title: 'Company information',
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _info('Company', item['company_name']),
-                _info('Industry', item['company_industry']),
-                _info('Location', item['company_location']),
-                _info('Verification', item['company_verification_status']),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          WorkspaceCard(
-            title: 'Moderation actions',
-            subtitle: 'Every action requires a reason and is recorded in Admin history.',
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: _actions(status),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'Moderation history',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          if (_history.isEmpty) const Text('No moderation actions recorded.'),
-          for (final event in _history)
-            OperationalHistoryItem(
-              title:
-                  '${_label(event['action'])} · ${_label(event['created_at'])}',
-              fields: [
-                (
-                  'Status',
-                  '${_label(event['previous_status'])} → ${_label(event['new_status'])}',
-                ),
-                ('Reason', (event['reason'] ?? '').toString()),
-                ('Administrator', (event['actor_name'] ?? 'Admin').toString()),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _actions(String status) {
-    final actions = <(String, String, IconData)>[];
-    if (status == 'unflagged' || status == 'cleared') {
-      actions.add(('flag', 'Flag for investigation', Icons.flag_outlined));
-    }
-    if (status == 'flagged') {
-      actions.add(('start_review', 'Start review', Icons.manage_search));
-    }
-    if (status == 'flagged' || status == 'under_review') {
-      actions.add((
-        'note',
-        'Record investigation note',
-        Icons.note_add_outlined,
-      ));
-      actions.add(('clear', 'Record no violation', Icons.check_circle_outline));
-      actions.add(('restrict', 'Restrict job', Icons.block));
-    }
-    if (status == 'restricted') {
-      actions.add(('restore', 'Restore job', Icons.lock_open));
-    }
-    return [
-      for (final action in actions)
-        OutlinedButton.icon(
-          onPressed: _busy ? null : () => _act(action.$1),
-          icon: Icon(action.$3),
-          label: Text(action.$2),
-        ),
-    ];
-  }
-
-  Widget _info(String label, Object? value) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
+  Widget _desktopTable() => Card.outlined(
+    margin: const EdgeInsets.only(top: 12),
+    clipBehavior: Clip.antiAlias,
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 3),
-        SelectableText(
-          value?.toString().trim().isNotEmpty == true
-              ? value.toString()
-              : 'Not provided',
-        ),
+        const _ModerationTableRow.header(),
+        const Divider(height: 1),
+        for (final row in _jobs) ...[
+          _ModerationTableRow(row: row, onReview: () => _openReview(row)),
+          if (!identical(row, _jobs.last)) const Divider(height: 1),
+        ],
       ],
+    ),
+  );
+
+  Widget _mobileCard(Map<String, dynamic> row) => Card.outlined(
+    margin: const EdgeInsets.only(top: 12),
+    clipBehavior: Clip.antiAlias,
+    child: OperationalRow(
+      title: (row['title'] ?? 'Job posting').toString(),
+      summary: [
+        (row['company_name'] ?? 'Company').toString(),
+        'Posting: ${adminRecordLabel(row['job_status'])}',
+        if (row['employment_type'] != null)
+          adminRecordLabel(row['employment_type']),
+        if (row['work_arrangement'] != null)
+          adminRecordLabel(row['work_arrangement']),
+        if (row['location'] != null) row['location'].toString(),
+        if (row['created_at'] != null)
+          adminRecordDate(context, row['created_at'], time: false),
+      ].join(' · '),
+      status: OperationalStatus(
+        'Review: ${adminRecordLabel(row['moderation_status'])}',
+        row['moderation_status'],
+      ),
+      onOpen: row['job_id'] is String ? () => _openReview(row) : null,
     ),
   );
 
   Widget _errorPanel() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Column(
-      children: [
-        Text(
-          _error!,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
+    child: Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(
+              Icons.error_outline,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(_error!)),
+            TextButton(
+              onPressed: _loading ? null : _load,
+              child: const Text('Retry'),
+            ),
+          ],
         ),
-        TextButton(
-          onPressed: _loading ? null : _load,
-          child: const Text('Retry'),
-        ),
-      ],
+      ),
     ),
   );
 
@@ -436,23 +627,521 @@ class _JobModerationPageState extends State<JobModerationPage> {
     title: 'Job Moderation',
     path: AppRoutes.adminJobModeration,
     role: 'administrator',
-    navigationGroups: {
-      ...workspaceDestinations('administrator'),
-      'Admin tools': [
-        (
-          AppRoutes.adminPermissions,
-          'Admin permissions',
-          Icons.admin_panel_settings_outlined,
-        ),
-      ],
-    },
-    child: widget.jobId == null ? _directory() : _details(),
+    child: widget.jobId == null
+        ? _directory()
+        : Padding(
+            padding: ResponsiveLayout.pagePadding(context),
+            child: _JobModerationReviewPanel(
+              jobId: widget.jobId!,
+              gateway: _gateway,
+              onClose: (_) => context.go(AppRoutes.adminJobModeration),
+            ),
+          ),
   );
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _searchDebounce?.cancel();
+    _pollTimer?.cancel();
+    _searchController.dispose();
+    _companyController.dispose();
+    super.dispose();
+  }
+}
+
+class _ModerationTableRow extends StatelessWidget {
+  const _ModerationTableRow({required this.row, required this.onReview})
+    : header = false;
+  const _ModerationTableRow.header()
+    : row = const {},
+      onReview = null,
+      header = true;
+
+  final Map<String, dynamic> row;
+  final VoidCallback? onReview;
+  final bool header;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = header ? Theme.of(context).textTheme.labelLarge : null;
+    Widget cell(String value, int flex) => Expanded(
+      flex: flex,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Text(value, style: style, maxLines: header ? 2 : 3),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: header ? 12 : 14),
+      child: Row(
+        children: header
+            ? [
+                cell('Job and company', 4),
+                cell('Employment', 2),
+                cell('Workplace', 2),
+                cell('Posted', 2),
+                cell('Posting', 2),
+                cell('Moderation', 2),
+                const SizedBox(width: 72),
+              ]
+            : [
+                Expanded(
+                  flex: 4,
+                  child: Row(
+                    children: [
+                      AdminRecordAvatar(name: '${row['company_name']}'),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${row['title']}',
+                              style: Theme.of(context).textTheme.titleSmall,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '${row['company_name']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                cell(adminRecordLabel(row['employment_type']), 2),
+                cell(row['location']?.toString() ?? 'Not provided', 2),
+                cell(
+                  adminRecordDate(context, row['created_at'], time: false),
+                  2,
+                ),
+                cell(adminRecordLabel(row['job_status']), 2),
+                Expanded(
+                  flex: 2,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _ModerationStatus(value: row['moderation_status']),
+                  ),
+                ),
+                SizedBox(
+                  width: 72,
+                  child: TextButton(
+                    onPressed: onReview,
+                    child: const Text('Review'),
+                  ),
+                ),
+              ],
+      ),
+    );
+  }
+}
+
+class _ModerationStatus extends StatelessWidget {
+  const _ModerationStatus({required this.value});
+  final Object? value;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = value?.toString() ?? 'unflagged';
+    final colors = Theme.of(context).colorScheme;
+    final (background, foreground) = switch (status) {
+      'restricted' => (colors.errorContainer, colors.onErrorContainer),
+      'flagged' ||
+      'under_review' => (colors.tertiaryContainer, colors.onTertiaryContainer),
+      'cleared' => (colors.secondaryContainer, colors.onSecondaryContainer),
+      _ => (colors.surfaceContainerHighest, colors.onSurfaceVariant),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        adminRecordLabel(status),
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: foreground),
+      ),
+    );
+  }
+}
+
+class _JobModerationReviewPanel extends StatefulWidget {
+  const _JobModerationReviewPanel({
+    required this.jobId,
+    required this.gateway,
+    required this.onClose,
+  });
+
+  final String jobId;
+  final JobModerationGateway gateway;
+  final ValueChanged<bool> onClose;
+
+  @override
+  State<_JobModerationReviewPanel> createState() =>
+      _JobModerationReviewPanelState();
+}
+
+class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
+    with WidgetsBindingObserver {
+  Map<String, dynamic>? _job;
+  List<Map<String, dynamic>> _history = [];
+  bool _loading = false;
+  bool _refreshing = false;
+  bool _busy = false;
+  bool _changed = false;
+  String? _error;
+  Timer? _pollTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_load());
+    _pollTimer = Timer.periodic(
+      const Duration(seconds: 90),
+      (_) => _refreshVisible(),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshVisible();
+  }
+
+  void _refreshVisible() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        !_loading &&
+        !_refreshing &&
+        !_busy) {
+      unawaited(_load(silent: _job != null));
+    }
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if ((_loading && !silent) || _refreshing) return;
+    setState(() {
+      if (silent) {
+        _refreshing = true;
+      } else {
+        _loading = true;
+      }
+      _error = null;
+    });
+    try {
+      final result = await Future.wait([
+        widget.gateway.details(widget.jobId),
+        widget.gateway.history(widget.jobId),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _job = result[0] as Map<String, dynamic>;
+        _history = result[1] as List<Map<String, dynamic>>;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'We could not load this job review. Please retry.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _refreshing = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _act(String action) async {
+    if (_busy) return;
+    final reason = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ModerationReasonDialog(action: action),
+    );
+    if (reason == null || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.gateway.act(widget.jobId, action, reason);
+      if (!mounted) return;
+      _changed = true;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_success(action))));
+      await _load();
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'The moderation action was not confirmed. Reload and check the saved status before retrying.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _success(String action) => switch (action) {
+    'flag' => 'Job flagged for investigation.',
+    'start_review' => 'Moderation review started.',
+    'note' => 'Investigation note recorded.',
+    'clear' => 'Job cleared.',
+    'restrict' => 'Job restriction recorded.',
+    'restore' => 'Job restriction restored.',
+    _ => 'Moderation status updated.',
+  };
+
+  List<(String, String, IconData)> _actions(String status) => switch (status) {
+    'unflagged' ||
+    'cleared' => [('flag', 'Flag for investigation', Icons.flag_outlined)],
+    'flagged' => [
+      ('start_review', 'Start review', Icons.manage_search),
+      ('note', 'Record note', Icons.note_add_outlined),
+      ('clear', 'Record no violation', Icons.check_circle_outline),
+      ('restrict', 'Restrict job', Icons.block),
+    ],
+    'under_review' => [
+      ('note', 'Record note', Icons.note_add_outlined),
+      ('clear', 'Record no violation', Icons.check_circle_outline),
+      ('restrict', 'Restrict job', Icons.block),
+    ],
+    'restricted' => [('restore', 'Restore job', Icons.lock_open)],
+    _ => const [],
+  };
+
+  String _value(Object? value) {
+    if (value is Iterable) {
+      final items = value
+          .map((item) => item.toString().trim())
+          .where((item) => item.isNotEmpty)
+          .toList();
+      return items.isEmpty ? 'Not provided' : items.join('\n• ');
+    }
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? 'Not provided' : text;
+  }
+
+  Widget _field(String label, Object? value) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 3),
+        SelectableText(_value(value)),
+      ],
+    ),
+  );
+
+  Widget _section(String title, List<Widget> children) => Card.outlined(
+    margin: const EdgeInsets.only(bottom: 16),
+    child: Padding(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 14),
+          ...children,
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final job = _job;
+    final status = job?['moderation_status']?.toString() ?? 'unflagged';
+    final events = _history.reversed.toList();
+    return PopScope(
+      canPop: !_busy,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
+            child: Row(
+              children: [
+                AdminRecordAvatar(
+                  name: job?['company_name']?.toString() ?? 'Company',
+                  radius: 22,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        job?['title']?.toString() ?? 'Job review',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      if (job != null) Text('${job['company_name']}'),
+                    ],
+                  ),
+                ),
+                if (job != null) _ModerationStatus(value: status),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Close review',
+                  onPressed: _busy ? null : () => widget.onClose(_changed),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          if (_refreshing) const LinearProgressIndicator(),
+          Expanded(
+            child: _loading && job == null
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null && job == null
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_error!),
+                        TextButton(
+                          onPressed: _load,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  )
+                : SingleChildScrollView(
+                    key: const ValueKey('job-moderation-details-scroll'),
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text(
+                              _error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        _section('Job identity', [
+                          _field('Company', job?['company_name']),
+                          _field(
+                            'Employment type',
+                            adminRecordLabel(job?['employment_type']),
+                          ),
+                          _field(
+                            'Posting status',
+                            adminRecordLabel(job?['job_status']),
+                          ),
+                          _field('Moderation status', adminRecordLabel(status)),
+                        ]),
+                        _section('Job information', [
+                          _field('Department', job?['department']),
+                          _field(
+                            'Work arrangement',
+                            adminRecordLabel(job?['work_arrangement']),
+                          ),
+                          _field('Workplace', job?['location']),
+                          _field(
+                            'Original description',
+                            job?['original_description'],
+                          ),
+                          _field('Role overview', job?['role_overview']),
+                          _field('Responsibilities', job?['responsibilities']),
+                          _field('Requirements', job?['requirements']),
+                          _field('Benefits', job?['benefits']),
+                          _field(
+                            'Posting date',
+                            adminRecordDate(context, job?['created_at']),
+                          ),
+                        ]),
+                        _section('Company information', [
+                          _field('Company', job?['company_name']),
+                          _field('Industry', job?['company_industry']),
+                          _field('Location', job?['company_location']),
+                          _field(
+                            'Verification status',
+                            adminRecordLabel(
+                              job?['company_verification_status'],
+                            ),
+                          ),
+                          AdminCompanyLink(companyId: job?['company_id']),
+                        ]),
+                        _section('Moderation history', [
+                          if (events.isEmpty)
+                            const Text('No moderation actions recorded.'),
+                          for (final event in events)
+                            OperationalHistoryItem(
+                              title:
+                                  '${adminRecordLabel(event['action'])} · ${adminRecordDate(context, event['created_at'])}',
+                              fields: [
+                                (
+                                  'Status',
+                                  '${adminRecordLabel(event['previous_status'])} → ${adminRecordLabel(event['new_status'])}',
+                                ),
+                                ('Reason', _value(event['reason'])),
+                                ('Administrator', _value(event['actor_name'])),
+                              ],
+                            ),
+                        ]),
+                      ],
+                    ),
+                  ),
+          ),
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final action in _actions(status)) ...[
+                          OutlinedButton.icon(
+                            onPressed: _busy ? null : () => _act(action.$1),
+                            icon: Icon(action.$3),
+                            label: Text(action.$2),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy ? null : () => widget.onClose(_changed),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    super.dispose();
+  }
 }
 
 class _ModerationReasonDialog extends StatefulWidget {
   const _ModerationReasonDialog({required this.action});
   final String action;
+
   @override
   State<_ModerationReasonDialog> createState() =>
       _ModerationReasonDialogState();
@@ -460,6 +1149,7 @@ class _ModerationReasonDialog extends StatefulWidget {
 
 class _ModerationReasonDialogState extends State<_ModerationReasonDialog> {
   final _controller = TextEditingController();
+
   @override
   void dispose() {
     _controller.dispose();

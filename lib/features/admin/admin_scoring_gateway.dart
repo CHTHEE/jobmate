@@ -1,13 +1,14 @@
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Compile-time approval for the not-yet-deployed Admin scoring RPCs.
+/// Explicit compile-time approval for the staged Admin data and scoring RPCs.
 ///
-/// `kDebugMode` keeps this unavailable in profile and release builds even if a
-/// build accidentally supplies the dart define.
-const bool adminScoringEnabled =
-    kDebugMode &&
-    bool.fromEnvironment('ENABLE_ADMIN_SCORING', defaultValue: false);
+/// This remains off by default until the matching backend stages have passed
+/// their postflights and runtime authorization checks. It can be enabled in
+/// Debug, Profile, or Release without weakening server-side authorization.
+const bool adminScoringEnabled = bool.fromEnvironment(
+  'ENABLE_ADMIN_SCORING',
+  defaultValue: false,
+);
 
 abstract interface class AdminScoringSessionSource {
   String? get currentUserId;
@@ -85,6 +86,7 @@ class AdminCompanyReputation {
     required this.coreAverage,
     required this.publishedApplicationCount,
     required this.ratedApplicationCount,
+    this.criteriaAverages = const [],
   });
 
   final String companyId;
@@ -92,6 +94,7 @@ class AdminCompanyReputation {
   final num? coreAverage;
   final int publishedApplicationCount;
   final int ratedApplicationCount;
+  final List<AdminReputationCriterion> criteriaAverages;
 
   factory AdminCompanyReputation.fromRpc(dynamic result, String companyId) {
     final row = _singleRow(result, 'Company Reputation');
@@ -121,16 +124,27 @@ class AdminCompanyReputation {
     if (rated > published || (rated == 0 ? average != null : average == null)) {
       throw const FormatException('Invalid Company Reputation aggregate.');
     }
-    _validateCriteria(row['criteria_averages'] as List, published);
+    final criteria = _parseCriteria(
+      row['criteria_averages'] as List,
+      published,
+    );
     return AdminCompanyReputation(
       companyId: companyId,
       companyName: row['company_name'] as String,
       coreAverage: average,
       publishedApplicationCount: published,
       ratedApplicationCount: rated,
+      criteriaAverages: criteria,
     );
   }
 }
+
+typedef AdminReputationCriterion = ({
+  String id,
+  String label,
+  num average,
+  int count,
+});
 
 class AdminJobSeekerTrustScore {
   const AdminJobSeekerTrustScore({
@@ -234,7 +248,17 @@ abstract interface class AdminScoringGateway {
 /// The protected Trust RPC denied the currently authenticated Administrator.
 /// Callers must not render an unavailable-evidence state from this failure.
 class AdminTrustAccessDenied implements Exception {
-  const AdminTrustAccessDenied();
+  const AdminTrustAccessDenied({this.targetUnavailable = false});
+
+  /// Missing targets and conflict-of-interest denials intentionally share one
+  /// redacted backend response. Flutter must not guess which condition applied.
+  final bool targetUnavailable;
+}
+
+class AdminReputationAccessDenied implements Exception {
+  const AdminReputationAccessDenied({this.targetUnavailable = false});
+
+  final bool targetUnavailable;
 }
 
 class SupabaseAdminScoringGateway implements AdminScoringGateway {
@@ -281,19 +305,35 @@ class SupabaseAdminScoringGateway implements AdminScoringGateway {
         targetUserId,
       );
     } on PostgrestException catch (error) {
-      if (error.code == '42501') throw const AdminTrustAccessDenied();
+      if (error.code == '42501') {
+        throw AdminTrustAccessDenied(
+          targetUnavailable:
+              error.message == 'Internal Trust Score target is unavailable.',
+        );
+      }
       rethrow;
     }
   }
 
   @override
-  Future<AdminCompanyReputation> companyReputation(String companyId) async =>
-      AdminCompanyReputation.fromRpc(
+  Future<AdminCompanyReputation> companyReputation(String companyId) async {
+    try {
+      return AdminCompanyReputation.fromRpc(
         await _rpc('get_admin_company_reputation_v1', {
           'p_company_id': companyId,
         }),
         companyId,
       );
+    } on PostgrestException catch (error) {
+      if (error.code == '42501') {
+        throw AdminReputationAccessDenied(
+          targetUnavailable:
+              error.message == 'Company Reputation target is unavailable.',
+        );
+      }
+      rethrow;
+    }
+  }
 }
 
 Map<String, dynamic> _singleRow(dynamic result, String label) {
@@ -331,8 +371,9 @@ num? _ratingOrNull(Object? value, String field) {
   return value;
 }
 
-void _validateCriteria(List values, int published) {
+List<AdminReputationCriterion> _parseCriteria(List values, int published) {
   final ids = <String>{};
+  final criteria = <AdminReputationCriterion>[];
   for (final value in values) {
     if (value is! Map) {
       throw const FormatException('Invalid Company criterion.');
@@ -346,17 +387,20 @@ void _validateCriteria(List values, int published) {
     });
     final id = row['skill_id'];
     final label = row['label'];
+    final average = _ratingOrNull(row['average'], 'average');
     if (id is! String ||
         id.trim().isEmpty ||
         !ids.add(id) ||
         label is! String ||
         label.trim().isEmpty ||
-        _ratingOrNull(row['average'], 'average') == null) {
+        average == null) {
       throw const FormatException('Invalid Company criterion.');
     }
     final count = _count(row['sample_count'], 'sample_count');
     if (count < 1 || count > published) {
       throw const FormatException('Invalid Company criterion sample count.');
     }
+    criteria.add((id: id, label: label, average: average, count: count));
   }
+  return List.unmodifiable(criteria);
 }

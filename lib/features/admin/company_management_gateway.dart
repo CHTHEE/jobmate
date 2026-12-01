@@ -54,7 +54,8 @@ class SupabaseCompanyManagementGateway implements CompanyManagementGateway {
           .eq('user_id', actorId)
           .maybeSingle();
       return client.auth.currentUser?.id == actorId &&
-          profile?['can_manage_company_restrictions'] == true;
+          (profile?['can_manage_company_restrictions'] == true ||
+              profile?['can_manage_admin_permissions'] == true);
     } catch (_) {
       return false;
     }

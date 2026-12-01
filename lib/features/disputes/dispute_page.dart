@@ -13,6 +13,9 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/responsive_layout.dart';
+import '../admin/admin_record_presentation.dart';
+import '../admin/user_account_details_dialog.dart';
+import '../admin/user_management_gateway.dart';
 import 'dispute_gateway.dart';
 import 'dispute_presentation.dart';
 import 'dispute_submit_dialog.dart';
@@ -1419,6 +1422,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
               .firstOrNull
         : null;
     final currentIncidentId = incidentCase?['incident_id'] as String?;
+    final workerId = detail?['worker_id'];
     final incidentLinked =
         currentIncidentId != null && currentIncidentId.isNotEmpty;
     final structuredFinalizationReady =
@@ -1536,6 +1540,30 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                           ),
                         ),
                       const SizedBox(height: 16),
+                      if (widget.admin && detail != null)
+                        Wrap(
+                          spacing: 12,
+                          children: [
+                            AdminCompanyLink(companyId: detail!['company_id']),
+                            if (widget.gateway == null &&
+                                workerId is String &&
+                                workerId.isNotEmpty)
+                              TextButton.icon(
+                                onPressed: () => showDialog<void>(
+                                  context: context,
+                                  builder: (_) => UserAccountDetailsDialog(
+                                    userId: workerId,
+                                    gateway: SupabaseUserManagementGateway(
+                                      Supabase.instance.client,
+                                    ),
+                                    canManage: false,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.person_outline),
+                                label: const Text('Open worker profile'),
+                              ),
+                          ],
+                        ),
                       _DisputeSection(
                         title: 'Case progress',
                         icon: Icons.route_outlined,

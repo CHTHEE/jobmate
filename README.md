@@ -232,7 +232,7 @@ reason entry, and empty/error states only. A User Report target for a specific
 Job Posting remains an integration dependency. Its contract document,
 `supabase/diagnostics/phase2f_user_reports_job_target_contract.md`, is unavailable in this checkout.
 
-### Admin access consolidation (prepared, not deployed)
+### Historical Phase 2 Admin access-consolidation candidate
 
 The Admin shell builds one consistent sidebar from the signed-in
 administrator's own permission profile. Protected module entries are omitted
@@ -250,6 +250,45 @@ projection treats both permissions as optional. Apply this migration only in
 an isolated test project after Phase 2B, 2D and 2F; it has not been applied or
 database-tested. Removing Superadmin status clears only the automatic module
 grants. Module-specific conflict-of-interest checks remain in force.
+
+### Admin operations console
+
+The dashboard uses the Admin summary RPC for registered users, pending company
+reviews and administrator accounts. Authorized queues open from the dashboard
+and the shared sidebar. The dashboard refreshes on entry, on return to the
+route, on app resume and every 90 seconds while the route is active.
+Development previews remain accessible by their existing direct URLs.
+
+The User and Company workspaces load protected details on selection. Company
+accounts are shown separately from workforce activity. Company Reputation uses
+published criterion averages, and the existing Admin Scoring gate and server
+authorization control access. The Job Seeker's provisional Internal Trust Score
+appears in Trust & Safety separately from Reputation.
+
+Job Moderation uses the authorized moderation directory rather than sample
+metrics. Its desktop table and mobile cards show only fields returned by the
+installed read contract. Search and filters that the RPC does not natively
+support first load the complete authorized directory in bounded server pages,
+then paginate the filtered display entries; the UI does not present a filtered
+current page as a global result. Reviews use a structured modal with the
+existing moderation actions and append-only history. The page refreshes on
+resume and periodically while visible, without a normal manual refresh action.
+Company logos, compensation, schedules, employer identity, report counts and
+evidence are omitted because the current moderation projection does not expose
+them.
+
+The provisional Internal Trust Score is separate from Reputation. The deployed
+Job Seeker read remains an on-demand 0–100 calculation sourced from released evaluations,
+authoritative completion and attendance evidence, and reviewed dispute
+evidence. Missing required factors keep the score unavailable rather than
+becoming zero. The Admin projection is sanitized and requires the dedicated
+server-authorized internal-Trust permission. The Company Internal Trust V1
+shadow and Admin activity projections are deployed; an additive V2 shadow is
+prepared in
+[the implementation handoff](docs/company_internal_trust_implementation.md).
+V2 remains default-off and does not change Company Reputation or Job Seeker
+aggregates unless their separately gated eligibility stage is approved,
+deployed, verified, and explicitly enabled.
 
 ### Payment Handling and Compensation Offers
 

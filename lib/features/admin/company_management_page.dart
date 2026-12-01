@@ -1,9 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
@@ -12,8 +10,17 @@ import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
+import '../evaluations/radar_chart.dart';
+import '../evaluations/rating_display.dart';
+import 'admin_activity_gateway.dart';
+import 'admin_activity_sections.dart';
+import 'admin_profile_image_gateway.dart';
+import 'admin_record_presentation.dart';
 import 'admin_scoring_gateway.dart';
+import 'admin_trust_eligibility_gateway.dart';
 import 'company_management_gateway.dart';
+import 'user_account_details_dialog.dart';
+import 'user_management_gateway.dart';
 
 class CompanyManagementPage extends StatefulWidget {
   const CompanyManagementPage({
@@ -21,15 +28,21 @@ class CompanyManagementPage extends StatefulWidget {
     this.companyId,
     this.gateway,
     this.scoringGateway,
+    this.activityGateway,
+    this.profileImageGateway,
+    this.trustEligibilityGateway,
     this.scoringSessionSource,
     this.scoringEnabledForTesting,
   });
   final String? companyId;
   final CompanyManagementGateway? gateway;
   final AdminScoringGateway? scoringGateway;
+  final AdminActivityGateway? activityGateway;
+  final AdminProfileImageGateway? profileImageGateway;
+  final AdminTrustEligibilityGateway? trustEligibilityGateway;
   final AdminScoringSessionSource? scoringSessionSource;
 
-  /// Test-only injection; profile/release builds remain disabled by [kDebugMode].
+  /// Test-only override for the explicit compile-time feature switch.
   final bool? scoringEnabledForTesting;
 
   @override
@@ -48,6 +61,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
   String? _selectedCompanyId;
   Timer? _searchDebounce;
   int _requestGeneration = 0;
+  int _detailGeneration = 0;
   String _search = '';
   String? _verificationStatus;
   String? _restrictionStatus;
@@ -58,6 +72,9 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
   String? _error;
   String? _detailsError;
   AdminScoringGateway? _scoringGateway;
+  AdminActivityGateway? _activityGateway;
+  AdminProfileImageGateway? _profileImageGateway;
+  AdminTrustEligibilityGateway? _trustEligibilityGateway;
   AdminScoringSessionSource? _scoringSessionSource;
   StreamSubscription<String?>? _scoringSessionSubscription;
   String? _scoringActorId;
@@ -66,9 +83,27 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
   bool _scoringSessionInvalid = false;
   AdminCompanyReputation? _companyReputation;
   String? _companyReputationError;
+  AdminCompanyActivity? _companyActivity;
+  Map<String, String?> _companyProfileImages = const {};
+  AdminCompanyTrustScore? _companyTrust;
+  List<AdminCompanyTrustAssessment> _companyTrustHistory = const [];
+  int _activityGeneration = 0;
+  int _trustGeneration = 0;
+  bool _activityLoading = false;
+  bool _trustLoading = false;
+  bool _trustAccessDenied = false;
+  bool _canAssessCompanyTrust = false;
+  bool _trustAssessmentBusy = false;
+  String? _activityError;
+  String? _trustError;
+  String? _trustHistoryError;
 
   bool get _scoringEnabled =>
-      kDebugMode && (widget.scoringEnabledForTesting ?? adminScoringEnabled);
+      widget.scoringEnabledForTesting ?? adminScoringEnabled;
+  bool get _sessionIsCurrent =>
+      !_scoringSessionInvalid &&
+      (_scoringSessionSource == null ||
+          _scoringSessionSource!.currentUserId == _scoringActorId);
 
   @override
   void initState() {
@@ -97,6 +132,9 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.companyId != widget.companyId ||
         oldWidget.scoringGateway != widget.scoringGateway ||
+        oldWidget.activityGateway != widget.activityGateway ||
+        oldWidget.profileImageGateway != widget.profileImageGateway ||
+        oldWidget.trustEligibilityGateway != widget.trustEligibilityGateway ||
         oldWidget.scoringSessionSource != widget.scoringSessionSource ||
         oldWidget.scoringEnabledForTesting != widget.scoringEnabledForTesting) {
       _clearCompanyScoring();
@@ -105,6 +143,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
           _scoringEnabled &&
           _selectedCompanyId != null) {
         unawaited(_loadCompanyReputation(_selectedCompanyId!));
+        unawaited(_loadCompanyActivity(_selectedCompanyId!));
+        unawaited(_loadCompanyTrust(_selectedCompanyId!));
       }
     }
     if (oldWidget.companyId != widget.companyId) {
@@ -117,17 +157,24 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     unawaited(_scoringSessionSubscription?.cancel());
     _scoringSessionSubscription = null;
     _scoringSessionInvalid = false;
-    if (!_scoringEnabled) return;
-    final gateway = widget.scoringGateway;
-    if (gateway == null) {
+    _scoringSessionSource = widget.scoringSessionSource;
+    _scoringGateway = _scoringEnabled ? widget.scoringGateway : null;
+    _activityGateway = _scoringEnabled ? widget.activityGateway : null;
+    _profileImageGateway = _scoringEnabled ? widget.profileImageGateway : null;
+    _trustEligibilityGateway = _scoringEnabled
+        ? widget.trustEligibilityGateway
+        : null;
+    if (widget.gateway == null) {
       final client = Supabase.instance.client;
-      _scoringGateway = SupabaseAdminScoringGateway(client);
-      _scoringSessionSource =
-          widget.scoringSessionSource ??
-          SupabaseAdminScoringSessionSource(client);
-    } else {
-      _scoringGateway = gateway;
-      _scoringSessionSource = widget.scoringSessionSource;
+      _scoringSessionSource ??= SupabaseAdminScoringSessionSource(client);
+      if (_scoringEnabled) {
+        _scoringGateway ??= SupabaseAdminScoringGateway(client);
+        _activityGateway ??= SupabaseAdminActivityGateway(client);
+        _profileImageGateway ??= SupabaseAdminProfileImageGateway(client);
+        _trustEligibilityGateway ??= SupabaseAdminTrustEligibilityGateway(
+          client,
+        );
+      }
     }
     final session = _scoringSessionSource;
     _scoringActorId = session?.currentUserId;
@@ -143,13 +190,38 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     _scoringLoading = false;
     _companyReputation = null;
     _companyReputationError = null;
+    _activityGeneration++;
+    _trustGeneration++;
+    _activityLoading = false;
+    _trustLoading = false;
+    _trustAccessDenied = false;
+    _canAssessCompanyTrust = false;
+    _trustAssessmentBusy = false;
+    _companyActivity = null;
+    _companyProfileImages = const {};
+    _companyTrust = null;
+    _companyTrustHistory = const [];
+    _activityError = null;
+    _trustError = null;
+    _trustHistoryError = null;
   }
 
   void _invalidateScoringSession() {
     if (!mounted || _scoringSessionInvalid) return;
+    _searchDebounce?.cancel();
     setState(() {
       _scoringSessionInvalid = true;
       _clearCompanyScoring();
+      _requestGeneration++;
+      _detailGeneration++;
+      _companies = [];
+      _company = null;
+      _history = [];
+      _selectedCompanyId = null;
+      _canManageRestrictions = false;
+      _hasMore = false;
+      _loading = _loadingMore = _detailsLoading = false;
+      _error = 'Reopen Company Management with your current account.';
     });
   }
 
@@ -161,6 +233,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
   }
 
   Future<void> _load() async {
+    if (_scoringSessionInvalid) return;
     final generation = ++_requestGeneration;
     setState(() {
       _loading = true;
@@ -287,6 +360,15 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
   }
 
   Future<void> _loadCompanyDetails(String companyId) async {
+    if (_scoringSessionInvalid) return;
+    final generation = ++_detailGeneration;
+    bool isCurrent() =>
+        mounted &&
+        generation == _detailGeneration &&
+        !_scoringSessionInvalid &&
+        _selectedCompanyId == companyId &&
+        (_scoringSessionSource == null ||
+            _scoringSessionSource!.currentUserId == _scoringActorId);
     setState(() {
       _detailsLoading = true;
       _detailsError = null;
@@ -296,6 +378,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
         const Duration(seconds: 10),
         onTimeout: () => false,
       );
+      if (!isCurrent()) return;
       final company = canManage
           ? await _gateway
                 .managementDetails(companyId)
@@ -303,21 +386,26 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
           : await _gateway
                 .details(companyId)
                 .timeout(const Duration(seconds: 20));
+      if (!isCurrent()) return;
       final history = canManage
           ? await _gateway
                 .history(companyId)
                 .timeout(const Duration(seconds: 20))
           : <Map<String, dynamic>>[];
-      if (!mounted || _selectedCompanyId != companyId) return;
+      if (!isCurrent()) return;
       setState(() {
         _company = company;
         _history = history;
         _canManageRestrictions = canManage;
         _detailsError = null;
       });
-      if (_scoringEnabled) unawaited(_loadCompanyReputation(companyId));
+      if (_scoringEnabled) {
+        unawaited(_loadCompanyReputation(companyId));
+        unawaited(_loadCompanyActivity(companyId));
+        unawaited(_loadCompanyTrust(companyId));
+      }
     } catch (_) {
-      if (mounted && _selectedCompanyId == companyId) {
+      if (isCurrent()) {
         setState(() {
           _company = null;
           _history = [];
@@ -325,7 +413,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
         });
       }
     } finally {
-      if (mounted && _selectedCompanyId == companyId) {
+      if (isCurrent()) {
         setState(() => _detailsLoading = false);
       }
     }
@@ -358,6 +446,14 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     String? error;
     try {
       score = await gateway.companyReputation(companyId);
+    } on AdminReputationAccessDenied catch (denial) {
+      error = denial.targetUnavailable
+          ? 'Company Reputation is unavailable for this company.'
+          : 'You do not have permission to view Company Reputation.';
+    } on FormatException {
+      error = 'Company Reputation returned an invalid response.';
+    } on StateError {
+      error = 'Company Reputation was cleared because the administrator account changed.';
     } catch (_) {
       error = 'Company Reputation is unavailable.';
     }
@@ -377,13 +473,218 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     });
   }
 
+  Future<void> _loadCompanyActivity(String companyId) async {
+    final gateway = _activityGateway;
+    if (gateway == null || _scoringSessionInvalid) return;
+    final generation = ++_activityGeneration;
+    setState(() {
+      _activityLoading = true;
+      _companyActivity = null;
+      _companyProfileImages = const {};
+      _activityError = null;
+    });
+    try {
+      final activity = await gateway.companyActivity(companyId);
+      var profileImages = const <String, String?>{};
+      final profileImageGateway = _profileImageGateway;
+      if (profileImageGateway != null) {
+        try {
+          profileImages = await profileImageGateway.profileImages([
+            ...activity.members.map((row) => row['user_id']?.toString() ?? ''),
+            ...activity.workforce.map(
+              (row) => row['worker_id']?.toString() ?? '',
+            ),
+          ]);
+        } catch (_) {
+          // Company activity remains available with safe initial fallbacks.
+        }
+      }
+      if (!mounted ||
+          generation != _activityGeneration ||
+          _selectedCompanyId != companyId ||
+          !_sessionIsCurrent) {
+        return;
+      }
+      setState(() {
+        _companyActivity = activity;
+        _companyProfileImages = profileImages;
+      });
+    } catch (_) {
+      if (mounted &&
+          generation == _activityGeneration &&
+          _selectedCompanyId == companyId &&
+          _sessionIsCurrent) {
+        setState(() {
+          _activityError = 'Extended company activity is unavailable until its read contract is deployed.';
+        });
+      }
+    } finally {
+      if (mounted &&
+          generation == _activityGeneration &&
+          _selectedCompanyId == companyId) {
+        setState(() => _activityLoading = false);
+      }
+    }
+  }
+
+  Future<void> _loadCompanyTrust(String companyId) async {
+    final gateway = _trustEligibilityGateway;
+    if (gateway == null || _scoringSessionInvalid) return;
+    final generation = ++_trustGeneration;
+    setState(() {
+      _trustLoading = true;
+      _trustAccessDenied = false;
+      _canAssessCompanyTrust = false;
+      _companyTrust = null;
+      _companyTrustHistory = const [];
+      _trustError = null;
+      _trustHistoryError = null;
+    });
+    try {
+      final trust = await gateway.companyTrust(companyId);
+      if (!mounted ||
+          generation != _trustGeneration ||
+          _selectedCompanyId != companyId ||
+          !_sessionIsCurrent) {
+        return;
+      }
+      List<AdminCompanyTrustAssessment> history = const [];
+      String? historyError;
+      try {
+        history = await gateway.companyTrustHistory(companyId);
+      } catch (_) {
+        historyError = 'Assessment history is temporarily unavailable.';
+      }
+      if (!mounted ||
+          generation != _trustGeneration ||
+          _selectedCompanyId != companyId ||
+          !_sessionIsCurrent) {
+        return;
+      }
+      var canAssess = false;
+      try {
+        canAssess = await gateway.canAssessCompanyTrust();
+      } catch (_) {
+        // The assessment control stays hidden unless caller authority is
+        // positively confirmed by the existing caller-scoped backend RPC.
+      }
+      if (!mounted ||
+          generation != _trustGeneration ||
+          _selectedCompanyId != companyId ||
+          !_sessionIsCurrent) {
+        return;
+      }
+      setState(() {
+        _companyTrust = trust;
+        _companyTrustHistory = history;
+        _trustHistoryError = historyError;
+        _canAssessCompanyTrust = canAssess;
+      });
+    } on PostgrestException catch (error) {
+      if (mounted &&
+          generation == _trustGeneration &&
+          _selectedCompanyId == companyId &&
+          _sessionIsCurrent) {
+        setState(() {
+          if (error.code == '42501') {
+            _trustAccessDenied = true;
+          } else {
+            _trustError = 'Company Internal Trust is temporarily unavailable.';
+          }
+        });
+      }
+    } catch (_) {
+      if (mounted &&
+          generation == _trustGeneration &&
+          _selectedCompanyId == companyId &&
+          _sessionIsCurrent) {
+        setState(() {
+          _trustError = 'Company Internal Trust is temporarily unavailable.';
+        });
+      }
+    } finally {
+      if (mounted &&
+          generation == _trustGeneration &&
+          _selectedCompanyId == companyId) {
+        setState(() => _trustLoading = false);
+      }
+    }
+  }
+
+  Future<void> _assessCompanyTrust() async {
+    final companyId = _selectedCompanyId;
+    final gateway = _trustEligibilityGateway;
+    if (companyId == null ||
+        gateway == null ||
+        !_canAssessCompanyTrust ||
+        _trustAssessmentBusy ||
+        !_sessionIsCurrent) {
+      return;
+    }
+    final reason = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _CompanyTrustAssessmentReasonDialog(),
+    );
+    if (reason == null ||
+        !mounted ||
+        companyId != _selectedCompanyId ||
+        !_canAssessCompanyTrust ||
+        !_sessionIsCurrent) {
+      return;
+    }
+    setState(() {
+      _trustAssessmentBusy = true;
+      _trustError = null;
+    });
+    try {
+      final assessmentId = await gateway.assessCompanyTrust(companyId, reason);
+      if (!mounted || companyId != _selectedCompanyId || !_sessionIsCurrent) {
+        return;
+      }
+      final unchanged = assessmentId == _companyTrust?.assessmentId;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            unchanged
+                ? 'Current evidence was already assessed. History was not duplicated.'
+                : 'Company Trust assessment recorded.',
+          ),
+        ),
+      );
+      await _loadCompanyTrust(companyId);
+    } on PostgrestException catch (error) {
+      if (mounted && companyId == _selectedCompanyId && _sessionIsCurrent) {
+        setState(() {
+          _trustError = switch (error.code) {
+            '42501' => 'The assessment was denied. Check Superadmin access and company conflict restrictions.',
+            '55000' => 'The assessment was not recorded because evidence is pending authoritative review.',
+            _ =>
+              'The assessment was not confirmed. Refresh before trying again.',
+          };
+        });
+      }
+    } catch (_) {
+      if (mounted && companyId == _selectedCompanyId && _sessionIsCurrent) {
+        setState(() {
+          _trustError =
+              'The assessment was not confirmed. Refresh before trying again.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _trustAssessmentBusy = false);
+    }
+  }
+
   Future<void> _loadRestrictionPermission() async {
     try {
       final canManage = await _gateway.canManageRestrictions().timeout(
         const Duration(seconds: 10),
         onTimeout: () => false,
       );
-      if (mounted) setState(() => _canManageRestrictions = canManage);
+      if (mounted && !_scoringSessionInvalid) {
+        setState(() => _canManageRestrictions = canManage);
+      }
     } catch (error) {
       debugPrint('Company restriction permission lookup failed: $error');
       if (mounted) setState(() => _canManageRestrictions = false);
@@ -392,7 +693,13 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
 
   Future<void> _changeRestriction() async {
     final company = _company;
-    if (company == null || _busy) return;
+    final companyId = _selectedCompanyId;
+    if (company == null ||
+        companyId == null ||
+        _busy ||
+        !_canManageRestrictions) {
+      return;
+    }
     final restricted = company['restriction_status'] == 'restricted';
     final action = restricted ? 'restore' : 'restrict';
     final reason = await showDialog<String>(
@@ -400,16 +707,20 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
       barrierDismissible: false,
       builder: (context) => _RestrictionReasonDialog(action: action),
     );
-    if (reason == null || !mounted) return;
+    if (reason == null ||
+        !mounted ||
+        !identical(company, _company) ||
+        !_sessionIsCurrent ||
+        !_canManageRestrictions) {
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final companyId = _selectedCompanyId;
-      if (companyId == null) return;
       await _gateway.setRestriction(companyId, action, reason);
-      if (!mounted) return;
+      if (!mounted || !_sessionIsCurrent) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -419,7 +730,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
       );
       await _load();
     } catch (_) {
-      if (mounted) {
+      if (mounted && _sessionIsCurrent) {
         setState(
           () => _detailsError = 'The Company action was not confirmed. Reload and check its current status.',
         );
@@ -442,6 +753,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
     return OperationalRow(
       title: _value(item['company_name']),
       summary: '${_status(item['verification_status'])} · $memberSummary',
+      leading: AdminRecordAvatar(name: _value(item['company_name'])),
       status: OperationalStatus(
         _status(item['restriction_status']),
         item['restriction_status'],
@@ -450,7 +762,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
       onOpen: id == null || id.isEmpty
           ? null
           : () {
-              if (split) {
+              if (split || GoRouter.maybeOf(context) == null) {
                 _selectCompany(item);
               } else {
                 context.push<void>(
@@ -564,8 +876,10 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
                                         textAlign: TextAlign.center,
                                       ),
                                       TextButton(
-                                        onPressed: _loadingMore
+                                        onPressed: _loadingMore || !_sessionIsCurrent
                                             ? null
+                                            : _companies.isEmpty
+                                            ? _load
                                             : _loadMore,
                                         child: const Text('Retry'),
                                       ),
@@ -608,7 +922,16 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
                           ],
                         ),
                       );
-                      if (!split) return list;
+                      if (!split) {
+                        if (GoRouter.maybeOf(context) != null) return list;
+                        return Column(
+                          children: [
+                            Expanded(flex: 5, child: list),
+                            const SizedBox(height: 12),
+                            Expanded(flex: 6, child: detail),
+                          ],
+                        );
+                      }
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -687,17 +1010,30 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
       key: const ValueKey('company-details-scroll'),
       padding: const EdgeInsets.all(20),
       children: [
-        PageHeading(
-          title: _value(item['company_name']),
-          description: 'Company profile and current administrative status.',
+        Row(
+          children: [
+            AdminRecordAvatar(name: _value(item['company_name']), radius: 28),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                _value(item['company_name']),
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+            ),
+          ],
         ),
+        const SizedBox(height: 16),
         Card.outlined(
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _copyableId(item['company_id']?.toString() ?? ''),
+                Text(
+                  'Overview',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
                 _info(
                   'Operational status',
                   _status(item['restriction_status']),
@@ -710,26 +1046,6 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
                 _info('Industry', _value(item['industry'])),
                 _info('Location', _value(item['location'])),
                 _info('Created', _date(item['created_at'])),
-                if (_canManageRestrictions && restricted)
-                  _info(
-                    'Restriction reason',
-                    _value(item['restriction_reason']),
-                  ),
-                if (_canManageRestrictions) ...[
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _changeRestriction,
-                    icon: Icon(restricted ? Icons.lock_open : Icons.block),
-                    label: Text(
-                      _busy
-                          ? 'Saving…'
-                          : restricted
-                          ? 'Restore company'
-                          : 'Restrict company',
-                    ),
-                  ),
-                ],
-                if (_detailsError != null) _errorPanel(details: true),
               ],
             ),
           ),
@@ -737,23 +1053,52 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
         if (_scoringEnabled) ...[
           const SizedBox(height: 16),
           _companyReputationSection(),
+          const SizedBox(height: 16),
+          _companyTrustSection(),
+          const SizedBox(height: 16),
+          _companyActivitySection(item['created_by']?.toString()),
         ],
-        const SizedBox(height: 16),
+        if (!_scoringEnabled || _companyActivity == null) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Company accounts (${members.length})',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'These are recorded company account associations, not hired workers.',
+          ),
+          const SizedBox(height: 8),
+          if (members.isEmpty) const Text('No memberships are recorded.'),
+          for (final member in members)
+            _companyAccount(member, item['created_by']),
+        ],
+        const SizedBox(height: 24),
         Text(
-          'Memberships (${members.length})',
+          'Administrative status',
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 8),
-        if (members.isEmpty) const Text('No memberships are recorded.'),
-        for (final member in members)
-          Card.outlined(
-            child: ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: Text(_value(member['name'])),
-              subtitle: Text(_status(member['member_role'])),
+        Text('Company verification · ${_status(item['verification_status'])}'),
+        Text('Operational status · ${_status(item['restriction_status'])}'),
+        if (_canManageRestrictions) ...[
+          if (restricted)
+            _info('Restriction reason', _value(item['restriction_reason'])),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: _busy ? null : _changeRestriction,
+              icon: Icon(restricted ? Icons.lock_open : Icons.block),
+              label: Text(
+                _busy
+                    ? 'Saving…'
+                    : restricted
+                    ? 'Restore company'
+                    : 'Restrict company',
+              ),
             ),
           ),
-        if (_canManageRestrictions) ...[
           const SizedBox(height: 20),
           Text(
             'Restriction history and Admin audit',
@@ -774,6 +1119,40 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
         ],
         if (_detailsError != null) _errorPanel(details: true),
       ],
+    );
+  }
+
+  Widget _companyAccount(Map<String, dynamic> row, Object? creator) {
+    final name = _value(row['name']);
+    final id = row['user_id'];
+    final canOpen = widget.gateway == null && id is String && id.isNotEmpty;
+    final details = [
+      _status(row['member_role']),
+      if (row['account_status'] != null) _status(row['account_status']),
+      if (id != null && id == creator) 'Company creator',
+    ];
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: AdminRecordAvatar(
+        name: name,
+        imageUrl: row['profile_image_url']?.toString(),
+      ),
+      title: Text(name),
+      subtitle: Text(details.join(' · ')),
+      trailing: canOpen ? const Icon(Icons.chevron_right) : null,
+      onTap: canOpen
+          ? () => showDialog<void>(
+              context: context,
+              builder: (_) => UserAccountDetailsDialog(
+                userId: id,
+                profileImageUrl: row['profile_image_url']?.toString(),
+                gateway: SupabaseUserManagementGateway(
+                  Supabase.instance.client,
+                ),
+                canManage: false,
+              ),
+            )
+          : null,
     );
   }
 
@@ -801,25 +1180,415 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             else ...[
-              Text(
-                score?.coreAverage == null
-                    ? 'Rating: Unavailable (no released ratings)'
-                    : 'Rating: ${score!.coreAverage!.toStringAsFixed(1)} / 5',
-              ),
-              if (_companyReputationError != null)
+              if (score != null) ...[
+                Text(
+                  score.coreAverage == null
+                      ? 'Rating: Unavailable (no released ratings)'
+                      : 'Rating: ${score.coreAverage!.toStringAsFixed(1)} / 5',
+                ),
+                Text(
+                  '${score.publishedApplicationCount} applications with published evaluations',
+                ),
+                Text(
+                  '${score.ratedApplicationCount} applications with observed core ratings',
+                ),
+                if (score.publishedApplicationCount > 0 &&
+                    score.criteriaAverages.isEmpty)
+                  const Text(
+                    'Published evaluations contain no observed criterion ratings.',
+                  ),
+                if (score.criteriaAverages.isNotEmpty)
+                  _companyRatingBreakdown(score.criteriaAverages),
+                if (score.publishedApplicationCount > 0)
+                  const Text(
+                    'Published evaluation history is listed in Company activity below.',
+                  ),
+              ],
+              if (_companyReputationError != null) ...[
                 Text(_companyReputationError!),
+                TextButton.icon(
+                  onPressed: _selectedCompanyId == null
+                      ? null
+                      : () => _loadCompanyReputation(_selectedCompanyId!),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry Company Reputation'),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _companyTrustStateExplanation(AdminCompanyTrustScore trust) =>
+      switch (trust.state) {
+        'never_assessed' => 'No reviewed assessment has been persisted. The factor summary is a current shadow calculation only.',
+        'available_evidence_unassessed' =>
+          'Current V2 evidence is sufficient, but no reviewed V2 assessment has been persisted.',
+        'insufficient_history' => 'A reviewed assessment exists, but both moderation and matured Dispute evidence are not yet available.',
+        'insufficient_moderation_evidence' =>
+          'At least one terminal moderation review is required.',
+        'moderation_coverage_incomplete' =>
+          'Terminal moderation reviews cover less than 80% of published and historical closed Jobs.',
+        'insufficient_matured_engagements' =>
+          'At least three distinct closed Company engagements are required.',
+        'dispute_evidence_unresolved' =>
+          'Dispute evidence is pending, inconclusive, or cannot be safely attributed to a matured engagement.',
+        'dispute_coverage_incomplete' =>
+          'A reviewed coverage attestation for the current Company Dispute evidence is required.',
+        'verification_required' =>
+          'The Company must be verified before a score can be available.',
+        'valid' => 'The persisted assessment matches the current evidence.',
+        'reassessment_pending' => 'New or pending evidence requires review. The previous persisted score remains provisional.',
+        'invalidated' => 'Authoritative evidence changed incompatibly. The prior score is no longer available.',
+        _ => 'Company Trust is unavailable.',
+      };
+
+  Widget _companyTrustFactor(String key, Map<String, dynamic> factor) {
+    final moderation = key == 'moderation';
+    final score = factor['score'];
+    final scoreText = score == null
+        ? 'Unavailable'
+        : '${(score as num).toStringAsFixed(2)} / 100';
+    final details = moderation
+        ? factor.containsKey('population_count')
+              ? 'Score: $scoreText; ${factor['cleared_count']} cleared and '
+                    '${factor['restricted_count']} restricted across '
+                    '${factor['terminal_reviewed_count']} terminal reviews; '
+                    '${factor['coverage_percent'] ?? 'Unavailable'}% coverage of '
+                    '${factor['population_count']} eligible postings; '
+                    '${factor['pending_count']} pending and '
+                    '${factor['unreviewed_count']} unreviewed'
+              : 'Score: $scoreText; ${factor['cleared_count']} cleared, '
+                    '${factor['restricted_count']} restricted across '
+                    '${factor['denominator']} reviewed postings; '
+                    '${factor['pending_count']} pending'
+        : factor.containsKey('matured_engagement_count')
+        ? 'Score: $scoreText; ${factor['fault_affected_engagement_count']} '
+              'fault-affected engagements across '
+              '${factor['matured_engagement_count']} matured engagements; '
+              '${factor['pending_count']} pending, '
+              '${factor['unattributable_count']} unattributable; coverage '
+              '${factor['coverage_complete'] == true ? 'complete' : 'incomplete'}'
+        : 'Score: $scoreText; ${factor['employer_fault_count']} '
+              'employer-fault findings across ${factor['denominator']} '
+              'matured incidents; ${factor['pending_count']} pending';
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(
+        moderation ? 'Moderation compliance (M)' : 'Dispute accountability (D)',
+      ),
+      subtitle: Text(details),
+    );
+  }
+
+  String _eligibilityPreview(AdminCompanyTrustScore trust) {
+    if (!trust.isAvailable) {
+      return 'Preview only: unavailable or invalidated Trust does not exclude evaluations under the prepared policy. Existing Reputation remains unchanged.';
+    }
+    return trust.trustScore! < 50
+        ? 'Preview only: this score would fall below the proposed 50-point eligibility threshold.'
+        : 'Preview only: this score would meet the proposed 50-point eligibility threshold.';
+  }
+
+  bool _companyTrustHasPendingEvidence(AdminCompanyTrustScore trust) => trust
+      .factorScores
+      .values
+      .whereType<Map>()
+      .any((factor) => (factor['pending_count'] as num? ?? 0) > 0);
+
+  Widget _companyTrustSection() {
+    final trust = _companyTrust;
+    final pendingEvidence = trust == null
+        ? false
+        : _companyTrustHasPendingEvidence(trust);
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Internal Trust Score',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Provisional internal assessment - Not certified - Separate from Company Reputation',
+            ),
+            const SizedBox(height: 8),
+            if (_scoringSessionInvalid)
+              const Text(
+                'Internal Trust was cleared because the administrator account changed.',
+              )
+            else if (_trustLoading)
+              const SizedBox(
+                height: 20,
+                width: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else if (_trustAccessDenied)
+              const Text(
+                'You do not have permission to view Company Internal Trust.',
+              )
+            else if (trust != null) ...[
+              Text(
+                trust.isAvailable
+                    ? '${trust.trustScore!.toStringAsFixed(2)} / 100'
+                    : 'Unavailable - ${adminRecordLabel(trust.state)}',
+              ),
+              if (trust.isAvailable)
+                LinearProgressIndicator(
+                  value: trust.trustScore!.toDouble() / 100,
+                ),
+              const SizedBox(height: 8),
+              Text(_companyTrustStateExplanation(trust)),
+              Text(
+                trust.assessedAt == null
+                    ? 'Assessment recorded: Not yet persisted'
+                    : 'Assessment recorded: ${adminRecordDate(context, trust.assessedAt)}',
+              ),
+              Text(
+                trust.isV2
+                    ? 'Assessment contract: Company Trust V2 shadow'
+                    : 'Assessment contract: Company Trust V1',
+              ),
+              if (trust.factorScores.isNotEmpty)
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Score Breakdown'),
+                  subtitle: const Text(
+                    'Calculation, evidence and provisional status',
+                  ),
+                  children: [
+                    const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text('Provisional calculation'),
+                      subtitle: Text(
+                        'Candidate formula: 0.50M + 0.50D. This assessment is not certified.',
+                      ),
+                    ),
+                    for (final entry in trust.factorScores.entries)
+                      _companyTrustFactor(
+                        entry.key,
+                        Map<String, dynamic>.from(entry.value as Map),
+                      ),
+                  ],
+                ),
+              Card.outlined(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Evaluation eligibility preview'),
+                      const SizedBox(height: 4),
+                      Text(_eligibilityPreview(trust)),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Eligibility activation is disabled. This preview does not change evaluations or Reputation.',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_canAssessCompanyTrust) ...[
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: _trustAssessmentBusy || pendingEvidence
+                      ? null
+                      : _assessCompanyTrust,
+                  icon: const Icon(Icons.fact_check_outlined),
+                  label: Text(
+                    _trustAssessmentBusy
+                        ? 'Recording...'
+                        : pendingEvidence
+                        ? 'Resolve pending evidence before assessment'
+                        : trust.assessmentId == null
+                        ? 'Record reviewed assessment'
+                        : 'Reassess current evidence',
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Superadmin only. A review reason is required and the server rechecks conflicts and evidence.',
+                ),
+              ],
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(
+                  'Assessment history (${_companyTrustHistory.length})',
+                ),
+                subtitle: _trustHistoryError == null
+                    ? const Text('Persisted reviewed assessments')
+                    : Text(_trustHistoryError!),
+                children: [
+                  if (_companyTrustHistory.isEmpty &&
+                      _trustHistoryError == null)
+                    const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('No persisted assessments.'),
+                    ),
+                  for (final assessment in _companyTrustHistory)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(
+                        assessment.trustScore == null
+                            ? 'Unavailable - ${adminRecordLabel(assessment.state)}'
+                            : '${assessment.trustScore!.toStringAsFixed(2)} / 100 - ${adminRecordLabel(assessment.state)}',
+                      ),
+                      subtitle: Text(
+                        '${adminRecordDate(context, assessment.assessedAt)} · '
+                        '${assessment.formulaVersion == 'company-trust-m-d-v2-shadow' ? 'V2 shadow' : 'V1'}\n'
+                        'Reason: ${assessment.reason}',
+                      ),
+                      isThreeLine: true,
+                    ),
+                ],
+              ),
+            ] else ...[
+              Text(_trustError ?? 'Company Internal Trust is unavailable.'),
               TextButton.icon(
                 onPressed: _selectedCompanyId == null
                     ? null
-                    : () => _loadCompanyReputation(_selectedCompanyId!),
+                    : () => _loadCompanyTrust(_selectedCompanyId!),
                 icon: const Icon(Icons.refresh),
-                label: const Text('Retry Company Reputation'),
+                label: const Text('Retry Internal Trust'),
               ),
             ],
           ],
         ),
       ),
     );
+  }
+
+  Widget _companyActivitySection(String? companyCreatorId) {
+    if (_activityLoading) {
+      return const Card.outlined(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+    final activity = _companyActivity;
+    if (activity != null) {
+      return Card.outlined(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: AdminCompanyActivitySections(
+            activity: activity,
+            companyCreatorId: companyCreatorId,
+            profileImages: _companyProfileImages,
+            onOpenAccount: widget.gateway == null
+                ? _openActivityCompanyAccount
+                : null,
+          ),
+        ),
+      );
+    }
+    return Card.outlined(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Company activity',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _activityError ?? 'Company activity is unavailable until its read contract is deployed.',
+            ),
+            TextButton.icon(
+              onPressed: _selectedCompanyId == null
+                  ? null
+                  : () => _loadCompanyActivity(_selectedCompanyId!),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry activity'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openActivityCompanyAccount(Map<String, dynamic> row) {
+    final userId = row['user_id'];
+    if (userId is! String || userId.isEmpty) return;
+    showDialog<void>(
+      context: context,
+      builder: (_) => UserAccountDetailsDialog(
+        userId: userId,
+        profileImageUrl:
+            _companyProfileImages[userId] ??
+            row['profile_image_url']?.toString(),
+        gateway: SupabaseUserManagementGateway(Supabase.instance.client),
+        canManage: false,
+      ),
+    );
+  }
+
+  Widget _companyRatingBreakdown(List<AdminReputationCriterion> criteria) {
+    final radarCriteria = _companyReputationRadarCriteria(criteria);
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      title: const Text('View rating breakdown'),
+      children: [
+        if (radarCriteria.length >= 3)
+          EvaluationRadarChart(
+            presentation: RadarChartPresentation.compact,
+            criteria: radarCriteria,
+          ),
+        for (final criterion in criteria)
+          RatingBreakdownRow(
+            label: '${criterion.label} (${criterion.count})',
+            rating: criterion.average,
+          ),
+      ],
+    );
+  }
+
+  List<RadarChartCriterion> _companyReputationRadarCriteria(
+    List<AdminReputationCriterion> criteria,
+  ) {
+    final averages = {
+      for (final criterion in criteria) criterion.id: criterion,
+    };
+    final labels = <String, String>{};
+    for (final evaluation in _companyActivity?.evaluations ?? const []) {
+      final ratings = evaluation['ratings'];
+      if (ratings is! List) continue;
+      for (final value in ratings.whereType<Map>()) {
+        final id = value['skill_id'];
+        final label = value['label'];
+        if (id is String &&
+            id.isNotEmpty &&
+            label is String &&
+            label.isNotEmpty) {
+          labels[id] = label;
+        }
+      }
+    }
+    for (final criterion in criteria) {
+      labels.putIfAbsent(criterion.id, () => criterion.label);
+    }
+    final result = [
+      for (final entry in labels.entries)
+        RadarChartCriterion(
+          id: entry.key,
+          label: entry.value,
+          score: averages[entry.key]?.average.toDouble(),
+          notObserved: averages[entry.key] == null,
+        ),
+    ]..sort((left, right) => left.label.compareTo(right.label));
+    return List.unmodifiable(result);
   }
 
   Widget _info(String label, String value) => WorkspaceInfo(label, value);
@@ -838,45 +1607,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
         .join(' ');
   }
 
-  String _date(Object? value) {
-    final parsed = value is DateTime
-        ? value
-        : DateTime.tryParse(value?.toString() ?? '');
-    if (parsed == null) return _value(value);
-    final local = parsed.toLocal();
-    final labels = MaterialLocalizations.of(context);
-    return '${labels.formatMediumDate(local)} ${labels.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
-  }
-
-  Widget _copyableId(String id) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      children: [
-        const SizedBox(
-          width: 180,
-          child: Text(
-            'Company ID',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-        Expanded(child: Text(id, maxLines: 1, overflow: TextOverflow.ellipsis)),
-        IconButton(
-          tooltip: 'Copy Company ID',
-          onPressed: id.isEmpty
-              ? null
-              : () async {
-                  await Clipboard.setData(ClipboardData(text: id));
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Company ID copied.')),
-                    );
-                  }
-                },
-          icon: const Icon(Icons.copy_outlined),
-        ),
-      ],
-    ),
-  );
+  String _date(Object? value) => adminRecordDate(context, value);
 
   @override
   Widget build(BuildContext context) => AppWorkspace(
@@ -913,6 +1644,81 @@ class _CompanyManagementPageState extends State<CompanyManagementPage> {
               ],
             ),
           ),
+  );
+}
+
+class _CompanyTrustAssessmentReasonDialog extends StatefulWidget {
+  const _CompanyTrustAssessmentReasonDialog();
+
+  @override
+  State<_CompanyTrustAssessmentReasonDialog> createState() =>
+      _CompanyTrustAssessmentReasonDialogState();
+}
+
+class _CompanyTrustAssessmentReasonDialogState
+    extends State<_CompanyTrustAssessmentReasonDialog> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Record Company Trust assessment'),
+    content: SizedBox(
+      width: 440,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'This stores a provisional reviewed assessment of current evidence. It does not activate Reputation eligibility.',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLength: 2000,
+            minLines: 3,
+            maxLines: 6,
+            decoration: const InputDecoration(
+              labelText: 'Required review reason',
+              alignLabelWithHint: true,
+            ),
+          ),
+          if (_error != null)
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () {
+          final reason = _controller.text.trim();
+          if (reason.isEmpty) {
+            setState(() => _error = 'Enter a review reason.');
+            return;
+          }
+          if (reason.length > 2000) {
+            setState(() => _error = 'Reason must be 2000 characters or fewer.');
+            return;
+          }
+          Navigator.pop(context, reason);
+        },
+        child: const Text('Record assessment'),
+      ),
+    ],
   );
 }
 

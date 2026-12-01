@@ -4,101 +4,82 @@ import 'package:go_router/go_router.dart';
 import 'app_routes.dart';
 
 typedef WorkspaceDestination = (String path, String label, IconData icon);
-Map<String, List<WorkspaceDestination>> workspaceDestinations(
-  String role,
-) => switch (role) {
-  'employer' => {
-    'WORKSPACE': [(AppRoutes.home, 'Dashboard', Icons.grid_view_rounded)],
-    'Job Management': [
-      (AppRoutes.jobPostings, 'My Job Postings', Icons.work_outline),
-    ],
-    'Work Management': [
-      (
-        AppRoutes.workVerification,
-        'Work Verification',
-        Icons.assignment_turned_in_outlined,
-      ),
-      (AppRoutes.workers, 'Company Workers', Icons.groups_outlined),
-      (AppRoutes.employerPayments, 'Payments', Icons.receipt_long_outlined),
-    ],
-    'Communication': [
-      (AppRoutes.disputes, 'My disputes', Icons.gavel_outlined),
-      (AppRoutes.userReports, 'My reports', Icons.flag_outlined),
-      (AppRoutes.employerMessages, 'Messages', Icons.chat_bubble_outline),
-    ],
-    'Company': [
-      (AppRoutes.company, 'Company profile', Icons.business_outlined),
-      (
-        AppRoutes.employerSoftSkillEvaluations,
-        'Evaluations',
-        Icons.rate_review_outlined,
-      ),
-    ],
-  },
-  'administrator' || 'admin' => {
-    'Administration': [
-      (AppRoutes.home, 'Dashboard', Icons.grid_view_rounded),
-      (AppRoutes.adminUsers, 'Users', Icons.people_outline),
-      (AppRoutes.adminCompanies, 'Companies', Icons.business_outlined),
-      (AppRoutes.adminReports, 'User Reports', Icons.flag_outlined),
-      (AppRoutes.adminJobModeration, 'Job Moderation', Icons.work_outline),
-      (AppRoutes.adminDemoDisputes, 'Disputes (demo)', Icons.gavel_outlined),
-      (AppRoutes.adminDisputes, 'Disputes', Icons.gavel_outlined),
-      (
-        AppRoutes.adminDemoReports,
-        'Reports Analytics (demo)',
-        Icons.analytics_outlined,
-      ),
-      (
-        AppRoutes.adminPayments,
-        'Payments (sandbox)',
-        Icons.receipt_long_outlined,
-      ),
-    ],
-    'Preview': [
-      (
-        AppRoutes.adminPreview,
-        'UI Sandbox (demo)',
-        Icons.dashboard_customize_outlined,
-      ),
-    ],
-  },
-  _ => {
-    'WORKSPACE': [(AppRoutes.home, 'Dashboard', Icons.grid_view_rounded)],
-    if (role == 'job_seeker') ...{
-      'Find Work': [
-        (AppRoutes.browseJobs, 'Browse Jobs', Icons.search),
-        (AppRoutes.recommendations, 'For You', Icons.auto_awesome_outlined),
-        (AppRoutes.nearbyJobs, 'Nearby Jobs', Icons.map_outlined),
-      ],
-      'Applications': [
-        (AppRoutes.applications, 'My Applications', Icons.assignment_outlined),
-      ],
-      'My Work': [
-        (
-          AppRoutes.workAttendance,
-          'My Work Shifts',
-          Icons.calendar_month_outlined,
-        ),
-        (AppRoutes.attendanceHistory, 'Attendance History', Icons.history),
-        (
-          AppRoutes.softSkillEvaluations,
-          'Evaluations',
-          Icons.rate_review_outlined,
-        ),
-      ],
-      'Communication': [
-        (AppRoutes.disputes, 'My disputes', Icons.gavel_outlined),
-        (AppRoutes.userReports, 'My reports', Icons.flag_outlined),
-        (AppRoutes.messages, 'Messages', Icons.chat_bubble_outline),
-      ],
-    },
-    if (role == 'job_seeker')
-      'Payments': [
-        (AppRoutes.payments, 'Payments', Icons.receipt_long_outlined),
-      ],
-  },
-};
+Map<String, List<WorkspaceDestination>> workspaceDestinations(String role) =>
+    switch (role) {
+      'employer' => {
+        'WORKSPACE': [(AppRoutes.home, 'Dashboard', Icons.grid_view_rounded)],
+        'Job Management': [
+          (AppRoutes.jobPostings, 'My Job Postings', Icons.work_outline),
+        ],
+        'Work Management': [
+          (
+            AppRoutes.workVerification,
+            'Work Verification',
+            Icons.assignment_turned_in_outlined,
+          ),
+          (AppRoutes.workers, 'Company Workers', Icons.groups_outlined),
+          (AppRoutes.employerPayments, 'Payments', Icons.receipt_long_outlined),
+        ],
+        'Communication': [
+          (AppRoutes.disputes, 'My disputes', Icons.gavel_outlined),
+          (AppRoutes.userReports, 'My reports', Icons.flag_outlined),
+          (AppRoutes.employerMessages, 'Messages', Icons.chat_bubble_outline),
+        ],
+        'Company': [
+          (AppRoutes.company, 'Company profile', Icons.business_outlined),
+          (
+            AppRoutes.employerSoftSkillEvaluations,
+            'Evaluations',
+            Icons.rate_review_outlined,
+          ),
+        ],
+      },
+      'administrator' || 'admin' => adminWorkspaceDestinations(const {
+        'can_manage_user_reports': true,
+        'can_manage_job_moderation': true,
+        'can_manage_disputes': true,
+        'can_review_companies': true,
+      }),
+      _ => {
+        'WORKSPACE': [(AppRoutes.home, 'Dashboard', Icons.grid_view_rounded)],
+        if (role == 'job_seeker') ...{
+          'Find Work': [
+            (AppRoutes.browseJobs, 'Browse Jobs', Icons.search),
+            (AppRoutes.recommendations, 'For You', Icons.auto_awesome_outlined),
+            (AppRoutes.nearbyJobs, 'Nearby Jobs', Icons.map_outlined),
+          ],
+          'Applications': [
+            (
+              AppRoutes.applications,
+              'My Applications',
+              Icons.assignment_outlined,
+            ),
+          ],
+          'My Work': [
+            (
+              AppRoutes.workAttendance,
+              'My Work Shifts',
+              Icons.calendar_month_outlined,
+            ),
+            (AppRoutes.attendanceHistory, 'Attendance History', Icons.history),
+            (
+              AppRoutes.softSkillEvaluations,
+              'Evaluations',
+              Icons.rate_review_outlined,
+            ),
+          ],
+          'Communication': [
+            (AppRoutes.disputes, 'My disputes', Icons.gavel_outlined),
+            (AppRoutes.userReports, 'My reports', Icons.flag_outlined),
+            (AppRoutes.messages, 'Messages', Icons.chat_bubble_outline),
+          ],
+        },
+        if (role == 'job_seeker')
+          'Payments': [
+            (AppRoutes.payments, 'Payments', Icons.receipt_long_outlined),
+          ],
+      },
+    };
 
 /// The Admin sidebar is derived from the signed-in Admin's current,
 /// server-authoritative access response plus only the non-invitation profile
@@ -110,44 +91,37 @@ Map<String, List<WorkspaceDestination>> adminWorkspaceDestinations(
   bool has(String column) => permissions?[column] == true;
 
   return {
-    'Administration': [
-      (AppRoutes.home, 'Dashboard', Icons.grid_view_rounded),
+    'Overview': [(AppRoutes.home, 'Dashboard', Icons.grid_view_rounded)],
+    'Platform Management': [
       // Directory and safe detail reads are available to every active Admin.
       (AppRoutes.adminUsers, 'Users', Icons.people_outline),
       (AppRoutes.adminCompanies, 'Companies', Icons.business_outlined),
-      if (has('can_manage_user_reports'))
-        (AppRoutes.adminReports, 'User Reports', Icons.flag_outlined),
       if (has('can_manage_job_moderation'))
         (AppRoutes.adminJobModeration, 'Job Moderation', Icons.work_outline),
-      if (has('can_manage_disputes'))
-        (AppRoutes.adminDisputes, 'Disputes', Icons.gavel_outlined),
-      (
-        AppRoutes.adminPayments,
-        'Payments (sandbox)',
-        Icons.receipt_long_outlined,
-      ),
     ],
-    'Admin tools': [
-      if (has('can_review_companies'))
-        (
-          AppRoutes.companyReviews,
-          'Company Verification',
-          Icons.business_outlined,
-        ),
-      if (permissions != null)
+    if (has('can_review_companies') ||
+        has('can_manage_user_reports') ||
+        has('can_manage_disputes'))
+      'Trust & Safety': [
+        if (has('can_review_companies'))
+          (
+            AppRoutes.companyReviews,
+            'Company Verification',
+            Icons.business_outlined,
+          ),
+        if (has('can_manage_user_reports'))
+          (AppRoutes.adminReports, 'User Reports', Icons.flag_outlined),
+        if (has('can_manage_disputes'))
+          (AppRoutes.adminDisputes, 'Disputes', Icons.gavel_outlined),
+      ],
+    if (permissions != null)
+      'Administration': [
         (
           AppRoutes.adminPermissions,
           'Administrator Management',
           Icons.admin_panel_settings_outlined,
         ),
-    ],
-    'Preview': [
-      (
-        AppRoutes.adminPreview,
-        'UI Sandbox (demo)',
-        Icons.dashboard_customize_outlined,
-      ),
-    ],
+      ],
   };
 }
 
@@ -161,7 +135,7 @@ List<WorkspaceDestination> workspacePrimaryDestinations(String role) {
       AppRoutes.workVerification,
     ],
     'administrator' ||
-    'admin' => [AppRoutes.home, AppRoutes.adminUsers, AppRoutes.adminPayments],
+    'admin' => [AppRoutes.home, AppRoutes.adminUsers, AppRoutes.adminCompanies],
     'job_seeker' => [
       AppRoutes.home,
       AppRoutes.browseJobs,
@@ -210,6 +184,10 @@ bool isWorkspaceRootPath(String path) =>
     (path == AppRoutes.adminPermissions ||
         path == AppRoutes.companyReviews ||
         path == AppRoutes.inviteAdmin ||
+        path == AppRoutes.adminPayments ||
+        path == AppRoutes.adminPreview ||
+        path == AppRoutes.adminDemoDisputes ||
+        path == AppRoutes.adminDemoReports ||
         ['job_seeker', 'employer', 'administrator'].any(
           (role) =>
               workspaceDestinations(role).values

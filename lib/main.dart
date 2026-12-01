@@ -89,17 +89,18 @@ Future<void> _initializeApp() async {
   await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseKey);
 
   _authRouterRefresh = _AuthRouterRefresh();
-  _appRouter = _createRouter();
+  _appRouter = createAppRouter(refreshListenable: _authRouterRefresh);
 }
 
-GoRouter _createRouter() {
+@visibleForTesting
+GoRouter createAppRouter({Listenable? refreshListenable}) {
   configureAppNavigation();
   final buildRecommendations = createRecommendationsDestination(
     Supabase.instance.client,
   );
   return GoRouter(
     initialLocation: AppRoutes.home,
-    refreshListenable: _authRouterRefresh,
+    refreshListenable: refreshListenable,
     redirect: (context, state) {
       final isSignedIn = Supabase.instance.client.auth.currentSession != null;
       final path = state.uri.path;
@@ -565,7 +566,9 @@ GoRouter _createRouter() {
       ),
       _appRoute(
         AppRoutes.adminJobModeration,
-        (_, _) => const JobModerationPage(),
+        (_, state) => JobModerationPage(
+          startFlagged: state.uri.queryParameters['status'] == 'flagged',
+        ),
       ),
       _appRoute(
         AppRoutes.adminJobModerationDetails,

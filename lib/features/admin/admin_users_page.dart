@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -12,6 +13,8 @@ import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'user_account_details_dialog.dart';
 import 'admin_accounts_repository.dart';
+import 'admin_profile_image_gateway.dart';
+import 'admin_record_presentation.dart';
 import 'user_management_gateway.dart';
 
 class AdminUsersPage extends StatefulWidget {
@@ -19,10 +22,12 @@ class AdminUsersPage extends StatefulWidget {
     super.key,
     this.directoryRepository,
     this.accountGateway,
+    this.profileImageGateway,
   });
 
   final AdminAccountsRepository? directoryRepository;
   final UserManagementGateway? accountGateway;
+  final AdminProfileImageGateway? profileImageGateway;
 
   @override
   State<AdminUsersPage> createState() => _AdminUsersPageState();
@@ -38,12 +43,20 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       widget.directoryRepository ?? SupabaseAdminAccountsRepository(_supabase);
   late final UserManagementGateway _accountGateway =
       widget.accountGateway ?? SupabaseUserManagementGateway(_supabase);
+  late final AdminProfileImageGateway? _profileImageGateway =
+      widget.profileImageGateway ??
+      (widget.directoryRepository == null
+          ? SupabaseAdminProfileImageGateway(_supabase)
+          : null);
 
   List<Map<String, dynamic>> _users = [];
+  final _profileImages = ValueNotifier<Map<String, String?>>(const {});
   String? _selectedUserId;
   Timer? _searchDebounce;
+  StreamSubscription<AuthState>? _authSubscription;
   int _requestGeneration = 0;
   int _totalCount = 0;
+  int _nextOffset = 0;
   String _search = '';
   String _role = 'all';
   String _status = 'all';
@@ -59,6 +72,25 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    if (_actorId != null) {
+      _authSubscription = _supabase.auth.onAuthStateChange.listen((event) {
+        if (!mounted || event.session?.user.id == _actorId) return;
+        _searchDebounce?.cancel();
+        setState(() {
+          _requestGeneration++;
+          _users = [];
+          _profileImages.value = const {};
+          _selectedUserId = null;
+          _totalCount = 0;
+          _nextOffset = 0;
+          _hasMore = false;
+          _loading = false;
+          _loadingMore = false;
+          _canManageAccounts = false;
+          _error = 'Reopen User Management with your current account.';
+        });
+      });
+    }
     _loadAccountManagementPermission();
     _loadUsers();
   }
@@ -66,10 +98,12 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    unawaited(_authSubscription?.cancel());
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
     _searchController.dispose();
+    _profileImages.dispose();
     super.dispose();
   }
 
@@ -100,7 +134,9 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           .maybeSingle();
       if (!mounted || _supabase.auth.currentUser?.id != actorId) return;
       setState(() {
-        _canManageAccounts = profile?['can_manage_user_accounts'] == true;
+        _canManageAccounts =
+            profile?['can_manage_user_accounts'] == true ||
+            profile?['can_manage_admin_permissions'] == true;
         _permissionLoaded = true;
       });
     } catch (error) {
@@ -117,8 +153,8 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
 
   Future<void> _loadUsers({bool loadMore = false}) async {
     if (_loading || _loadingMore || (loadMore && !_hasMore)) return;
-    final generation = _requestGeneration;
-    final offset = loadMore ? _users.length : 0;
+    final generation = loadMore ? _requestGeneration : ++_requestGeneration;
+    final offset = loadMore ? _nextOffset : 0;
     setState(() {
       if (loadMore) {
         _loadingMore = true;
@@ -145,16 +181,16 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       if (_actorId != null && _supabase.auth.currentUser?.id != _actorId) {
         throw StateError('Your signed-in account has changed.');
       }
+      final seen = loadMore
+          ? _users.map((user) => user['user_id']).toSet()
+          : <Object?>{};
+      final added = result.accounts
+          .where((user) => seen.add(user['user_id']))
+          .toList();
       setState(() {
-        if (loadMore) {
-          final existingIds = _users.map((user) => user['user_id']).toSet();
-          _users.addAll(
-            result.accounts.where(
-              (user) => !existingIds.contains(user['user_id']),
-            ),
-          );
-        } else {
-          _users = result.accounts;
+        _users = [if (loadMore) ..._users, ...added];
+        if (!loadMore) {
+          _profileImages.value = const {};
           if (!_users.any(
             (user) => user['user_id']?.toString() == _selectedUserId,
           )) {
@@ -164,8 +200,10 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           }
         }
         _totalCount = result.totalCount;
-        _hasMore = result.hasMore;
+        _nextOffset = offset + result.accounts.length;
+        _hasMore = result.hasMore && result.accounts.isNotEmpty;
       });
+      unawaited(_loadProfileImages(added, generation));
     } on PostgrestException catch (error) {
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
@@ -201,12 +239,44 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
     }
   }
 
+  Future<void> _loadProfileImages(
+    List<Map<String, dynamic>> accounts,
+    int generation,
+  ) async {
+    final gateway = _profileImageGateway;
+    if (gateway == null || accounts.isEmpty) return;
+    try {
+      final images = await gateway.profileImages(
+        accounts.map((account) => account['user_id']).whereType<String>(),
+      );
+      if (!mounted ||
+          generation != _requestGeneration ||
+          _supabase.auth.currentUser?.id != _actorId ||
+          images.isEmpty) {
+        return;
+      }
+      setState(() {
+        _profileImages.value = {..._profileImages.value, ...images};
+      });
+    } catch (_) {
+      // Photo failures leave the directory and pagination usable.
+    }
+  }
+
+  String? _photoFor(Map<String, dynamic> user, Map<String, String?> images) {
+    final id = user['user_id'];
+    return images.containsKey(id)
+        ? images[id]
+        : user['profile_image_url']?.toString();
+  }
+
   void _changeFilter({String? role, String? status}) {
     _requestGeneration++;
     setState(() {
       if (role != null) _role = role;
       if (status != null) _status = status;
       _users = [];
+      _profileImages.value = const {};
       _selectedUserId = null;
       _hasMore = false;
       _totalCount = 0;
@@ -228,6 +298,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       setState(() {
         _search = value.trim();
         _users = [];
+        _profileImages.value = const {};
         _selectedUserId = null;
         _hasMore = false;
         _totalCount = 0;
@@ -244,22 +315,17 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   Widget _buildUserCard(Map<String, dynamic> user) {
     final name = user['name'] as String? ?? 'Unnamed user';
     final selected = user['user_id']?.toString() == _selectedUserId;
-    final imageUrl = user['profile_image_url']?.toString();
+    final imageUrl = _photoFor(user, _profileImages.value);
 
     return OperationalRow(
       title: name,
-      summary:
-          '${_display(user['role']?.toString())} · ${_display(user['account_status']?.toString())}',
-      leading: ExcludeSemantics(
-        child: CircleAvatar(
-          backgroundColor: JobMateTheme.teal100,
-          foregroundColor: JobMateTheme.primary,
-          foregroundImage: imageUrl?.trim().isNotEmpty == true
-              ? NetworkImage(imageUrl!)
-              : null,
-          child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase()),
-        ),
-      ),
+      summary: [
+        _display(user['role']?.toString()),
+        _display(user['account_status']?.toString()),
+        if (user['verification_status'] != null)
+          _display(user['verification_status']?.toString()),
+      ].join(' · '),
+      leading: AdminRecordAvatar(name: name, imageUrl: imageUrl),
       selected: selected,
       onOpen: () =>
           setState(() => _selectedUserId = user['user_id']?.toString()),
@@ -278,22 +344,12 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       );
     }
     final name = user['name']?.toString() ?? 'Unnamed user';
-    final imageUrl = user['profile_image_url']?.toString();
+    final imageUrl = _photoFor(user, _profileImages.value);
     final details = [
       if (scroll)
         Row(
           children: [
-            CircleAvatar(
-              radius: 34,
-              backgroundColor: JobMateTheme.teal100,
-              foregroundColor: JobMateTheme.primary,
-              foregroundImage: imageUrl?.trim().isNotEmpty == true
-                  ? NetworkImage(imageUrl!)
-                  : null,
-              child: Text(
-                name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-              ),
-            ),
+            AdminRecordAvatar(name: name, imageUrl: imageUrl, radius: 34),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -301,7 +357,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                 children: [
                   Text(name, style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 4),
-                  Text(_display(user['role']?.toString())),
+                  Text(adminRecordLabel(user['role'])),
                 ],
               ),
             ),
@@ -328,7 +384,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
         'Verification status',
         _display(user['verification_status']?.toString()),
       ),
-      _detailRow('Joined', user['created_at']?.toString().split('T').first),
+      _detailRow('Joined', adminRecordDate(context, user['created_at'], time: false)),
     ];
     const padding = EdgeInsets.all(JobMateTheme.space16);
     return scroll
@@ -350,13 +406,28 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       WorkspaceInfo(label, value?.toString() ?? 'Not provided');
 
   Future<void> _showUserDetails(Map<String, dynamic> user) async {
+    final router = GoRouter.maybeOf(context);
+    final canManage = _permissionLoaded && _canManageAccounts;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => UserAccountDetailsDialog(
-        userId: user['user_id'] as String,
-        gateway: _accountGateway,
-        canManage: _permissionLoaded && _canManageAccounts,
+      builder: (_) => ValueListenableBuilder<Map<String, String?>>(
+        valueListenable: _profileImages,
+        builder: (_, images, _) => UserAccountDetailsDialog(
+          userId: user['user_id'] as String,
+          gateway: _accountGateway,
+          canManage: canManage && _supabase.auth.currentUser?.id == _actorId,
+          profileImageUrl: _supabase.auth.currentUser?.id == _actorId
+              ? _photoFor(user, images)
+              : null,
+          onOpenCompany: router == null
+              ? null
+              : (id) {
+                  router.push<void>(
+                    '${AppRoutes.adminCompanies}/${Uri.encodeComponent(id)}',
+                  );
+                },
+        ),
       ),
     );
     if (mounted) await _loadUsers();

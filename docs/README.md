@@ -15,6 +15,7 @@
 - [Chat attachments](chat_basic_attachments.md) and [Chat UI](chat_ui_polish.md)
 - [AI recommendation insights](../README.md#ai-recommendation-insights)
 - [Payment Handling](payment_handling.md)
+- [Company Internal Trust implementation package](company_internal_trust_implementation.md)
 
 ## Testing and verification
 

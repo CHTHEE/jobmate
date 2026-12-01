@@ -47,6 +47,12 @@ class _RatingSummary extends StatelessWidget {
     final rating = row['core_average'] as num?;
     final published = _count(row, 'published_application_count');
     final rated = _count(row, 'rated_application_count');
+    final eligible = row['eligible_application_count'] is num
+        ? _count(row, 'eligible_application_count')
+        : null;
+    final excluded = row['excluded_application_count'] is num
+        ? _count(row, 'excluded_application_count')
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -58,6 +64,9 @@ class _RatingSummary extends StatelessWidget {
         const SizedBox(height: 8),
         Text('$rated rated applications'),
         Text('$published published evaluations'),
+        if (eligible != null) Text('$eligible eligible evaluations'),
+        if (excluded != null && excluded > 0)
+          Text('$excluded preserved but excluded from aggregates'),
       ],
     );
   }

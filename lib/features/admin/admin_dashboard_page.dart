@@ -1,184 +1,229 @@
-import 'package:material_ui/material_ui.dart';
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
-import '../../shared/widgets/design_primitives.dart';
+import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
-import '../../shared/navigation/workspace_destinations.dart';
 import '../phase4/phase4_store.dart';
 import 'admin_invitation_dialog.dart';
 
+typedef AdminDashboardSnapshot = ({
+  Map<String, dynamic> permissions,
+  int registeredUsers,
+  int pendingCompanyReviews,
+  int administratorAccounts,
+});
+
+abstract interface class AdminDashboardSource {
+  String? get actorId;
+  Stream<String?> get actorChanges;
+
+  Future<AdminDashboardSnapshot?> load(String actorId);
+}
+
+class _SupabaseDashboardSource implements AdminDashboardSource {
+  _SupabaseDashboardSource(this.client);
+
+  final SupabaseClient client;
+
+  @override
+  String? get actorId => client.auth.currentSession?.user.id;
+
+  @override
+  Stream<String?> get actorChanges =>
+      client.auth.onAuthStateChange.map((event) => event.session?.user.id);
+
+  @override
+  Future<AdminDashboardSnapshot?> load(String actor) async {
+    final access = await client.functions.invoke(
+      'admin-invitations',
+      body: const {'action': 'check_access'},
+    );
+    final data = access.data;
+    if (actorId != actor) return null;
+    if (data is! Map || data['isAdmin'] is! bool) {
+      throw const FormatException('Invalid admin access response');
+    }
+    if (data['isAdmin'] != true) return null;
+    final superadmin = data['canManageAdminPermissions'];
+    final invite = data['canInviteAdmins'];
+    if (superadmin is! bool || invite is! bool) {
+      throw const FormatException('Invalid admin access response');
+    }
+
+    final profile = superadmin
+        ? null
+        : await client
+              .from('administrator_profiles')
+              .select()
+              .eq('user_id', actor)
+              .single();
+    if (actorId != actor) return null;
+    final result = await client.rpc('get_admin_dashboard_summary');
+    if (actorId != actor) return null;
+    if (result is! List || result.length != 1 || result.single is! Map) {
+      throw const FormatException('Invalid dashboard summary');
+    }
+    final row = result.single as Map;
+    int count(String key) {
+      final value = row[key];
+      final count = value is int ? value : int.tryParse(value.toString());
+      if (count == null || count < 0) {
+        throw const FormatException('Invalid dashboard count');
+      }
+      return count;
+    }
+
+    return (
+      permissions: {
+        'can_invite_admins': invite,
+        for (final key in const [
+          'can_review_companies',
+          'can_manage_job_moderation',
+          'can_manage_user_reports',
+          'can_manage_disputes',
+        ])
+          key: superadmin || profile?[key] == true,
+      },
+      registeredUsers: count('registered_users'),
+      pendingCompanyReviews: count('pending_company_reviews'),
+      administratorAccounts: count('administrator_accounts'),
+    );
+  }
+}
+
 class AdminDashboardPage extends StatefulWidget {
-  const AdminDashboardPage({super.key, required this.email});
+  const AdminDashboardPage({super.key, required this.email, this.source});
 
   final String email;
+  final AdminDashboardSource? source;
 
   @override
   State<AdminDashboardPage> createState() => _AdminDashboardPageState();
 }
 
-class _AdminDashboardPageState extends State<AdminDashboardPage> {
-  bool _loadingAccess = true;
-  bool _isActiveAdmin = false;
-  bool _canInviteAdmins = false;
-  bool _canReviewCompanies = false;
-  bool _canAccessUserDirectory = false;
-  bool _canAccessCompanyDirectory = false;
-  bool _canManageReports = false;
-  bool _canManageJobs = false;
-  bool _canManageDisputes = false;
-  int? _registeredUsers;
-  int? _pendingCompanyReviews;
-  int? _administratorAccounts;
+class _AdminDashboardPageState extends State<AdminDashboardPage>
+    with WidgetsBindingObserver {
+  AdminDashboardSource? _source;
+  StreamSubscription<String?>? _auth;
+  Timer? _timer;
+  AdminDashboardSnapshot? _snapshot;
+  String? _actor;
   String? _error;
+  var _revision = 0;
+  var _loading = false;
+  var _routeWasCurrent = false;
 
   @override
   void initState() {
     super.initState();
-    _loadAccess();
-  }
-
-  Future<void> _openCompanyReviews() async {
-    if (_loadingAccess || !_canReviewCompanies) return;
-    await context.push<void>(AppRoutes.companyReviews);
-    if (mounted) await _loadAccess();
-  }
-
-  Future<void> _loadAccess() async {
-    final actorId = Supabase.instance.client.auth.currentUser?.id;
-    if (actorId == null) {
-      setState(() {
-        _loadingAccess = false;
-        _isActiveAdmin = false;
-        _canInviteAdmins = false;
-        _canReviewCompanies = false;
-        _canAccessUserDirectory = false;
-        _canAccessCompanyDirectory = false;
-        _canManageReports = false;
-        _canManageJobs = false;
-        _canManageDisputes = false;
-        _error = 'Sign in again to view administrator tools.';
-      });
-      return;
+    WidgetsBinding.instance.addObserver(this);
+    try {
+      _source =
+          widget.source ?? _SupabaseDashboardSource(Supabase.instance.client);
+    } catch (_) {
+      // The auth client can be unavailable before initialization.
     }
-    var checkingDatabase = false;
+    _actor = _source?.actorId;
+    _auth = _source?.actorChanges.listen(
+      _onActor,
+      onError: (_, _) => _onActor(null),
+    );
+    unawaited(_load());
+    _timer = Timer.periodic(
+      const Duration(seconds: 90),
+      (_) => _refreshVisible(),
+    );
+  }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (current && !_routeWasCurrent && _snapshot != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refreshVisible();
+      });
+    }
+    _routeWasCurrent = current;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshVisible();
+  }
+
+  void _refreshVisible() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      unawaited(_load());
+    }
+  }
+
+  void _onActor(String? actor) {
+    if (!mounted || actor == _actor) return;
     setState(() {
-      _loadingAccess = true;
-      _isActiveAdmin = false;
-      _canInviteAdmins = false;
-      _canReviewCompanies = false;
-      _canAccessUserDirectory = false;
-      _canAccessCompanyDirectory = false;
-      _canManageReports = false;
-      _canManageJobs = false;
-      _canManageDisputes = false;
+      _actor = actor;
+      _revision++;
+      _snapshot = null;
+      _loading = false;
       _error = null;
     });
+    unawaited(_load());
+  }
 
+  Future<void> _load() async {
+    if (_loading) return;
+    final actor = _actor;
+    if (actor == null) {
+      setState(() => _error = 'Sign in to view the administrator workspace.');
+      return;
+    }
+    final revision = ++_revision;
+    setState(() => _loading = true);
     try {
-      final result = await Supabase.instance.client.functions.invoke(
-        'admin-invitations',
-        body: {'action': 'check_access'},
-      );
-
-      if (!mounted ||
-          Supabase.instance.client.auth.currentUser?.id != actorId) {
+      final result = await _source!.load(actor);
+      if (!mounted || revision != _revision || _source?.actorId != actor) {
         return;
       }
-
-      final data = result.data;
-      if (data is! Map ||
-          data['canInviteAdmins'] is! bool ||
-          data['canManageAdminPermissions'] is! bool) {
-        throw const FormatException('Unexpected administrator access data.');
-      }
-
-      checkingDatabase = true;
-      final client = Supabase.instance.client;
-      final ownPermissions = await client
-          .from('administrator_profiles')
-          .select('*')
-          .eq('user_id', actorId)
-          .single();
-      final summaryData = await client.rpc('get_admin_dashboard_summary');
-
-      if (!mounted || client.auth.currentUser?.id != actorId) return;
-      if (summaryData is! List ||
-          summaryData.isEmpty ||
-          summaryData.first is! Map) {
-        throw const FormatException('Unexpected dashboard summary data.');
-      }
-      final summary = Map<String, dynamic>.from(summaryData.first as Map);
-
       setState(() {
-        _isActiveAdmin = data['isAdmin'] == true;
-        _canInviteAdmins =
-            data['canInviteAdmins'] == true ||
-            data['canManageAdminPermissions'] == true;
-        _canReviewCompanies =
-            data['canManageAdminPermissions'] == true ||
-            ownPermissions['can_review_companies'] == true;
-        _canAccessUserDirectory = true;
-        _canAccessCompanyDirectory = true;
-        _canManageReports =
-            data['canManageAdminPermissions'] == true ||
-            ownPermissions['can_manage_user_reports'] == true;
-        _canManageJobs =
-            data['canManageAdminPermissions'] == true ||
-            ownPermissions['can_manage_job_moderation'] == true;
-        _canManageDisputes =
-            data['canManageAdminPermissions'] == true ||
-            ownPermissions['can_manage_disputes'] == true;
-        _registeredUsers = _intValue(summary['registered_users']);
-        _pendingCompanyReviews = _intValue(summary['pending_company_reviews']);
-        _administratorAccounts = _intValue(summary['administrator_accounts']);
+        _snapshot = result;
+        _error = result == null ? 'Administrator access is required.' : null;
       });
-    } catch (error) {
-      debugPrint('Admin dashboard access check failed: $error');
-      if (!mounted) return;
+    } catch (_) {
+      if (!mounted || revision != _revision || _source?.actorId != actor) {
+        return;
+      }
       setState(() {
-        _error = checkingDatabase
-            ? 'We could not load the administrator workspace. Please try again.'
-            : 'We could not verify administrator access. Please try again.';
+        _snapshot = null;
+        _error = 'The administrator workspace could not be loaded.';
       });
     } finally {
-      if (mounted) {
-        setState(() {
-          _loadingAccess = false;
-        });
-      }
+      if (mounted && revision == _revision) setState(() => _loading = false);
     }
   }
 
-  int? _intValue(dynamic value) {
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    return int.tryParse(value?.toString() ?? '');
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _auth?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final groups = workspaceDestinations('administrator');
-    if (!_loadingAccess && _error == null) {
-      groups['Admin tools'] = [
-        if (_canReviewCompanies)
-          (
-            AppRoutes.companyReviews,
-            'Company Verification',
-            Icons.business_outlined,
-          ),
-        if (_isActiveAdmin)
-          (
-            AppRoutes.adminPermissions,
-            'Administrator Management',
-            Icons.admin_panel_settings_outlined,
-          ),
-      ];
-    }
+    final snapshot = _snapshot;
+    final permissions = snapshot?.permissions;
+    final groups = adminWorkspaceDestinations(permissions);
+
     return AppWorkspace(
       title: 'Admin',
       path: AppRoutes.home,
@@ -196,20 +241,20 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                   'Manage accounts, company verification and moderation.',
               actions: [
                 OutlinedButton.icon(
-                  onPressed: _loadingAccess ? null : _loadAccess,
+                  onPressed: _loading ? null : _load,
                   icon: const Icon(Icons.refresh_outlined, size: 18),
                   label: const Text('Refresh dashboard'),
                 ),
               ],
             ),
-            if (_error != null) _buildError(context),
-            _buildOverview(context),
+            if (_error != null) _buildError(),
+            _buildOverview(snapshot),
             const SizedBox(height: JobMateTheme.space24),
             Text('Admin tools', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: JobMateTheme.space12),
-            _buildTools(context),
+            if (snapshot != null) _buildTools(permissions),
             const SizedBox(height: JobMateTheme.space24),
-            if (!_loadingAccess && _error == null)
+            if (!_loading && _error == null)
               ListenableBuilder(
                 listenable: Phase4Store.session,
                 builder: (context, _) => ExpansionTile(
@@ -250,154 +295,92 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     );
   }
 
-  Widget _buildOverview(BuildContext context) => AdminPlatformMetrics(
-    registeredUsers: _registeredUsers,
-    pendingReviews: _pendingCompanyReviews,
-    administrators: _administratorAccounts,
-    loading: _loadingAccess,
+  Widget _buildOverview(AdminDashboardSnapshot? snapshot) => AdminPlatformMetrics(
+    registeredUsers: snapshot?.registeredUsers,
+    pendingReviews: snapshot?.pendingCompanyReviews,
+    administrators: snapshot?.administratorAccounts,
+    loading: _loading,
   );
 
-  Widget _buildTools(BuildContext context) {
-    final actions = <Widget>[];
-    if (!_loadingAccess && _error == null) {
-      actions.add(
+  Widget _buildTools(Map<String, dynamic>? permissions) {
+    final actions = <Widget>[
+      _ToolCard(
+        icon: Icons.people_outline,
+        title: 'User Management',
+        description: 'Search Job Seeker and Employer accounts.',
+        onTap: () => context.push<void>(AppRoutes.adminUsers),
+      ),
+      _ToolCard(
+        icon: Icons.business_outlined,
+        title: 'Company Management',
+        description: 'Browse company profiles, accounts and status.',
+        onTap: () => context.push<void>(AppRoutes.adminCompanies),
+      ),
+      if (permissions?['can_review_companies'] == true)
         _ToolCard(
-          icon: Icons.dashboard_customize_outlined,
-          title: 'UI Sandbox (demo)',
-          description: 'Preview missing account actions, job moderation, disputes and reports using fictional session data only.',
-          onTap: () => context.push<void>(AppRoutes.adminPreview),
-        ),
-      );
-      actions.add(
-        _ToolCard(
-          icon: Icons.account_circle_outlined,
-          title: 'My Account',
-          description:
-              'Personal profile, security and notification preferences.',
-          onTap: () => context.push<void>(AppRoutes.profile),
-        ),
-      );
-    }
-    if (_canInviteAdmins) {
-      actions.add(
-        _ToolCard(
-          icon: Icons.person_add_alt_1_outlined,
-          title: 'Invite administrator',
-          description: 'Invite an unregistered person to join the admin team.',
-          onTap: () => showAdminInvitationDialog(context),
-        ),
-      );
-    }
-    if (_canAccessUserDirectory) {
-      actions.add(
-        _ToolCard(
-          icon: Icons.people_outline,
-          title: 'User directory',
-          description: 'Search Job Seeker and Employer accounts.',
-          onTap: () => context.push<void>(AppRoutes.adminUsers),
-        ),
-      );
-    }
-    if (_canReviewCompanies) {
-      actions.add(
-        _ToolCard(
-          icon: Icons.business_outlined,
+          icon: Icons.fact_check_outlined,
           title: 'Company Verification',
-          description: 'Review Company documents and proposed logo changes.',
-          onTap: _openCompanyReviews,
+          description: 'Review company documents and logo submissions.',
+          onTap: () => context.push<void>(AppRoutes.companyReviews),
         ),
-      );
-    }
-    if (_canManageJobs) {
-      actions.add(
+      if (permissions?['can_manage_job_moderation'] == true)
         _ToolCard(
           icon: Icons.work_outline,
           title: 'Job Moderation',
-          description: 'Review Job Postings and record moderation decisions.',
+          description: 'Review job postings and moderation history.',
           onTap: () => context.push<void>(AppRoutes.adminJobModeration),
         ),
-      );
-    }
-    if (_canAccessCompanyDirectory) {
-      actions.add(
-        _ToolCard(
-          icon: Icons.business_outlined,
-          title: 'Company directory',
-          description:
-              'Browse company profiles, membership and current status.',
-          onTap: () => context.push<void>(AppRoutes.adminCompanies),
-        ),
-      );
-    }
-    if (_canManageReports) {
-      actions.add(
+      if (permissions?['can_manage_user_reports'] == true)
         _ToolCard(
           icon: Icons.flag_outlined,
           title: 'User Reports',
-          description: 'Review and respond to user-submitted reports.',
+          description: 'Review and respond to submitted reports.',
           onTap: () => context.push<void>(AppRoutes.adminReports),
         ),
-      );
-    }
-    if (_canManageDisputes) {
-      actions.add(
+      if (permissions?['can_manage_disputes'] == true)
         _ToolCard(
           icon: Icons.gavel_outlined,
           title: 'Disputes',
           description: 'Investigate eligible dispute cases.',
           onTap: () => context.push<void>(AppRoutes.adminDisputes),
         ),
-      );
-    }
-    if (_isActiveAdmin) {
-      actions.add(
+      _ToolCard(
+        icon: Icons.admin_panel_settings_outlined,
+        title: 'Administrator Management',
+        description: 'View administrator accounts and delegated access.',
+        onTap: () => context.push<void>(AppRoutes.adminPermissions),
+      ),
+      if (permissions?['can_invite_admins'] == true)
         _ToolCard(
-          icon: Icons.admin_panel_settings_outlined,
-          title: 'Administrator Management',
-          description:
-              'View administrators and manage access when you are authorized.',
-          onTap: () => context.push<void>(AppRoutes.adminPermissions),
+          icon: Icons.person_add_alt_1_outlined,
+          title: 'Invite administrator',
+          description: 'Invite an authorized person to the Admin team.',
+          onTap: () => showAdminInvitationDialog(context),
         ),
-      );
-    }
-
-    if (_loadingAccess) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (actions.isEmpty) {
-      return const Card.outlined(
-        child: Padding(
-          padding: EdgeInsets.all(20),
-          child: Text(
-            'Your account has no additional admin tools assigned. '
-            'Contact the Superadmin if you need access.',
-          ),
-        ),
-      );
-    }
-
+    ];
     return ResponsiveGrid(minItemWidth: 360, maxColumns: 2, children: actions);
   }
 
-  Widget _buildError(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Card(
-        color: const Color(0xFFFFF7ED),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              const Icon(Icons.info_outline, color: Color(0xFFB45309)),
-              const SizedBox(width: 12),
-              Expanded(child: Text(_error!)),
-              TextButton(onPressed: _loadAccess, child: const Text('Retry')),
-            ],
-          ),
+  Widget _buildError() => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Card(
+      color: const Color(0xFFFFF7ED),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            const Icon(Icons.info_outline, color: Color(0xFFB45309)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(_error!)),
+            TextButton(
+              onPressed: _loading ? null : _load,
+              child: const Text('Retry'),
+            ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _OverviewItem {
@@ -405,15 +388,11 @@ class _OverviewItem {
     required this.title,
     required this.value,
     required this.detail,
-    required this.icon,
-    required this.accent,
   });
 
   final String title;
-  final String value;
+  final int? value;
   final String detail;
-  final IconData icon;
-  final Color accent;
 }
 
 class _OverviewCard extends StatelessWidget {
@@ -423,31 +402,33 @@ class _OverviewCard extends StatelessWidget {
   final bool loading;
 
   @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: JobMateTheme.divider),
+  Widget build(BuildContext context) => Card(
+    elevation: 0,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: const BorderSide(color: JobMateTheme.divider),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(item.title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            loading
+                ? '...'
+                : item.value == null
+                ? '--'
+                : MaterialLocalizations.of(context).formatDecimal(item.value!),
+            style: JobMateTheme.numberText.copyWith(fontSize: 32),
+          ),
+          const SizedBox(height: 4),
+          Text(item.detail),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(item.title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 4),
-            Text(
-              loading ? '...' : item.value,
-              style: JobMateTheme.numberText.copyWith(fontSize: 32),
-            ),
-            const SizedBox(height: 4),
-            Text(item.detail),
-          ],
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 class _ToolCard extends StatelessWidget {
@@ -464,45 +445,38 @@ class _ToolCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: JobMateTheme.divider),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 24,
-                color: Theme.of(context).colorScheme.primary,
+  Widget build(BuildContext context) => Card(
+    elevation: 0,
+    color: Colors.white,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+      side: const BorderSide(color: JobMateTheme.divider),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          children: [
+            Icon(icon, size: 24, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(description),
+                ],
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(title, style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(description),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
+            ),
+            const Icon(Icons.chevron_right),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Presentation only; the dashboard retains authorization and metric loading.
@@ -521,24 +495,18 @@ class AdminPlatformMetrics extends StatelessWidget {
     final cards = [
       _OverviewItem(
         title: 'Registered users',
-        value: registeredUsers?.toString() ?? (loading ? '...' : '--'),
+        value: registeredUsers,
         detail: 'Job Seekers and Employers',
-        icon: Icons.people_outline,
-        accent: JobMateTheme.darkTeal,
       ),
       _OverviewItem(
         title: 'Company reviews',
-        value: pendingReviews?.toString() ?? (loading ? '...' : '--'),
+        value: pendingReviews,
         detail: 'Documents waiting for review',
-        icon: Icons.business_outlined,
-        accent: JobMateTheme.secondary,
       ),
       _OverviewItem(
         title: 'Admin accounts',
-        value: administrators?.toString() ?? (loading ? '...' : '--'),
+        value: administrators,
         detail: 'Administrator accounts',
-        icon: Icons.admin_panel_settings_outlined,
-        accent: JobMateTheme.secondary,
       ),
     ];
 

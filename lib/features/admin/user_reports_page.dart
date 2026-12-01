@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
-import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -645,18 +644,6 @@ class _UserReportsPageState extends State<UserReportsPage> {
       title: widget.admin ? 'User Reports' : 'My Reports',
       path: path,
       role: role,
-      navigationGroups: widget.admin
-          ? {
-              ...workspaceDestinations('administrator'),
-              'Admin tools': [
-                (
-                  AppRoutes.adminPermissions,
-                  'Admin permissions',
-                  Icons.admin_panel_settings_outlined,
-                ),
-              ],
-            }
-          : null,
       child: widget.reportId == null ? _directory() : _details(),
     );
   }

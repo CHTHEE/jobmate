@@ -134,6 +134,8 @@ class _ReputationContentState extends State<ReputationContent> {
       var criteria = const <Map<String, dynamic>>[];
       var recentEvaluations = const <Map<String, dynamic>>[];
       var additionalSkills = const <Map<String, dynamic>>[];
+      int? eligibleApplicationCount;
+      int? excludedApplicationCount;
       if (_gateway is ReputationCriteriaGateway) {
         try {
           final data = await (_gateway as ReputationCriteriaGateway)
@@ -141,16 +143,28 @@ class _ReputationContentState extends State<ReputationContent> {
           criteria = data.criteria;
           recentEvaluations = data.recentEvaluations;
           additionalSkills = data.additionalSkills;
+          eligibleApplicationCount = data.eligibleApplicationCount;
+          excludedApplicationCount = data.excludedApplicationCount;
         } catch (_) {
           // The verified score remains usable when the optional criterion
           // projection is unavailable. Never manufacture chart values.
         }
+      }
+      final eligibilityCounts = <String, int>{};
+      if (eligibleApplicationCount != null) {
+        eligibilityCounts['eligible_application_count'] =
+            eligibleApplicationCount;
+      }
+      if (excludedApplicationCount != null) {
+        eligibilityCounts['excluded_application_count'] =
+            excludedApplicationCount;
       }
       result = {
         ...summary,
         'criteria_averages': criteria,
         'recent_evaluations': recentEvaluations,
         'additional_skill_averages': additionalSkills,
+        ...eligibilityCounts,
       };
     }
     if (generation != _requestGeneration ||

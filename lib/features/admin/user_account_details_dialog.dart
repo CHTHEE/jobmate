@@ -1,13 +1,19 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/responsive_layout.dart';
+import '../evaluations/radar_chart.dart';
+import '../phase4/reputation_gateway.dart'
+    show companyTrustReputationEligibilityEnabled;
+import 'admin_activity_gateway.dart';
+import 'admin_activity_sections.dart';
 import 'admin_scoring_gateway.dart';
+import 'admin_record_presentation.dart';
+import 'admin_trust_eligibility_gateway.dart';
 import 'user_management_gateway.dart';
 
 class UserAccountDetailsDialog extends StatefulWidget {
@@ -16,7 +22,11 @@ class UserAccountDetailsDialog extends StatefulWidget {
     required this.userId,
     required this.gateway,
     this.canManage = true,
+    this.profileImageUrl,
+    this.onOpenCompany,
     this.scoringGateway,
+    this.activityGateway,
+    this.trustEligibilityGateway,
     this.scoringSessionSource,
     this.scoringEnabledForTesting,
   });
@@ -24,10 +34,14 @@ class UserAccountDetailsDialog extends StatefulWidget {
   final String userId;
   final UserManagementGateway gateway;
   final bool canManage;
+  final String? profileImageUrl;
+  final ValueChanged<String>? onOpenCompany;
   final AdminScoringGateway? scoringGateway;
+  final AdminActivityGateway? activityGateway;
+  final AdminTrustEligibilityGateway? trustEligibilityGateway;
   final AdminScoringSessionSource? scoringSessionSource;
 
-  /// Test-only injection; profile/release builds remain disabled by [kDebugMode].
+  /// Test-only override for the explicit compile-time feature switch.
   final bool? scoringEnabledForTesting;
 
   @override
@@ -35,7 +49,8 @@ class UserAccountDetailsDialog extends StatefulWidget {
       _UserAccountDetailsDialogState();
 }
 
-class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
+class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
+    with WidgetsBindingObserver {
   Map<String, dynamic>? _account;
   List<Map<String, dynamic>> _history = [];
   int _offset = 0;
@@ -45,24 +60,36 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
   String? _error;
   String? _message;
   AdminScoringGateway? _scoringGateway;
+  AdminActivityGateway? _activityGateway;
+  AdminTrustEligibilityGateway? _trustEligibilityGateway;
   AdminScoringSessionSource? _scoringSessionSource;
   StreamSubscription<String?>? _scoringSessionSubscription;
   String? _scoringActorId;
   int _scoringGeneration = 0;
+  int _activityGeneration = 0;
   bool _scoringLoading = false;
   bool _scoringSessionInvalid = false;
   AdminJobSeekerReputation? _reputation;
   AdminJobSeekerTrustScore? _trustScore;
+  AdminUserActivity? _activity;
+  AdminReputationBreakdown? _reputationBreakdown;
+  List<Map<String, dynamic>> _reputationExclusions = const [];
+  bool _activityLoading = false;
+  String? _activityError;
+  String? _breakdownError;
   String? _reputationError;
   String? _trustError;
   bool _trustAccessDenied = false;
+  bool _trustTargetUnavailable = false;
+  var _accountGeneration = 0;
 
   bool get _scoringEnabled =>
-      kDebugMode && (widget.scoringEnabledForTesting ?? adminScoringEnabled);
+      widget.scoringEnabledForTesting ?? adminScoringEnabled;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _configureScoring();
     _load();
   }
@@ -71,17 +98,22 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
     unawaited(_scoringSessionSubscription?.cancel());
     _scoringSessionSubscription = null;
     _scoringSessionInvalid = false;
-    if (!_scoringEnabled) return;
-    final gateway = widget.scoringGateway;
-    if (gateway == null) {
+    _scoringSessionSource = widget.scoringSessionSource;
+    _scoringGateway = _scoringEnabled ? widget.scoringGateway : null;
+    _activityGateway = _scoringEnabled ? widget.activityGateway : null;
+    _trustEligibilityGateway = _scoringEnabled
+        ? widget.trustEligibilityGateway
+        : null;
+    if (widget.gateway is SupabaseUserManagementGateway) {
       final client = Supabase.instance.client;
-      _scoringGateway = SupabaseAdminScoringGateway(client);
-      _scoringSessionSource =
-          widget.scoringSessionSource ??
-          SupabaseAdminScoringSessionSource(client);
-    } else {
-      _scoringGateway = gateway;
-      _scoringSessionSource = widget.scoringSessionSource;
+      _scoringSessionSource ??= SupabaseAdminScoringSessionSource(client);
+      if (_scoringEnabled) {
+        _scoringGateway ??= SupabaseAdminScoringGateway(client);
+        _activityGateway ??= SupabaseAdminActivityGateway(client);
+        _trustEligibilityGateway ??= SupabaseAdminTrustEligibilityGateway(
+          client,
+        );
+      }
     }
     final session = _scoringSessionSource;
     _scoringActorId = session?.currentUserId;
@@ -96,13 +128,11 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
     if (!mounted || _scoringSessionInvalid) return;
     setState(() {
       _scoringSessionInvalid = true;
-      _scoringGeneration++;
-      _scoringLoading = false;
-      _reputation = null;
-      _trustScore = null;
-      _reputationError = null;
-      _trustError = null;
-      _trustAccessDenied = false;
+      _accountGeneration++;
+      _loading = false;
+      _account = null;
+      _history = [];
+      _clearScoring();
     });
   }
 
@@ -114,9 +144,26 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
     _reputationError = null;
     _trustError = null;
     _trustAccessDenied = false;
+    _trustTargetUnavailable = false;
+    _activityLoading = false;
+    _activityGeneration++;
+    _activity = null;
+    _activityError = null;
+    _reputationBreakdown = null;
+    _reputationExclusions = const [];
+    _breakdownError = null;
   }
 
   Future<void> _load() async {
+    if (_scoringSessionInvalid) return;
+    final generation = ++_accountGeneration;
+    final target = widget.userId;
+    bool isCurrent() =>
+        mounted &&
+        generation == _accountGeneration &&
+        !_scoringSessionInvalid &&
+        (_scoringSessionSource == null ||
+            _scoringSessionSource!.currentUserId == _scoringActorId);
     setState(() {
       _loading = true;
       _error = null;
@@ -126,12 +173,13 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
     });
     try {
       final account = widget.canManage
-          ? await widget.gateway.details(widget.userId)
-          : await widget.gateway.directoryDetails(widget.userId);
+          ? await widget.gateway.details(target)
+          : await widget.gateway.directoryDetails(target);
+      if (!isCurrent()) return;
       final history = widget.canManage
-          ? await widget.gateway.history(widget.userId, _offset)
+          ? await widget.gateway.history(target, _offset)
           : <Map<String, dynamic>>[];
-      if (!mounted) return;
+      if (!isCurrent()) return;
       setState(() {
         _account = account;
         _history = history.take(20).toList();
@@ -140,8 +188,11 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
       if (_scoringEnabled && account?['role'] == 'job_seeker') {
         unawaited(_loadScoring(widget.userId));
       }
+      if (_scoringEnabled && widget.canManage) {
+        unawaited(_loadActivity(widget.userId));
+      }
     } on PostgrestException catch (error) {
-      if (mounted) {
+      if (isCurrent()) {
         setState(() {
           _error = switch (error.code) {
             'PGRST202' => 'Account details are temporarily unavailable. Please try again later.',
@@ -149,18 +200,18 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
                 when error.message ==
                     'User Management permission is required.' =>
               'You do not have access to these account details.',
-            _ => error.message,
+            _ => 'Unable to load account details. Please retry.',
           };
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (isCurrent()) {
         setState(
           () => _error = 'Unable to load account details. Please retry.',
         );
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (isCurrent()) setState(() => _loading = false);
     }
   }
 
@@ -169,6 +220,12 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
     if (gateway == null || _scoringSessionInvalid) return;
     final generation = ++_scoringGeneration;
     final actorId = _scoringActorId;
+    bool isCurrent() =>
+        mounted &&
+        generation == _scoringGeneration &&
+        !_scoringSessionInvalid &&
+        (_scoringSessionSource == null ||
+            _scoringSessionSource!.currentUserId == actorId);
     setState(() {
       _scoringLoading = true;
       _reputation = null;
@@ -176,34 +233,54 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
       _reputationError = null;
       _trustError = null;
       _trustAccessDenied = false;
+      _trustTargetUnavailable = false;
     });
     AdminJobSeekerReputation? reputation;
     AdminJobSeekerTrustScore? trust;
     String? reputationError;
     String? trustError;
     var trustAccessDenied = false;
+    AdminReputationBreakdown? breakdown;
+    List<Map<String, dynamic>> exclusions = const [];
+    String? breakdownError;
     try {
       reputation = await gateway.jobSeekerReputation(targetUserId);
     } catch (_) {
       reputationError = 'Job Seeker Reputation is unavailable.';
     }
+    if (!isCurrent()) return;
     try {
       trust = await gateway.jobSeekerTrustScore(targetUserId);
-    } on AdminTrustAccessDenied {
-      trustAccessDenied = true;
+    } on AdminTrustAccessDenied catch (denial) {
+      if (denial.targetUnavailable) {
+        trustError = 'Internal Trust is unavailable for this account or restricted by conflict rules.';
+      } else {
+        trustAccessDenied = true;
+      }
+    } on FormatException {
+      trustError = 'Internal Trust returned an invalid response.';
+    } on StateError {
+      trustError = 'Internal Trust was cleared because the administrator account changed.';
     } catch (_) {
       // The server is authoritative for permission denial; never preserve a
       // prior value after either denial or malformed data.
       trustError = 'Internal Trust Score is temporarily unavailable.';
     }
-    if (!mounted ||
-        generation != _scoringGeneration ||
-        _scoringSessionInvalid ||
-        (_scoringSessionSource != null &&
-            (_scoringSessionSource!.currentUserId == null ||
-                _scoringSessionSource!.currentUserId != actorId))) {
-      return;
+    if (!isCurrent()) return;
+    final eligibilityGateway = _trustEligibilityGateway;
+    if (eligibilityGateway != null &&
+        companyTrustReputationEligibilityEnabled) {
+      try {
+        breakdown = await eligibilityGateway.jobSeekerBreakdown(targetUserId);
+        exclusions = await eligibilityGateway.reputationExclusions(
+          targetUserId,
+        );
+      } catch (_) {
+        breakdownError =
+            'Company Trust evaluation eligibility is not available yet.';
+      }
     }
+    if (!isCurrent()) return;
     setState(() {
       _scoringLoading = false;
       _reputation = reputation;
@@ -211,44 +288,97 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
       _reputationError = reputationError;
       _trustError = trustError;
       _trustAccessDenied = trustAccessDenied;
+      _trustTargetUnavailable =
+          trustError?.contains('restricted by conflict rules') ?? false;
+      _reputationBreakdown = breakdown;
+      _reputationExclusions = exclusions;
+      _breakdownError = breakdownError;
     });
   }
 
+  Future<void> _loadActivity(String targetUserId) async {
+    final gateway = _activityGateway;
+    if (gateway == null || _scoringSessionInvalid) return;
+    final generation = ++_activityGeneration;
+    final accountGeneration = _accountGeneration;
+    setState(() {
+      _activityLoading = true;
+      _activity = null;
+      _activityError = null;
+    });
+    try {
+      final activity = await gateway.userActivity(targetUserId);
+      if (!mounted ||
+          generation != _activityGeneration ||
+          accountGeneration != _accountGeneration ||
+          targetUserId != widget.userId ||
+          _scoringSessionInvalid) {
+        return;
+      }
+      setState(() => _activity = activity);
+    } catch (_) {
+      if (mounted &&
+          generation == _activityGeneration &&
+          accountGeneration == _accountGeneration &&
+          targetUserId == widget.userId &&
+          !_scoringSessionInvalid) {
+        setState(() {
+          _activityError = 'Extended account activity is unavailable until its read contract is deployed.';
+        });
+      }
+    } finally {
+      if (mounted &&
+          generation == _activityGeneration &&
+          accountGeneration == _accountGeneration &&
+          targetUserId == widget.userId) {
+        setState(() => _activityLoading = false);
+      }
+    }
+  }
+
   Future<void> _changeStatus(String action) async {
+    final target = widget.userId;
+    final generation = _accountGeneration;
     final result = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (_) => AccountRestrictionDialog(action: action),
     );
-    if (!mounted || result == null) return;
+    if (!mounted ||
+        result == null ||
+        generation != _accountGeneration ||
+        !widget.canManage ||
+        _scoringSessionInvalid) {
+      return;
+    }
     setState(() {
       _saving = true;
       _message = null;
     });
     try {
       await widget.gateway.changeStatus(
-        widget.userId,
+        target,
         action,
         result.isEmpty ? null : result,
       );
-      if (mounted) {
+      if (mounted && generation == _accountGeneration) {
         _offset = 0;
         _message = action == 'suspend'
             ? 'Account suspended.'
             : 'Account reactivated.';
       }
     } on PostgrestException catch (error) {
-      if (mounted) _message = error.message;
+      if (mounted && generation == _accountGeneration) {
+        _message = error.message;
+      }
     } catch (_) {
-      if (mounted) {
+      if (mounted && generation == _accountGeneration) {
         _message =
             'Unable to confirm the action. Check the saved status and history.';
       }
     } finally {
-      if (mounted) {
-        await _load();
-        if (mounted) setState(() => _saving = false);
-      }
+      if (mounted && generation == _accountGeneration) await _load();
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -256,14 +386,34 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
       ? 'Not provided'
       : value.toString();
 
-  String _displayDate(Object? value) {
-    final parsed = value is DateTime
-        ? value
-        : DateTime.tryParse(value?.toString() ?? '');
-    if (parsed == null) return _value(value);
-    final local = parsed.toLocal();
-    final labels = MaterialLocalizations.of(context);
-    return '${labels.formatMediumDate(local)} ${labels.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+  Widget _companyAccounts(Map<String, dynamic> account) {
+    final rows = account['memberships'];
+    final memberships = rows is List
+        ? rows.whereType<Map>().toList()
+        : [if (account['company_name'] != null) account];
+    if (memberships.isEmpty) {
+      return const Text('No company association recorded.');
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final company in memberships)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.business_outlined),
+            title: Text(_value(company['company_name'])),
+            subtitle: Text(adminRecordLabel(company['member_role'])),
+            trailing:
+                widget.onOpenCompany != null && company['company_id'] is String
+                ? const Icon(Icons.chevron_right)
+                : null,
+            onTap:
+                widget.onOpenCompany != null && company['company_id'] is String
+                ? () => widget.onOpenCompany!(company['company_id'] as String)
+                : null,
+          ),
+      ],
+    );
   }
 
   Widget _scoringSection() {
@@ -273,7 +423,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 16),
-        Text('Scoring', style: Theme.of(context).textTheme.titleMedium),
+        Text('Reputation', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         if (_scoringSessionInvalid)
           const Text(
@@ -297,52 +447,219 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
             )
           else
             Text(_reputationError ?? 'Job Seeker Reputation is unavailable.'),
-          const SizedBox(height: 6),
+          if (reputation != null)
+            Text(
+              '${reputation.publishedApplicationCount} applications with published evaluations · '
+              '${reputation.ratedApplicationCount} with core ratings',
+            ),
+          if (reputation != null)
+            Text(
+              '${reputation.verifiedCompletedShiftCount} verified completed shifts',
+            ),
+          if (_reputationBreakdown case final breakdown?) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Evaluation eligibility: ${breakdown.eligibleCount} eligible, '
+              '${breakdown.excludedCount} excluded from ${breakdown.publishedCount} published',
+            ),
+            if (breakdown.criteria.length >= 3)
+              EvaluationRadarChart(
+                presentation: RadarChartPresentation.compact,
+                criteria: [
+                  for (final criterion in breakdown.criteria)
+                    RadarChartCriterion(
+                      id: criterion['skill_id'] as String,
+                      label: criterion['label'] as String,
+                      score: (criterion['average'] as num).toDouble(),
+                    ),
+                ],
+              ),
+            if (_reputationExclusions.isNotEmpty)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: Text(
+                  'Excluded evaluations (${_reputationExclusions.length})',
+                ),
+                subtitle: const Text(
+                  'Original published evaluations are preserved.',
+                ),
+                children: [
+                  for (final row in _reputationExclusions)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(row['job_title'] as String),
+                      subtitle: Text(
+                        '${row['company_name']} · ${adminRecordLabel(row['exclusion_reason'])}',
+                      ),
+                    ),
+                ],
+              ),
+          ] else if (_breakdownError != null)
+            Text(_breakdownError!),
+          const SizedBox(height: 16),
+          Text(
+            'Trust & Safety',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           if (_trustAccessDenied)
             const Text(
               'You do not have permission to view Internal Trust Score.',
             )
-          else if (trust != null)
+          else if (trust != null) ...[
             Text(
               trust.isAvailable
-                  ? 'Internal Trust Score: ${trust.trustScore!.toStringAsFixed(1)} / 100 — Provisional / Not Certified'
-                  : 'Internal Trust Score: Unavailable — ${trust.missingFactors.isEmpty ? 'evidence is incomplete' : 'missing ${trust.missingFactors.join(', ')}'}',
-            )
-          else
+                  ? '${trust.trustScore!.toStringAsFixed(1)} / 100'
+                  : 'Unavailable',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            Text(
+              trust.isAvailable
+                  ? 'Current status: Available · Provisional, not certified'
+                  : 'Current status: ${adminRecordLabel(trust.state)}',
+            ),
+            if (trust.isAvailable) ...[
+              const SizedBox(height: 8),
+              ExcludeSemantics(
+                child: LinearProgressIndicator(
+                  value: trust.trustScore!.toDouble() / 100,
+                ),
+              ),
+            ] else ...[
+              Text(switch (trust.state) {
+                'insufficient_history' => 'More eligible history is needed.',
+                'temporarily_blocked_evidence' =>
+                  'Evidence is temporarily blocked.',
+                'dispute_evidence_unavailable' =>
+                  'Reviewed dispute evidence is unavailable.',
+                _ =>
+                  'The evidence needed to calculate this score is unavailable.',
+              }),
+            ],
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('Score Breakdown'),
+              subtitle: const Text(
+                'Availability, evidence and provisional status',
+              ),
+              children: [
+                const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text('Assessment status'),
+                  subtitle: Text(
+                    'Calculated on demand from eligible evidence. This provisional score is not certified.',
+                  ),
+                ),
+                if (trust.missingFactors.isNotEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('Missing evidence'),
+                    subtitle: Text(
+                      trust.missingFactors.map(adminRecordLabel).join(', '),
+                    ),
+                  ),
+              ],
+            ),
+          ] else
             Text(
               _trustError ?? 'Internal Trust Score is temporarily unavailable.',
+            ),
+          if (_trustTargetUnavailable)
+            const Text(
+              'For privacy, target and conflict restrictions are not disclosed separately.',
             ),
           TextButton.icon(
             onPressed: () => _loadScoring(widget.userId),
             icon: const Icon(Icons.refresh),
-            label: const Text('Retry scoring'),
+            label: Text(
+              _reputationError != null ||
+                      _trustError != null ||
+                      _trustAccessDenied
+                  ? 'Retry scoring'
+                  : 'Refresh scoring',
+            ),
           ),
         ],
       ],
     );
   }
 
+  Widget _activitySection() {
+    if (_activityLoading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    final activity = _activity;
+    if (activity != null) {
+      return AdminUserActivitySections(activity: activity);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Account activity',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          Text(_activityError ?? 'Account activity is unavailable.'),
+          TextButton.icon(
+            onPressed: () => _loadActivity(widget.userId),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry activity'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void didUpdateWidget(covariant UserAccountDetailsDialog oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.userId != widget.userId) {
-      _offset = 0;
-      _load();
-      return;
-    }
     if (oldWidget.scoringGateway != widget.scoringGateway ||
+        oldWidget.activityGateway != widget.activityGateway ||
+        oldWidget.trustEligibilityGateway != widget.trustEligibilityGateway ||
         oldWidget.scoringSessionSource != widget.scoringSessionSource ||
         oldWidget.scoringEnabledForTesting != widget.scoringEnabledForTesting) {
       _clearScoring();
       _configureScoring();
-      if (_scoringEnabled && _account?['role'] == 'job_seeker') {
+      if (oldWidget.userId == widget.userId &&
+          _scoringEnabled &&
+          _account?['role'] == 'job_seeker') {
         unawaited(_loadScoring(widget.userId));
       }
+      if (oldWidget.userId == widget.userId &&
+          _scoringEnabled &&
+          widget.canManage) {
+        unawaited(_loadActivity(widget.userId));
+      }
+    }
+    if (oldWidget.userId != widget.userId ||
+        oldWidget.canManage != widget.canManage) {
+      _offset = 0;
+      _load();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _scoringEnabled &&
+        !_scoringLoading &&
+        _account?['role'] == 'job_seeker' &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      unawaited(_loadScoring(widget.userId));
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _scoringGeneration++;
     unawaited(_scoringSessionSubscription?.cancel());
     super.dispose();
@@ -354,13 +671,30 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
     return PopScope(
       canPop: !_saving,
       child: AlertDialog(
-        title: const Text('User account'),
+        title: account == null
+            ? const Text('User account')
+            : Row(
+                children: [
+                  AdminRecordAvatar(
+                    name: _value(account['name']),
+                    imageUrl: widget.profileImageUrl,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(_value(account['name']))),
+                ],
+              ),
         content: SizedBox(
           width: 600,
           child: _loading
               ? const Center(child: CircularProgressIndicator())
               : SingleChildScrollView(
-                  child: _error != null
+                  child: _scoringSessionInvalid
+                      ? Text(
+                          _scoringEnabled
+                              ? 'Scoring was cleared because the administrator account changed.'
+                              : 'Reopen this account with your current administrator session.',
+                        )
+                      : _error != null
                       ? Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -387,14 +721,21 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
                               account['account_status'],
                             ),
                             for (final field in <(String, Object?)>[
-                              ('Role', workspaceLabel(_value(account['role']))),
+                              ('Role', adminRecordLabel(account['role'])),
                               (
                                 'Verification',
-                                workspaceLabel(
-                                  _value(account['verification_status']),
+                                adminRecordLabel(
+                                  account['verification_status'],
                                 ),
                               ),
-                              ('Joined', _displayDate(account['created_at'])),
+                              (
+                                'Joined',
+                                adminRecordDate(
+                                  context,
+                                  account['created_at'],
+                                  time: false,
+                                ),
+                              ),
                             ])
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 6),
@@ -406,17 +747,13 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
                             if (widget.canManage) ...[
                               const SizedBox(height: 12),
                               Text(
-                                'Contact and company information',
+                                'Authorized contact information',
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               const SizedBox(height: 8),
                               for (final field in <(String, Object?)>[
                                 ('Email', account['email']),
                                 ('Phone', account['phone_num']),
-                                if (account['memberships'] is! List) ...[
-                                  ('Company', account['company_name']),
-                                  ('Company role', account['member_role']),
-                                ],
                               ])
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 6),
@@ -426,40 +763,77 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
                                 ),
                             ],
                             if (widget.canManage &&
-                                account['memberships'] is List)
-                              for (final membership
-                                  in account['memberships'] as List)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
-                                  child: Text(
-                                    'Company: ${_value(membership['company_name'])} — ${_value(membership['member_role'])}',
-                                  ),
-                                ),
+                                account['role'] == 'employer') ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                'Associated company accounts',
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'These are this Employer\'s recorded company associations. Company-wide activity remains in Company Management.',
+                              ),
+                              _companyAccounts(account),
+                            ],
+                            if (_scoringEnabled && widget.canManage)
+                              _activitySection(),
                             if (_message != null) ...[
                               const SizedBox(height: 12),
                               Text(_message!),
                             ],
                             if (widget.canManage) ...[
                               const SizedBox(height: 16),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  if (account['account_status'] == 'active')
-                                    FilledButton(
-                                      onPressed: _saving
-                                          ? null
-                                          : () => _changeStatus('suspend'),
-                                      child: const Text('Suspend account'),
-                                    ),
-                                  if (account['account_status'] == 'suspended')
-                                    FilledButton(
-                                      onPressed: _saving
-                                          ? null
-                                          : () => _changeStatus('reactivate'),
-                                      child: const Text('Reactivate account'),
-                                    ),
-                                ],
+                              Card.outlined(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Account management',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleMedium,
+                                      ),
+                                      const SizedBox(height: 4),
+                                      const Text(
+                                        'Administrative account actions are kept separate from profile and scoring information.',
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: [
+                                          if (account['account_status'] ==
+                                              'active')
+                                            FilledButton(
+                                              onPressed: _saving
+                                                  ? null
+                                                  : () => _changeStatus(
+                                                      'suspend',
+                                                    ),
+                                              child: const Text(
+                                                'Suspend account',
+                                              ),
+                                            ),
+                                          if (account['account_status'] ==
+                                              'suspended')
+                                            FilledButton(
+                                              onPressed: _saving
+                                                  ? null
+                                                  : () => _changeStatus(
+                                                      'reactivate',
+                                                    ),
+                                              child: const Text(
+                                                'Reactivate account',
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                               const SizedBox(height: 20),
                               Text(
@@ -475,7 +849,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog> {
                                   fields: [
                                     (
                                       'Recorded',
-                                      _displayDate(item['performed_at']),
+                                      adminRecordDate(context, item['performed_at']),
                                     ),
                                     (
                                       'Administrator',

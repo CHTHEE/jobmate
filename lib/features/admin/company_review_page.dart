@@ -5,8 +5,8 @@ import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/navigation/app_routes.dart';
-import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/responsive_layout.dart';
+import 'admin_record_presentation.dart';
 import 'company_rejection_dialog.dart';
 import 'company_review_details.dart';
 import 'company_review_gateway.dart';
@@ -212,6 +212,10 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
               icon: const Icon(Icons.fact_check_outlined),
               label: const Text('View Details'),
             ),
+            AdminCompanyLink(
+              companyId: request['company_id'],
+              enabled: !_busy,
+            ),
             FilledButton.tonal(
               onPressed: _busy ? null : () => _review(request, approve: false),
               child: const Text('Reject'),
@@ -242,16 +246,6 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
           icon: const Icon(Icons.refresh),
         ),
       ],
-      navigationGroups: {
-        ...workspaceDestinations('administrator'),
-        'Admin tools': [
-          (
-            AppRoutes.companyReviews,
-            'Company Verification',
-            Icons.business_outlined,
-          ),
-        ],
-      },
       child: SafeArea(
         child: Stack(
           children: [

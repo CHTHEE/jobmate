@@ -56,6 +56,9 @@ class AppWorkspace extends StatelessWidget {
   /// roles retain native Back behavior instead of primary tabs.
   final bool focused;
   final String backFallback;
+
+  /// An Admin page may supply groups derived from its own server access read.
+  /// Other Admin pages use the shell's access lookup.
   final Map<String, List<WorkspaceDestination>>? navigationGroups;
   final String? accountName;
   final String? accountAvatarUrl;
@@ -82,7 +85,8 @@ class AppWorkspace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (role == 'administrator' || role == 'admin') {
+    if ((role == 'administrator' || role == 'admin') &&
+        navigationGroups == null) {
       return _AdminNavigationPermissions(
         builder: (permissions) =>
             _buildWorkspace(context, adminWorkspaceDestinations(permissions)),
@@ -607,6 +611,7 @@ String _primaryLabel(String path, [double space = double.infinity]) =>
       AppRoutes.applications => 'Applications',
       AppRoutes.workVerification => 'Work',
       AppRoutes.adminUsers => 'Users',
+      AppRoutes.adminCompanies => 'Companies',
       AppRoutes.adminPayments when space < 55 => 'Pay',
       AppRoutes.adminPayments => 'Payments',
       _ => 'Profile',

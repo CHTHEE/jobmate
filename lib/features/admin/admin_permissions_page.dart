@@ -10,7 +10,6 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/navigation/app_routes.dart';
-import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'admin_internal_trust_permission_control.dart';
 import 'admin_internal_trust_permission_gateway.dart';
@@ -1469,16 +1468,6 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         path: AppRoutes.adminPermissions,
         role: 'administrator',
         navigationLocked: _isBusy,
-        navigationGroups: {
-          ...workspaceDestinations('administrator'),
-          'Admin tools': [
-            (
-              AppRoutes.adminPermissions,
-              'Administrator Management',
-              Icons.admin_panel_settings_outlined,
-            ),
-          ],
-        },
         child: _buildBody(context),
       ),
     );
