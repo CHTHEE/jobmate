@@ -12,6 +12,8 @@ import '../payments/payment_feature_gate.dart';
 import '../payments/payment_recipient_settings.dart';
 import '../payments/payment_simulation_gateway.dart';
 import '../phase4/phase4_store.dart';
+import '../phase4/reputation_gateway.dart'
+    show companyTrustReputationEligibilityEnabled;
 import '../phase4/reputation_page.dart';
 import '../trust/job_seeker_trust_score.dart';
 
@@ -629,12 +631,15 @@ class _ProfilePageState extends State<ProfilePage> {
     if (_sections.contains(section) && section != _selectedSection) {
       setState(() {
         _selectedSection = section;
-        if (section == MyAccountSection.reputation) {
-          if (_reputationHasBeenOpened) {
+        if (section == MyAccountSection.profile &&
+            companyTrustReputationEligibilityEnabled) {
+          _reputationRefreshToken++;
+        } else if (section == MyAccountSection.reputation) {
+          if (_reputationHasBeenOpened ||
+              companyTrustReputationEligibilityEnabled) {
             _reputationRefreshToken++;
-          } else {
-            _reputationHasBeenOpened = true;
           }
+          _reputationHasBeenOpened = true;
         }
       });
     }
@@ -722,6 +727,9 @@ class _ProfilePageState extends State<ProfilePage> {
         const SizedBox(height: 20),
         JobSeekerTrustScoreSection(
           isActiveJobSeeker: _accountStatus == 'active',
+          refreshToken: companyTrustReputationEligibilityEnabled
+              ? _reputationRefreshToken
+              : 0,
         ),
       ]);
     }

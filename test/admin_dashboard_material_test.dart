@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +12,31 @@ import 'package:jobmate/shared/navigation/app_routes.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'support/workspace_navigation_test_helper.dart';
+
+class _DashboardSource implements AdminDashboardSource {
+  final changes = StreamController<String?>.broadcast(sync: true);
+  final requestedActors = <String>[];
+  @override
+  String? actorId = 'admin-a';
+  Completer<AdminDashboardSnapshot?>? pending;
+  bool fail = false;
+
+  @override
+  Stream<String?> get actorChanges => changes.stream;
+
+  @override
+  Future<AdminDashboardSnapshot?> load(String actor) async {
+    requestedActors.add(actor);
+    if (fail) throw StateError('Unavailable');
+    if (pending case final result?) return result.future;
+    return (
+      permissions: {'can_review_companies': true},
+      registeredUsers: 12,
+      pendingCompanyReviews: 3,
+      administratorAccounts: 1,
+    );
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -40,14 +67,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Notifications'), findsOneWidget);
-    final refresh = find.widgetWithText(OutlinedButton, 'Refresh dashboard');
-    expect(refresh, findsOneWidget);
-    final originalButton = tester.widget<OutlinedButton>(refresh);
-    expect(originalButton.onPressed, isNotNull);
-    await tester.ensureVisible(refresh);
-    await tester.tap(refresh);
-    await tester.pumpAndSettle();
-    expect(tester.widget<OutlinedButton>(refresh), isNot(same(originalButton)));
+    expect(find.text('Refresh dashboard'), findsNothing);
     expect(
       find.text('Sign in to view the administrator workspace.'),
       findsOneWidget,
@@ -74,6 +94,118 @@ void main() {
         findsNothing,
       );
     }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'shows server counts and authorized queues, with retry only on failure',
+    (tester) async {
+      final source = _DashboardSource()..fail = true;
+      addTearDown(source.changes.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminDashboardPage(
+            email: 'fixture@example.com',
+            source: source,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The restored platform overview keeps its card structure visible while
+      // the server data is unavailable, then fills in authoritative counts.
+      expect(find.text('Registered users'), findsOneWidget);
+      source.fail = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Registered users'), findsOneWidget);
+      expect(find.text('12'), findsOneWidget);
+      expect(find.text('Company Verification'), findsOneWidget);
+      expect(find.text('Open disputes'), findsNothing);
+      expect(find.text('User Reports'), findsNothing);
+      expect(find.textContaining('DEMO'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      expect(source.requestedActors, ['admin-a', 'admin-a']);
+      await openWorkspaceMenu(tester);
+      final trustGroup = find.widgetWithText(ExpansionTile, 'Trust & Safety');
+      expect(trustGroup, findsOneWidget);
+      await tester.tap(trustGroup);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: trustGroup,
+          matching: find.text('Company Verification'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Payments (sandbox)'), findsNothing);
+      expect(find.text('UI Sandbox (demo)'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'polling does not overlap and a late response cannot restore signed out data',
+    (tester) async {
+      final source = _DashboardSource()
+        ..pending = Completer<AdminDashboardSnapshot?>();
+      addTearDown(source.changes.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AdminDashboardPage(
+            email: 'fixture@example.com',
+            source: source,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 91));
+      expect(source.requestedActors, ['admin-a']);
+      source.actorId = null;
+      source.changes.add(null);
+      source.pending!.complete((
+        permissions: {'can_manage_disputes': true},
+        registeredUsers: 999,
+        pendingCompanyReviews: 999,
+        administratorAccounts: 999,
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('999'), findsNothing);
+      expect(find.text('Requires attention'), findsNothing);
+    },
+  );
+
+  testWidgets('queue navigation refreshes the dashboard on return', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(420, 880);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final source = _DashboardSource();
+    addTearDown(source.changes.close);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) =>
+              AdminDashboardPage(email: 'fixture@example.com', source: source),
+        ),
+        GoRoute(
+          path: AppRoutes.companyReviews,
+          builder: (_, _) => const Scaffold(body: Text('Verification queue')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpAndSettle();
+    final queue = find.text('Company Verification');
+    await tester.ensureVisible(queue);
+    await tester.tap(queue);
+    await tester.pumpAndSettle();
+    expect(find.text('Verification queue'), findsOneWidget);
+    expect(source.requestedActors, ['admin-a']);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(source.requestedActors, ['admin-a', 'admin-a']);
     expect(tester.takeException(), isNull);
   });
 

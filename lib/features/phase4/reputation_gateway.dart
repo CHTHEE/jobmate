@@ -9,11 +9,10 @@ abstract interface class ReputationCriteriaGateway {
   Future<WorkerPublishedReputationData> workerPublishedData();
 }
 
-/// Enables the approved Company-Trust-aware aggregate projection only after
-/// the atomic Stage D package has been deployed and verified.
+/// Selects the deployed Company Trust-aware Reputation breakdown.
 const bool companyTrustReputationEligibilityEnabled = bool.fromEnvironment(
   'JOBMATE_COMPANY_TRUST_REPUTATION_ELIGIBILITY',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 class WorkerPublishedReputationData {
@@ -23,6 +22,7 @@ class WorkerPublishedReputationData {
     this.additionalSkills = const [],
     this.eligibleApplicationCount,
     this.excludedApplicationCount,
+    this.historyUnavailable = false,
   });
 
   final List<Map<String, dynamic>> criteria;
@@ -30,6 +30,7 @@ class WorkerPublishedReputationData {
   final List<Map<String, dynamic>> additionalSkills;
   final int? eligibleApplicationCount;
   final int? excludedApplicationCount;
+  final bool historyUnavailable;
 }
 
 abstract interface class ReputationSessionSource {
@@ -122,18 +123,24 @@ class SupabaseReputationGateway
         await _rpc('get_my_worker_reputation_breakdown_v1'),
       );
     }
-    final result = await _rpc('list_my_application_soft_skill_evaluations');
-    if (result is! List) {
-      throw const FormatException('Evaluation history is unavailable.');
+    var history = const <Map<String, dynamic>>[];
+    var historyUnavailable = false;
+    try {
+      final result = await _rpc('list_my_application_soft_skill_evaluations');
+      if (result is! List) {
+        throw const FormatException('Evaluation history is unavailable.');
+      }
+      history = result.map((value) {
+        if (value is! Map) {
+          throw const FormatException('Invalid evaluation history row.');
+        }
+        return Map<String, dynamic>.from(value);
+      }).toList(growable: false);
+    } catch (_) {
+      _checkSession();
+      if (breakdown == null) rethrow;
+      historyUnavailable = true;
     }
-    final history = result
-        .map((value) {
-          if (value is! Map) {
-            throw const FormatException('Invalid evaluation history row.');
-          }
-          return Map<String, dynamic>.from(value);
-        })
-        .toList(growable: false);
     return WorkerPublishedReputationData(
       criteria: breakdown == null
           ? aggregatePublishedCoreCriteria(history)
@@ -146,6 +153,7 @@ class SupabaseReputationGateway
           breakdown?['eligible_application_count'] as int?,
       excludedApplicationCount:
           breakdown?['excluded_application_count'] as int?,
+      historyUnavailable: historyUnavailable,
     );
   }
 }

@@ -1,6 +1,9 @@
 import 'support/workspace_navigation_test_helper.dart';
 
 import 'package:material_ui/material_ui.dart';
+
+import 'support/workspace_navigation_test_helper.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/applications/browse_job_card.dart';

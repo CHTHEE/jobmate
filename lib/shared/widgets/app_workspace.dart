@@ -326,7 +326,7 @@ class AppWorkspace extends StatelessWidget {
         final tabWidth =
             constraints.maxWidth / (primary.length + (showAccountMenu ? 2 : 1));
         final tabSpace = tabWidth / textScale;
-        return Scaffold(
+        final workspace = Scaffold(
           drawer: kIsWeb && !sidebar
               ? Drawer(
                   width: constraints.maxWidth < 360 ? 280 : 288,
@@ -464,6 +464,25 @@ class AppWorkspace extends StatelessWidget {
               Expanded(child: SafeArea(child: child)),
             ],
           ),
+        );
+        if (!sidebar || (role != 'administrator' && role != 'admin')) {
+          return workspace;
+        }
+        final theme = Theme.of(context);
+        final contentInsets = const EdgeInsetsDirectional.fromSTEB(
+          JobMateTheme.sidebarWidth + JobMateTheme.space16,
+          0,
+          JobMateTheme.space16,
+          JobMateTheme.space16,
+        ).resolve(Directionality.of(context));
+        return Theme(
+          data: theme.copyWith(
+            snackBarTheme: theme.snackBarTheme.copyWith(
+              behavior: SnackBarBehavior.floating,
+              insetPadding: contentInsets,
+            ),
+          ),
+          child: workspace,
         );
       },
     ),

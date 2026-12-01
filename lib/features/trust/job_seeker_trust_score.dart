@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/app_workspace.dart';
+import '../phase4/reputation_gateway.dart'
+    show companyTrustReputationEligibilityEnabled;
 
 /// This is deliberately debug-only. A compile-time define alone cannot enable
 /// the private score in profile or release builds.
@@ -166,12 +168,14 @@ class JobSeekerTrustScoreSection extends StatelessWidget {
     this.enabled = jobSeekerTrustScoreEnabled,
     this.gateway,
     this.sessionSource,
+    this.refreshToken = 0,
   });
 
   final bool isActiveJobSeeker;
   final bool enabled;
   final JobSeekerTrustScoreGateway? gateway;
   final TrustScoreSessionSource? sessionSource;
+  final int refreshToken;
 
   @override
   Widget build(BuildContext context) {
@@ -179,6 +183,7 @@ class JobSeekerTrustScoreSection extends StatelessWidget {
     return JobSeekerTrustScoreContent(
       gateway: gateway,
       sessionSource: sessionSource,
+      refreshToken: refreshToken,
     );
   }
 }
@@ -188,10 +193,12 @@ class JobSeekerTrustScoreContent extends StatefulWidget {
     super.key,
     this.gateway,
     this.sessionSource,
+    this.refreshToken = 0,
   });
 
   final JobSeekerTrustScoreGateway? gateway;
   final TrustScoreSessionSource? sessionSource;
+  final int refreshToken;
 
   @override
   State<JobSeekerTrustScoreContent> createState() =>
@@ -199,7 +206,7 @@ class JobSeekerTrustScoreContent extends StatefulWidget {
 }
 
 class _JobSeekerTrustScoreContentState
-    extends State<JobSeekerTrustScoreContent> {
+    extends State<JobSeekerTrustScoreContent> with WidgetsBindingObserver {
   late JobSeekerTrustScoreGateway _gateway;
   TrustScoreSessionSource? _sessionSource;
   StreamSubscription<String?>? _sessionSubscription;
@@ -211,7 +218,18 @@ class _JobSeekerTrustScoreContentState
   @override
   void initState() {
     super.initState();
+    if (companyTrustReputationEligibilityEnabled) {
+      WidgetsBinding.instance.addObserver(this);
+    }
     _configure();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        ModalRoute.isCurrentOf(context) != false) {
+      _retry();
+    }
   }
 
   void _configure() {
@@ -272,6 +290,9 @@ class _JobSeekerTrustScoreContentState
         oldWidget.sessionSource != widget.sessionSource) {
       _requestGeneration++;
       _configure();
+    } else if (oldWidget.refreshToken != widget.refreshToken &&
+        !_sessionInvalid) {
+      _summary = _load();
     }
   }
 
@@ -284,6 +305,9 @@ class _JobSeekerTrustScoreContentState
 
   @override
   void dispose() {
+    if (companyTrustReputationEligibilityEnabled) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
     _requestGeneration++;
     unawaited(_sessionSubscription?.cancel());
     super.dispose();

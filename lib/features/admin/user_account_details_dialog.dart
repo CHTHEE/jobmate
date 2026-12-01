@@ -234,6 +234,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
       _trustError = null;
       _trustAccessDenied = false;
       _trustTargetUnavailable = false;
+      _reputationBreakdown = null;
+      _reputationExclusions = const [];
+      _breakdownError = null;
     });
     AdminJobSeekerReputation? reputation;
     AdminJobSeekerTrustScore? trust;
@@ -272,12 +275,23 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
         companyTrustReputationEligibilityEnabled) {
       try {
         breakdown = await eligibilityGateway.jobSeekerBreakdown(targetUserId);
-        exclusions = await eligibilityGateway.reputationExclusions(
-          targetUserId,
-        );
       } catch (_) {
         breakdownError =
-            'Company Trust evaluation eligibility is not available yet.';
+            'The eligible skill breakdown is unavailable. Refresh scoring to try again.';
+      }
+      if (!isCurrent()) return;
+      if (breakdown != null && !trustAccessDenied) {
+        try {
+          exclusions = await eligibilityGateway.reputationExclusions(
+            targetUserId,
+          );
+        } on PostgrestException catch (error) {
+          if (error.code != '42501') {
+            breakdownError = 'Evaluation exclusion details are temporarily unavailable.';
+          }
+        } catch (_) {
+          breakdownError = 'Evaluation exclusion details are temporarily unavailable.';
+        }
       }
     }
     if (!isCurrent()) return;
@@ -442,7 +456,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
           if (reputation != null)
             Text(
               reputation.coreAverage == null
-                  ? 'Job Seeker Reputation: Unavailable (no released ratings)'
+                  ? companyTrustReputationEligibilityEnabled
+                        ? 'Job Seeker Reputation: No eligible ratings'
+                        : 'Job Seeker Reputation: Unavailable (no released ratings)'
                   : 'Job Seeker Reputation: ${reputation.coreAverage!.toStringAsFixed(1)} / 5',
             )
           else
@@ -495,8 +511,8 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                     ),
                 ],
               ),
-          ] else if (_breakdownError != null)
-            Text(_breakdownError!),
+          ],
+          if (_breakdownError case final message?) Text(message),
           const SizedBox(height: 16),
           Text(
             'Trust & Safety',
@@ -575,6 +591,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
             icon: const Icon(Icons.refresh),
             label: Text(
               _reputationError != null ||
+                      _breakdownError != null ||
                       _trustError != null ||
                       _trustAccessDenied
                   ? 'Retry scoring'

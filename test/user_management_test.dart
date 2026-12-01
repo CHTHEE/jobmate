@@ -10,6 +10,7 @@ class _Gateway implements UserManagementGateway {
   final calls = <(String, String, String?)>[];
   bool deny = false;
   bool permissionDenied = false;
+  bool employer = false;
 
   @override
   Future<Map<String, dynamic>?> directoryDetails(String userId) async => {
@@ -33,9 +34,17 @@ class _Gateway implements UserManagementGateway {
     return {
       'name': 'Synthetic user',
       'email': 'test@example.invalid',
-      'role': 'job_seeker',
+      'role': employer ? 'employer' : 'job_seeker',
       'account_status': status,
       'verification_status': 'pending',
+      if (employer)
+        'memberships': [
+          {
+            'company_id': 'company-1',
+            'company_name': 'Example Works',
+            'member_role': 'owner',
+          },
+        ],
     };
   }
 
@@ -71,6 +80,31 @@ void main() {
     await tester.tap(action);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'employer details open the exact authorized company association',
+    (tester) async {
+      String? openedCompany;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UserAccountDetailsDialog(
+              userId: 'employer-1',
+              gateway: _Gateway()..employer = true,
+              onOpenCompany: (id) => openedCompany = id,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Role: Employer'), findsOneWidget);
+      expect(find.text('company-1'), findsNothing);
+      final company = find.text('Example Works');
+      await tester.ensureVisible(company);
+      await tester.tap(company);
+      expect(openedCompany, 'company-1');
+    },
+  );
 
   testWidgets('suspension needs a reason and refreshes saved history', (
     tester,

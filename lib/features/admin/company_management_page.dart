@@ -8,6 +8,7 @@ import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_session.dart';
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
@@ -15,12 +16,15 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../evaluations/radar_chart.dart';
 import '../evaluations/rating_display.dart';
+import '../phase4/reputation_gateway.dart'
+    show companyTrustReputationEligibilityEnabled;
 import 'admin_activity_gateway.dart';
 import 'admin_activity_sections.dart';
 import 'admin_profile_image_gateway.dart';
 import 'admin_record_presentation.dart';
 import 'admin_scoring_gateway.dart';
 import 'admin_trust_eligibility_gateway.dart';
+import 'company_internal_trust_details.dart';
 import 'company_management_gateway.dart';
 import 'user_account_details_dialog.dart';
 import 'user_management_gateway.dart';
@@ -506,6 +510,10 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         unawaited(_loadCompanyReputation(companyId));
         unawaited(_loadCompanyActivity(companyId));
         unawaited(_loadCompanyTrust(companyId));
+      } else if (companyTrustReputationEligibilityEnabled &&
+          !_trustLoading &&
+          !_trustAssessmentBusy) {
+        unawaited(_loadCompanyTrust(companyId));
       }
     } catch (error) {
       if (isCurrent()) {
@@ -722,8 +730,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     final gateway = _trustEligibilityGateway;
     if (companyId == null ||
         gateway == null ||
-        !_canAssessCompanyTrust ||
-        _trustAssessmentBusy ||
+        !_canReassessTrust ||
         !_sessionIsCurrent) {
       return;
     }
@@ -735,7 +742,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     if (reason == null ||
         !mounted ||
         companyId != _selectedCompanyId ||
-        !_canAssessCompanyTrust ||
+        !_canReassessTrust ||
         !_sessionIsCurrent) {
       return;
     }
@@ -753,8 +760,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         SnackBar(
           content: Text(
             unchanged
-                ? 'Current evidence was already assessed. History was not duplicated.'
-                : 'Company Trust assessment recorded.',
+                ? 'Current evidence was already assessed.'
+                : 'Trust reassessment complete.',
           ),
         ),
       );
@@ -1331,244 +1338,116 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     );
   }
 
-  String _companyTrustStateExplanation(AdminCompanyTrustScore trust) =>
-      switch (trust.state) {
-        'never_assessed' => 'No reviewed assessment has been persisted. The factor summary is a current shadow calculation only.',
-        'available_evidence_unassessed' => 'Current V2 evidence is sufficient, but no reviewed V2 assessment has been persisted.',
-        'insufficient_history' => 'A reviewed assessment exists, but both moderation and matured Dispute evidence are not yet available.',
-        'insufficient_moderation_evidence' =>
-          'At least one terminal moderation review is required.',
-        'moderation_coverage_incomplete' => 'Terminal moderation reviews cover less than 80% of published and historical closed Jobs.',
-        'insufficient_matured_engagements' =>
-          'At least three distinct closed Company engagements are required.',
-        'dispute_evidence_unresolved' => 'Dispute evidence is pending, inconclusive, or cannot be safely attributed to a matured engagement.',
-        'dispute_coverage_incomplete' => 'A reviewed coverage attestation for the current Company Dispute evidence is required.',
-        'verification_required' =>
-          'The Company must be verified before a score can be available.',
-        'valid' => 'The persisted assessment matches the current evidence.',
-        'reassessment_pending' => 'New or pending evidence requires review. The previous persisted score remains provisional.',
-        'invalidated' => 'Authoritative evidence changed incompatibly. The prior score is no longer available.',
-        _ => 'Company Trust is unavailable.',
-      };
-
-  Widget _companyTrustFactor(String key, Map<String, dynamic> factor) {
-    final moderation = key == 'moderation';
-    final score = factor['score'];
-    final scoreText = score == null
-        ? 'Unavailable'
-        : '${(score as num).toStringAsFixed(2)} / 100';
-    final details = moderation
-        ? factor.containsKey('population_count')
-              ? 'Score: $scoreText; ${factor['cleared_count']} cleared and '
-                    '${factor['restricted_count']} restricted across '
-                    '${factor['terminal_reviewed_count']} terminal reviews; '
-                    '${factor['coverage_percent'] ?? 'Unavailable'}% coverage of '
-                    '${factor['population_count']} eligible postings; '
-                    '${factor['pending_count']} pending and '
-                    '${factor['unreviewed_count']} unreviewed'
-              : 'Score: $scoreText; ${factor['cleared_count']} cleared, '
-                    '${factor['restricted_count']} restricted across '
-                    '${factor['denominator']} reviewed postings; '
-                    '${factor['pending_count']} pending'
-        : factor.containsKey('matured_engagement_count')
-        ? 'Score: $scoreText; ${factor['fault_affected_engagement_count']} '
-              'fault-affected engagements across '
-              '${factor['matured_engagement_count']} matured engagements; '
-              '${factor['pending_count']} pending, '
-              '${factor['unattributable_count']} unattributable; coverage '
-              '${factor['coverage_complete'] == true ? 'complete' : 'incomplete'}'
-        : 'Score: $scoreText; ${factor['employer_fault_count']} '
-              'employer-fault findings across ${factor['denominator']} '
-              'matured incidents; ${factor['pending_count']} pending';
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      dense: true,
-      title: Text(
-        moderation ? 'Moderation compliance (M)' : 'Dispute accountability (D)',
-      ),
-      subtitle: Text(details),
-    );
-  }
-
-  String _eligibilityPreview(AdminCompanyTrustScore trust) {
-    if (!trust.isAvailable) {
-      return 'Preview only: unavailable or invalidated Trust does not exclude evaluations under the prepared policy. Existing Reputation remains unchanged.';
-    }
-    return trust.trustScore! < 50
-        ? 'Preview only: this score would fall below the proposed 50-point eligibility threshold.'
-        : 'Preview only: this score would meet the proposed 50-point eligibility threshold.';
-  }
-
   bool _companyTrustHasPendingEvidence(AdminCompanyTrustScore trust) => trust
       .factorScores
       .values
       .whereType<Map>()
       .any((factor) => (factor['pending_count'] as num? ?? 0) > 0);
 
+  bool get _trustMatchesEvidence {
+    final trust = _companyTrust;
+    if (trust == null || trust.assessmentId == null) return false;
+    return trust.state == 'valid' ||
+        _companyTrustHistory.any(
+          (assessment) =>
+              assessment.assessmentId == trust.assessmentId &&
+              assessment.state == 'valid',
+        );
+  }
+
+  bool get _canReassessTrust {
+    final trust = _companyTrust;
+    return _canAssessCompanyTrust &&
+        !_trustLoading &&
+        !_trustAssessmentBusy &&
+        !_trustMatchesEvidence &&
+        trust != null &&
+        trust.state != 'dispute_evidence_unresolved' &&
+        !_companyTrustHasPendingEvidence(trust);
+  }
+
   Widget _companyTrustSection() {
     final trust = _companyTrust;
-    final pendingEvidence = trust == null
-        ? false
-        : _companyTrustHasPendingEvidence(trust);
     return Card.outlined(
       child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Internal Trust Score',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Provisional internal assessment - Not certified - Separate from Company Reputation',
-            ),
-            const SizedBox(height: 8),
-            if (_scoringSessionInvalid)
-              const Text(
-                'Internal Trust was cleared because the administrator account changed.',
-              )
-            else if (_trustLoading)
-              const SizedBox(
-                height: 20,
-                width: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            else if (_trustAccessDenied)
-              const Text(
-                'You do not have permission to view Company Internal Trust.',
-              )
-            else if (trust != null) ...[
-              Text(
-                trust.isAvailable
-                    ? '${trust.trustScore!.toStringAsFixed(2)} / 100'
-                    : 'Unavailable - ${adminRecordLabel(trust.state)}',
-              ),
-              if (trust.isAvailable)
-                LinearProgressIndicator(
-                  value: trust.trustScore!.toDouble() / 100,
-                ),
-              const SizedBox(height: 8),
-              Text(_companyTrustStateExplanation(trust)),
-              Text(
-                trust.assessedAt == null
-                    ? 'Assessment recorded: Not yet persisted'
-                    : 'Assessment recorded: ${adminRecordDate(context, trust.assessedAt)}',
-              ),
-              Text(
-                trust.isV2
-                    ? 'Assessment contract: Company Trust V2 shadow'
-                    : 'Assessment contract: Company Trust V1',
-              ),
-              if (trust.factorScores.isNotEmpty)
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('Score Breakdown'),
-                  subtitle: const Text(
-                    'Calculation, evidence and provisional status',
-                  ),
-                  children: [
-                    const ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text('Provisional calculation'),
-                      subtitle: Text(
-                        'Candidate formula: 0.50M + 0.50D. This assessment is not certified.',
-                      ),
-                    ),
-                    for (final entry in trust.factorScores.entries)
-                      _companyTrustFactor(
-                        entry.key,
-                        Map<String, dynamic>.from(entry.value as Map),
-                      ),
-                  ],
-                ),
-              Card.outlined(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Evaluation eligibility preview'),
-                      const SizedBox(height: 4),
-                      Text(_eligibilityPreview(trust)),
-                      const SizedBox(height: 4),
-                      const Text(
-                        'Eligibility activation is disabled. This preview does not change evaluations or Reputation.',
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_canAssessCompanyTrust) ...[
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: _trustAssessmentBusy || pendingEvidence
-                      ? null
-                      : _assessCompanyTrust,
-                  icon: const Icon(Icons.fact_check_outlined),
-                  label: Text(
-                    _trustAssessmentBusy
-                        ? 'Recording...'
-                        : pendingEvidence
-                        ? 'Resolve pending evidence before assessment'
-                        : trust.assessmentId == null
-                        ? 'Record reviewed assessment'
-                        : 'Reassess current evidence',
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Superadmin only. A review reason is required and the server rechecks conflicts and evidence.',
-                ),
-              ],
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text(
-                  'Assessment history (${_companyTrustHistory.length})',
-                ),
-                subtitle: _trustHistoryError == null
-                    ? const Text('Persisted reviewed assessments')
-                    : Text(_trustHistoryError!),
-                children: [
-                  if (_companyTrustHistory.isEmpty &&
-                      _trustHistoryError == null)
-                    const ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('No persisted assessments.'),
-                    ),
-                  for (final assessment in _companyTrustHistory)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(
-                        assessment.trustScore == null
-                            ? 'Unavailable - ${adminRecordLabel(assessment.state)}'
-                            : '${assessment.trustScore!.toStringAsFixed(2)} / 100 - ${adminRecordLabel(assessment.state)}',
-                      ),
-                      subtitle: Text(
-                        '${adminRecordDate(context, assessment.assessedAt)} · '
-                        '${assessment.formulaVersion == 'company-trust-m-d-v2-shadow' ? 'V2 shadow' : 'V1'}\n'
-                        'Reason: ${assessment.reason}',
-                      ),
-                      isThreeLine: true,
-                    ),
-                ],
-              ),
-            ] else ...[
-              Text(_trustError ?? 'Company Internal Trust is unavailable.'),
-              TextButton.icon(
-                onPressed: _selectedCompanyId == null
+        padding: const EdgeInsets.all(JobMateTheme.space20),
+        child: !_scoringSessionInvalid &&
+                !_trustLoading &&
+                !_trustAccessDenied &&
+                trust != null
+            ? CompanyInternalTrustDetails(
+                trust: trust,
+                history: _companyTrustHistory,
+                historyError: _trustHistoryError,
+                onRefresh: _trustAssessmentBusy || _selectedCompanyId == null
                     ? null
                     : () => _loadCompanyTrust(_selectedCompanyId!),
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry Internal Trust'),
+                reassessment: _canAssessCompanyTrust || _trustError != null
+                    ? _companyTrustReassessment(trust)
+                    : null,
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Internal Trust Score',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: JobMateTheme.space8),
+                  if (_scoringSessionInvalid)
+                    const Text('Your session changed. Reopen the company details to view Trust.')
+                  else if (_trustLoading)
+                    const LinearProgressIndicator(semanticsLabel: 'Loading company trust')
+                  else if (_trustAccessDenied)
+                    const Text('You do not have permission to view Company Internal Trust.')
+                  else ...[
+                    Text(_trustError ?? 'Company Internal Trust is unavailable.'),
+                    TextButton.icon(
+                      onPressed: _selectedCompanyId == null
+                          ? null
+                          : () => _loadCompanyTrust(_selectedCompanyId!),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry Internal Trust'),
+                    ),
+                  ],
+                ],
               ),
-            ],
-          ],
-        ),
       ),
+    );
+  }
+
+  Widget _companyTrustReassessment(AdminCompanyTrustScore trust) {
+    final theme = Theme.of(context);
+    final pending = _companyTrustHasPendingEvidence(trust) ||
+        trust.state == 'dispute_evidence_unresolved';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_canAssessCompanyTrust) ...[
+          OutlinedButton.icon(
+            onPressed: _canReassessTrust ? _assessCompanyTrust : null,
+            icon: const Icon(Icons.fact_check_outlined),
+            label: Text(_trustAssessmentBusy ? 'Reassessing…' : 'Reassess trust score'),
+          ),
+          const SizedBox(height: JobMateTheme.space4),
+          Text(
+            _trustMatchesEvidence
+                ? 'Current evidence has already been assessed.'
+                : pending
+                ? 'Resolve pending evidence before reassessing.'
+                : 'Superadmin fallback · A review reason is required.',
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+        if (_trustError case final message?)
+          Padding(
+            padding: const EdgeInsets.only(top: JobMateTheme.space8),
+            child: Text(
+              message,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1774,7 +1653,7 @@ class _CompanyTrustAssessmentReasonDialogState
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Record Company Trust assessment'),
+    title: const Text('Reassess trust score'),
     content: SizedBox(
       width: 440,
       child: Column(

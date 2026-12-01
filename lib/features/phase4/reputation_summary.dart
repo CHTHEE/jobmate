@@ -57,7 +57,11 @@ class _RatingSummary extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          rating == null ? 'No ratings yet' : formatRating(rating),
+          rating != null
+              ? formatRating(rating)
+              : excluded != null && excluded > 0
+              ? 'No eligible ratings'
+              : 'No ratings yet',
           style: JobMateTheme.numberText,
         ),
         if (rating != null) RatingStars(rating: rating),
@@ -179,8 +183,12 @@ class WorkerReputationSummary extends StatelessWidget {
               ? 'Published received evaluations. Additional skills do not count toward the Evaluation Rating.'
               : 'Published received evaluations · Core skills only',
           leading: const Icon(Icons.insights_outlined),
-          child: !_hasObservedSkills(criteria)
-              ? const Text('No published skill ratings are available yet.')
+          child: row['criteria_unavailable'] == true
+              ? const Text('The eligible skill breakdown is unavailable. Refresh Reputation to try again.')
+              : !_hasObservedSkills(criteria)
+              ? Text(row.containsKey('eligible_application_count')
+                    ? 'No eligible skill ratings are available.'
+                    : 'No published skill ratings are available yet.')
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final chart = EvaluationRadarChart(
@@ -203,12 +211,15 @@ class WorkerReputationSummary extends StatelessWidget {
                   },
                 ),
         ),
-        if (recentEvaluations.isNotEmpty) ...[
+        if (recentEvaluations.isNotEmpty ||
+            row['recent_evaluations_unavailable'] == true) ...[
           const SizedBox(height: 12),
           WorkspaceCard(
             title: 'Recent published evaluations',
             child: Column(
               children: [
+                if (row['recent_evaluations_unavailable'] == true)
+                  const Text('Evaluation history is temporarily unavailable.'),
                 for (final evaluation in recentEvaluations)
                   _RecentEvaluationSummary(evaluation),
               ],

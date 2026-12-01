@@ -71,7 +71,8 @@ class ReputationContent extends StatefulWidget {
   State<ReputationContent> createState() => _ReputationContentState();
 }
 
-class _ReputationContentState extends State<ReputationContent> {
+class _ReputationContentState extends State<ReputationContent>
+    with WidgetsBindingObserver {
   late ReputationGateway _gateway;
   ReputationSessionSource? _sessionSource;
   StreamSubscription<String?>? _sessionSubscription;
@@ -79,11 +80,34 @@ class _ReputationContentState extends State<ReputationContent> {
   bool _sessionInvalid = false;
   int _requestGeneration = 0;
   late Future<Object> _summary;
+  bool _covered = false;
+
+  bool get _refreshEligibility =>
+      companyTrustReputationEligibilityEnabled && !widget.employer;
 
   @override
   void initState() {
     super.initState();
+    if (companyTrustReputationEligibilityEnabled) {
+      WidgetsBinding.instance.addObserver(this);
+    }
     _configure();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_refreshEligibility) return;
+    final covered = ModalRoute.isCurrentOf(context) == false;
+    if (_covered && !covered && !_sessionInvalid) _summary = _load();
+    _covered = covered;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _refreshEligibility && !_covered) {
+      _retry();
+    }
   }
 
   void _configure() {
@@ -136,6 +160,8 @@ class _ReputationContentState extends State<ReputationContent> {
       var additionalSkills = const <Map<String, dynamic>>[];
       int? eligibleApplicationCount;
       int? excludedApplicationCount;
+      var criteriaUnavailable = false;
+      var historyUnavailable = false;
       if (_gateway is ReputationCriteriaGateway) {
         try {
           final data = await (_gateway as ReputationCriteriaGateway)
@@ -145,9 +171,9 @@ class _ReputationContentState extends State<ReputationContent> {
           additionalSkills = data.additionalSkills;
           eligibleApplicationCount = data.eligibleApplicationCount;
           excludedApplicationCount = data.excludedApplicationCount;
+          historyUnavailable = data.historyUnavailable;
         } catch (_) {
-          // The verified score remains usable when the optional criterion
-          // projection is unavailable. Never manufacture chart values.
+          criteriaUnavailable = _refreshEligibility;
         }
       }
       final eligibilityCounts = <String, int>{};
@@ -164,6 +190,8 @@ class _ReputationContentState extends State<ReputationContent> {
         'criteria_averages': criteria,
         'recent_evaluations': recentEvaluations,
         'additional_skill_averages': additionalSkills,
+        if (criteriaUnavailable) 'criteria_unavailable': true,
+        if (historyUnavailable) 'recent_evaluations_unavailable': true,
         ...eligibilityCounts,
       };
     }
@@ -201,6 +229,9 @@ class _ReputationContentState extends State<ReputationContent> {
 
   @override
   void dispose() {
+    if (companyTrustReputationEligibilityEnabled) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
     _requestGeneration++;
     unawaited(_sessionSubscription?.cancel());
     super.dispose();
@@ -264,6 +295,12 @@ class _ReputationContentState extends State<ReputationContent> {
             Wrap(
               spacing: 12,
               children: [
+                if (_refreshEligibility)
+                  TextButton.icon(
+                    onPressed: _retry,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Refresh Reputation'),
+                  ),
                 if (!widget.employer)
                   TextButton.icon(
                     onPressed: () {
@@ -280,12 +317,13 @@ class _ReputationContentState extends State<ReputationContent> {
                     context: context,
                     builder: (context) => AlertDialog(
                       title: const Text('How ratings are calculated'),
-                      content: const SingleChildScrollView(
+                      content: SingleChildScrollView(
                         child: Text(
                           'Reputation uses eligible received evaluations published after both sides submit. Each rated application has equal weight. '
                           'Only observed core skills count. Additional criteria and Not Observed responses are excluded from the core rating. '
                           'Unresolved disputes can exclude evaluations and verified shifts. Attendance and punctuality are not scored. '
-                          'Company feedback belongs to the company and is not assigned to individual members.',
+                          'Company feedback belongs to the company and is not assigned to individual members.'
+                          '${_refreshEligibility ? ' Company Trust can exclude published evaluations from the aggregate while preserving them in history.' : ''}',
                         ),
                       ),
                       actions: [

@@ -283,12 +283,23 @@ authoritative completion and attendance evidence, and reviewed dispute
 evidence. Missing required factors keep the score unavailable rather than
 becoming zero. The Admin projection is sanitized and requires the dedicated
 server-authorized internal-Trust permission. The Company Internal Trust V1
-shadow and Admin activity projections are deployed; an additive V2 shadow is
-prepared in
-[the implementation handoff](docs/company_internal_trust_implementation.md).
-V2 remains default-off and does not change Company Reputation or Job Seeker
-aggregates unless their separately gated eligibility stage is approved,
-deployed, verified, and explicitly enabled.
+shadow, V2 shadow and Admin activity projections are deployed. Company
+Reputation remains separate. The owner reported the Stage 4 postflight as
+18 PASS, 0 FAIL and 1 runtime REVIEW. Admin Scoring, Company Internal Trust V2
+and Company Trust Reputation eligibility are enabled by default in Debug,
+Profile and Release. Each existing `--dart-define` still accepts `false` to
+disable its client feature. See the
+[Stage 4 deployment and rollback instructions](docs/company_internal_trust_implementation.md#stage-4-manual-deployment-and-rollback).
+
+The [automatic assessment candidate](supabase/patches/company_internal_trust_automatic_v1_candidate.sql)
+requires the reviewed V1 and V2 shadow contracts and Supabase Cron. Evidence
+changes enqueue affected companies. A bounded job processes the queue every two
+minutes without opening the Admin page. Existing reads still validate live
+evidence. V2 coverage still requires a separate authorized attestation. Company
+Management shows assessment freshness, source and history, with manual
+reassessment available as a Superadmin fallback. The deployed job and queue
+processing were confirmed by the project owner. Stage 4 continues to use the
+same assessments and coverage rules.
 
 ### Payment Handling and Compensation Offers
 

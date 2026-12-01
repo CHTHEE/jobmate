@@ -203,6 +203,40 @@ void _myAccountSectionTests() {
 }
 
 void main() {
+  testWidgets('Admin SnackBar fits inside the responsive workspace', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    for (final width in [1200.0, 400.0]) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pumpWidget(MaterialApp(
+        key: ValueKey(width),
+        home: AppWorkspace(
+          title: 'Admin queue',
+          path: AppRoutes.adminDisputes,
+          role: 'administrator',
+          navigationGroups: adminWorkspaceDestinations(null),
+          child: Builder(builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Trust reassessment complete.')),
+              ),
+              child: const Text('Show notification'),
+            ),
+          )),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show notification'));
+      await tester.pumpAndSettle();
+      final notification = find.text('Trust reassessment complete.');
+      final sidebar = find.byKey(const ValueKey('workspace-sidebar'));
+      final sidebarEdge = kIsWeb && width == 1200 ? tester.getRect(sidebar).right : 0;
+      expect(tester.getRect(notification).left, greaterThan(sidebarEdge));
+      expect(tester.getRect(notification).right, lessThan(width));
+    }
+  });
   _employerDashboardTests();
   _myAccountSectionTests();
   test('Job Seekers have one primary browse destination', () {

@@ -1,13 +1,10 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Explicit compile-time approval for the staged Admin data and scoring RPCs.
-///
-/// This remains off by default until the matching backend stages have passed
-/// their postflights and runtime authorization checks. It can be enabled in
-/// Debug, Profile, or Release without weakening server-side authorization.
+/// Admin data and scoring are available in all build modes. Server-side
+/// authorization still decides who can read each projection.
 const bool adminScoringEnabled = bool.fromEnvironment(
   'ENABLE_ADMIN_SCORING',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 abstract interface class AdminScoringSessionSource {

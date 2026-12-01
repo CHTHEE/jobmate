@@ -215,6 +215,8 @@ void main() {
       await mount(tester, data);
       expect(find.text('Company Verification'), findsOneWidget);
       expect(find.text('Company 0'), findsOneWidget);
+      expect(find.text('Kuala Lumpur'), findsOneWidget);
+      expect(find.text('1 on this page'), findsOneWidget);
       expect(find.text('Pending review'), findsOneWidget);
       expect(data.limits, [21]);
       expect(tester.takeException(), isNull, reason: 'Pending list layout');

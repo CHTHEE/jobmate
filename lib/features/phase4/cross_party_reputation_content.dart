@@ -34,7 +34,7 @@ class CrossPartyReputationContent extends StatefulWidget {
 }
 
 class _CrossPartyReputationContentState
-    extends State<CrossPartyReputationContent> {
+    extends State<CrossPartyReputationContent> with WidgetsBindingObserver {
   CrossPartyReputationGateway? _gateway;
   StreamSubscription<AuthState>? _sessionSubscription;
   late Future<Map<String, dynamic>> _summary;
@@ -45,8 +45,21 @@ class _CrossPartyReputationContentState
   @override
   void initState() {
     super.initState();
+    if (companyTrustReputationEligibilityEnabled) {
+      WidgetsBinding.instance.addObserver(this);
+    }
     _configureGateway();
     _summary = _load();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        !_company &&
+        !_sessionChanged &&
+        ModalRoute.isCurrentOf(context) != false) {
+      _retry();
+    }
   }
 
   void _configureGateway() {
@@ -114,6 +127,9 @@ class _CrossPartyReputationContentState
 
   @override
   void dispose() {
+    if (companyTrustReputationEligibilityEnabled) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
     unawaited(_sessionSubscription?.cancel());
     super.dispose();
   }
@@ -165,8 +181,18 @@ class _CrossPartyReputationContentState
           const SizedBox(height: 12),
           if (_company)
             CompanyReputationSummary(row: snapshot.data!)
-          else
+          else ...[
             CompactWorkerReputationSummary(row: snapshot.data!),
+            if (companyTrustReputationEligibilityEnabled)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _retry,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Refresh Reputation'),
+                ),
+              ),
+          ],
         ],
       );
     },

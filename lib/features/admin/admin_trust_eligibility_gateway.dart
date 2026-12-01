@@ -2,7 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 const bool companyInternalTrustV2Enabled = bool.fromEnvironment(
   'JOBMATE_COMPANY_INTERNAL_TRUST_V2',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 class AdminCompanyTrustScore {
@@ -146,6 +146,10 @@ class AdminCompanyTrustAssessment {
   final String formulaVersion;
   final String reason;
   final DateTime assessedAt;
+
+  /// Reserved by the automatic-assessment patch so it cannot be submitted as
+  /// a manual review reason after installation.
+  bool get isAutomatic => reason == '[JobMate system] Evidence reassessment v1';
 
   factory AdminCompanyTrustAssessment.fromRpc(dynamic value, String companyId) {
     if (value is! Map) {
