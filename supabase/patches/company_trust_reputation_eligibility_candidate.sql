@@ -9,8 +9,8 @@ SET LOCAL check_function_bodies=on;
 
 DO $preflight$
 DECLARE
-  v_policy_approved boolean:=true;
-  v_deployment_approved boolean:=true;
+  v_policy_approved boolean:=false;
+  v_deployment_approved boolean:=false;
   v_baseline record;
 BEGIN
   IF NOT v_policy_approved OR NOT v_deployment_approved THEN

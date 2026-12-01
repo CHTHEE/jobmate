@@ -57,6 +57,33 @@ Future<void> _showDetails(
 );
 
 void main() {
+  for (final (score, label) in <(num?, String)>[
+    (49.99, 'Excluded from aggregates'),
+    (50.00, 'Eligible for aggregates'),
+    (50.01, 'Eligible for aggregates'),
+    (null, 'Retained eligibility'),
+  ]) {
+    testWidgets('shows V2 Trust eligibility for $score at 320 pixels', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(320, 850));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await _showDetails(
+        tester,
+        state: score == null ? 'invalidated' : 'valid',
+        score: score,
+        coverage: 80,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
+      if (score == null) {
+        expect(find.text('Invalidated'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('shows actual score and readiness at the eligibility boundary', (
     tester,
   ) async {

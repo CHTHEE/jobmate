@@ -67,7 +67,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Notifications'), findsOneWidget);
-    expect(find.text('Refresh dashboard'), findsNothing);
+    final refresh = find.widgetWithText(OutlinedButton, 'Refresh dashboard');
+    expect(refresh, findsOneWidget);
+    final originalButton = tester.widget<OutlinedButton>(refresh);
+    expect(originalButton.onPressed, isNotNull);
+    await tester.ensureVisible(refresh);
+    await tester.tap(refresh);
+    await tester.pumpAndSettle();
+    expect(tester.widget<OutlinedButton>(refresh), isNot(same(originalButton)));
     expect(
       find.text('Sign in to view the administrator workspace.'),
       findsOneWidget,
@@ -122,7 +129,11 @@ void main() {
       expect(find.text('Company Verification'), findsOneWidget);
       expect(find.text('Open disputes'), findsNothing);
       expect(find.text('User Reports'), findsNothing);
-      expect(find.textContaining('DEMO'), findsNothing);
+      expect(find.text('Demonstration workspaces'), findsOneWidget);
+      expect(
+        find.text('Sample records, separate from platform totals'),
+        findsOneWidget,
+      );
       expect(find.text('Retry'), findsNothing);
       expect(source.requestedActors, ['admin-a', 'admin-a']);
       await openWorkspaceMenu(tester);
@@ -190,7 +201,17 @@ void main() {
         ),
         GoRoute(
           path: AppRoutes.companyReviews,
-          builder: (_, _) => const Scaffold(body: Text('Verification queue')),
+          builder: (context, _) => Scaffold(
+            body: Column(
+              children: [
+                const Text('Verification queue'),
+                TextButton(
+                  onPressed: () => context.go(AppRoutes.home),
+                  child: const Text('Return to Dashboard'),
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -203,7 +224,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Verification queue'), findsOneWidget);
     expect(source.requestedActors, ['admin-a']);
-    router.pop();
+    expect(router.canPop(), isFalse);
+    await tester.tap(find.text('Return to Dashboard'));
     await tester.pumpAndSettle();
     expect(source.requestedActors, ['admin-a', 'admin-a']);
     expect(tester.takeException(), isNull);
@@ -253,12 +275,7 @@ void main() {
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       await tester.pump(const Duration(milliseconds: 300));
       // Read-only directories are shared with all active Admins.
-      if (find.byType(ExpansionTile).evaluate().isNotEmpty) {
-        await tester.tap(find.text('Platform Management'));
-        await tester.pumpAndSettle();
-      }
-      expect(find.widgetWithText(ListTile, 'Users'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Companies'), findsOneWidget);
+      await openDirectories();
       if (!kIsWeb) {
         Navigator.of(
           tester.element(find.byKey(const ValueKey('workspace-navigation'))),
@@ -272,13 +289,7 @@ void main() {
       expect(tester.takeException(), isNull);
       router.pop();
       await tester.pumpAndSettle();
-      await openWorkspaceMenu(tester);
-      if (find.byType(ExpansionTile).evaluate().isNotEmpty) {
-        await tester.tap(find.text('Platform Management'));
-        await tester.pumpAndSettle();
-      }
-      expect(find.widgetWithText(ListTile, 'Users'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Companies'), findsOneWidget);
+      await openDirectories();
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: Text('Signed out view'))),

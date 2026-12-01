@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jobmate/features/admin/company_management_gateway.dart';
 import 'package:jobmate/features/admin/company_management_page.dart';
+import 'package:jobmate/shared/widgets/operational_records.dart';
 
 class _CompanyGateway implements CompanyManagementGateway {
   final calls = <(String, String, String)>[];
@@ -142,11 +143,30 @@ void main() {
     'directory shows operational and verification states separately',
     (tester) async {
       await tester.pumpWidget(
-        MaterialApp(home: CompanyManagementPage(gateway: _CompanyGateway())),
+        MaterialApp(
+          home: CompanyManagementPage(
+            gateway: _CompanyGateway()..status = 'restricted',
+          ),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Example Works'), findsNWidgets(2));
-      expect(find.text('Verified / Active / 2 members'), findsOneWidget);
+      final directoryRow = find.widgetWithText(OperationalRow, 'Example Works');
+      expect(directoryRow, findsOneWidget);
+      expect(
+        find.descendant(
+          of: directoryRow,
+          matching: find.text('Verified · 2 members'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: directoryRow,
+          matching: find.widgetWithText(OperationalStatus, 'Restricted'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

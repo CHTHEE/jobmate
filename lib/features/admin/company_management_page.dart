@@ -383,20 +383,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
 
   @override
   void refreshOnReturn() {
-    if (widget.gateway != null || widget.companyId != null ||
-        _companies.length > _pageSize || _loading || _loadingMore || _busy) {
-      return;
-    }
-    final key = adminCompanyDirectoryKey(_search, _verificationStatus, _restrictionStatus);
-    if (workspaceSession(Supabase.instance.client)
-          .peek<List<Map<String, dynamic>>>(key, maxAge: workspaceFreshness) == null) {
-      unawaited(_load(keepDetails: true));
-    } else if (companyTrustReputationEligibilityEnabled &&
-        !_trustLoading &&
-        !_trustAssessmentBusy &&
-        _selectedCompanyId != null &&
-        _company != null) {
-      unawaited(_loadCompanyTrust(_selectedCompanyId!));
+    if (widget.gateway != null || _busy) return;
+    if (_companies.length <= _pageSize && widget.companyId == null) {
+      unawaited(_load(reuseFresh: true));
+    } else if (_selectedCompanyId case final id?) {
+      unawaited(_loadCompanyDetails(id));
     }
   }
 
@@ -1380,7 +1371,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     return Card.outlined(
       child: Padding(
         padding: const EdgeInsets.all(JobMateTheme.space20),
-        child: !_scoringSessionInvalid &&
+        child:
+            !_scoringSessionInvalid &&
                 !_trustLoading &&
                 !_trustAccessDenied &&
                 trust != null
@@ -1404,13 +1396,21 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                   ),
                   const SizedBox(height: JobMateTheme.space8),
                   if (_scoringSessionInvalid)
-                    const Text('Your session changed. Reopen the company details to view Trust.')
+                    const Text(
+                      'Your session changed. Reopen the company details to view Trust.',
+                    )
                   else if (_trustLoading)
-                    const LinearProgressIndicator(semanticsLabel: 'Loading company trust')
+                    const LinearProgressIndicator(
+                      semanticsLabel: 'Loading company trust',
+                    )
                   else if (_trustAccessDenied)
-                    const Text('You do not have permission to view Company Internal Trust.')
+                    const Text(
+                      'You do not have permission to view Company Internal Trust.',
+                    )
                   else ...[
-                    Text(_trustError ?? 'Company Internal Trust is unavailable.'),
+                    Text(
+                      _trustError ?? 'Company Internal Trust is unavailable.',
+                    ),
                     TextButton.icon(
                       onPressed: _selectedCompanyId == null
                           ? null
@@ -1427,7 +1427,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
 
   Widget _companyTrustReassessment(AdminCompanyTrustScore trust) {
     final theme = Theme.of(context);
-    final pending = _companyTrustHasPendingEvidence(trust) ||
+    final pending =
+        _companyTrustHasPendingEvidence(trust) ||
         trust.state == 'dispute_evidence_unresolved';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1436,7 +1437,9 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           OutlinedButton.icon(
             onPressed: _canReassessTrust ? _assessCompanyTrust : null,
             icon: const Icon(Icons.fact_check_outlined),
-            label: Text(_trustAssessmentBusy ? 'Reassessing…' : 'Reassess trust score'),
+            label: Text(
+              _trustAssessmentBusy ? 'Reassessing…' : 'Reassess trust score',
+            ),
           ),
           const SizedBox(height: JobMateTheme.space4),
           Text(

@@ -55,19 +55,25 @@ app.*.map.json
 #Temporary local working files
 /tmp/
 supabase/.temp/
-*temp*
+# Local backend work records. Review exceptions are listed below.
+/supabase/diagnostics/*
+!/supabase/diagnostics/profile_schema_extension_test.sql
+!/supabase/diagnostics/profile_job_seeker_certification_delete_local_delta_test.sql
+!/supabase/diagnostics/profile_schema_extension_review.md
+/supabase/patches/*
+!/supabase/patches/profile_schema_extension_local.sql
+/supabase/migrations/20261120000100_allow_temporary_job_postings.sql
 
 # Local review output and backup sources. Flutter test sources and fixtures can be tracked.
 .local*
 *.bak
 /android/build/
 /android/.kotlin/
-/supabase/tests/**/*.sql
+/supabase/tests/job_postings_employment_type.sql
 /supabase/tests/work_assignment_workplace_coordinates_static.ps1
 /docs/work_shift_schedule_isolated_test_scenarios.md
 !/supabase/functions/**/*.test.mjs
 !/supabase/functions/**/*_test.ts
-*.sql
 !supabase/patches/admin_subject_activity_read_candidate.sql
 !supabase/patches/company_internal_trust_shadow_candidate.sql
 !supabase/patches/company_trust_reputation_eligibility_candidate.sql
@@ -88,6 +94,12 @@ supabase/.temp/
 !supabase/diagnostics/company_internal_trust_v2_postflight.sql
 !supabase/diagnostics/company_internal_trust_v1_v2_comparison_readonly.sql
 !supabase/diagnostics/company_internal_trust_v2_policy_examples.sql
-*.local*
+# Local overrides, signing material and archives.
+*.local
+*.local.*
+*.jks
+*.keystore
+/android/key.properties
 /.local_appdata/dartServer/
-*.zip*
+*.zip
+*.zip.*
