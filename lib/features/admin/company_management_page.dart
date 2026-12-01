@@ -383,11 +383,20 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
 
   @override
   void refreshOnReturn() {
-    if (widget.gateway != null || _busy) return;
-    if (_companies.length <= _pageSize && widget.companyId == null) {
-      unawaited(_load(reuseFresh: true));
-    } else if (_selectedCompanyId case final id?) {
-      unawaited(_loadCompanyDetails(id));
+    if (widget.gateway != null || widget.companyId != null ||
+        _companies.length > _pageSize || _loading || _loadingMore || _busy) {
+      return;
+    }
+    final key = adminCompanyDirectoryKey(_search, _verificationStatus, _restrictionStatus);
+    if (workspaceSession(Supabase.instance.client)
+          .peek<List<Map<String, dynamic>>>(key, maxAge: workspaceFreshness) == null) {
+      unawaited(_load(keepDetails: true));
+    } else if (companyTrustReputationEligibilityEnabled &&
+        !_trustLoading &&
+        !_trustAssessmentBusy &&
+        _selectedCompanyId != null &&
+        _company != null) {
+      unawaited(_loadCompanyTrust(_selectedCompanyId!));
     }
   }
 

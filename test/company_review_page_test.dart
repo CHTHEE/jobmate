@@ -266,7 +266,7 @@ void main() {
     await tester.tap(find.byTooltip('Refresh verification queue'));
     await tester.pumpAndSettle();
     expect(data.offsets.last, 20);
-    await tester.scrollUntilVisible(find.text('Previous'), 160);
+    await tester.scrollUntilVisible(find.text('Previous'), 200);
     await tester.ensureVisible(find.text('Previous'));
     await tester.tap(find.text('Previous'));
     await tester.pumpAndSettle();

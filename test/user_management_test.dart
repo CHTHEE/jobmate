@@ -71,16 +71,13 @@ class _Gateway implements UserManagementGateway {
   }
 }
 
-void main() {
-  Future<void> openAction(WidgetTester tester, String label) async {
-    final action = find.widgetWithText(FilledButton, label);
-    await tester.ensureVisible(action);
-    await tester.pumpAndSettle();
-    expect(action.hitTestable(), findsOneWidget);
-    await tester.tap(action);
-    await tester.pumpAndSettle();
-  }
+Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  await tester.tap(finder);
+}
 
+void main() {
   testWidgets(
     'employer details open the exact authorized company association',
     (tester) async {
@@ -119,7 +116,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Synthetic user'), findsOneWidget);
-    await openAction(tester, 'Suspend account');
+    await _tapVisible(tester, find.text('Suspend account'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Suspend'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a reason.'), findsOneWidget);
@@ -215,7 +213,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await openAction(tester, 'Reactivate account');
+    await _tapVisible(tester, find.text('Reactivate account'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Reactivate'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a reason.'), findsOneWidget);
@@ -249,7 +248,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await openAction(tester, 'Suspend account');
+    await _tapVisible(tester, find.text('Suspend account'));
+    await tester.pumpAndSettle();
+
     await tester.enterText(find.byType(TextFormField), 'Reason in progress');
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();

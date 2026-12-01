@@ -253,7 +253,12 @@ void main() {
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       await tester.pump(const Duration(milliseconds: 300));
       // Read-only directories are shared with all active Admins.
-      await openDirectories();
+      if (find.byType(ExpansionTile).evaluate().isNotEmpty) {
+        await tester.tap(find.text('Platform Management'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.widgetWithText(ListTile, 'Users'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Companies'), findsOneWidget);
       if (!kIsWeb) {
         Navigator.of(
           tester.element(find.byKey(const ValueKey('workspace-navigation'))),
@@ -267,7 +272,13 @@ void main() {
       expect(tester.takeException(), isNull);
       router.pop();
       await tester.pumpAndSettle();
-      await openDirectories();
+      await openWorkspaceMenu(tester);
+      if (find.byType(ExpansionTile).evaluate().isNotEmpty) {
+        await tester.tap(find.text('Platform Management'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.widgetWithText(ListTile, 'Users'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Companies'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: Text('Signed out view'))),
