@@ -629,12 +629,16 @@ class MyApplicationsRepository extends ChangeNotifier {
     final memory = reader is SupabaseMyApplicationsSource
         ? workspaceSession(reader.client)
         : null;
-    final key = verifyCompleteness ? _completeApplicationsKey : _applicationsKey;
+    final key = verifyCompleteness
+        ? _completeApplicationsKey
+        : _applicationsKey;
     final cached = reuseFresh && !loaded
         ? memory?.peek<MyApplicationSnapshot>(key) ??
-            (!verifyCompleteness
-                ? memory?.peek<MyApplicationSnapshot>(_completeApplicationsKey)
-                : null)
+              (!verifyCompleteness
+                  ? memory?.peek<MyApplicationSnapshot>(
+                      _completeApplicationsKey,
+                    )
+                  : null)
         : null;
     if (cached != null) {
       try {
@@ -654,7 +658,8 @@ class MyApplicationsRepository extends ChangeNotifier {
                 maxAge: workspaceFreshness,
               )
             : null;
-        snapshot = (complete?.complete == true ? complete : null) ??
+        snapshot =
+            (complete?.complete == true ? complete : null) ??
             await memory.read<MyApplicationSnapshot>(
               key,
               verifyCompleteness
@@ -663,7 +668,8 @@ class MyApplicationsRepository extends ChangeNotifier {
               freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
             );
       } else if (verifyCompleteness && reader is CompleteMyApplicationsSource) {
-        snapshot = await (reader as CompleteMyApplicationsSource).listSnapshot();
+        snapshot = await (reader as CompleteMyApplicationsSource)
+            .listSnapshot();
       } else {
         snapshot = (rows: await reader.list(), complete: false);
       }
@@ -675,7 +681,9 @@ class MyApplicationsRepository extends ChangeNotifier {
       if (_disposed || generation != _generation || source.userId != actor) {
         return;
       }
-      if (workspaceAccessDenied(failure) || failure is StateError) {
+      if (!reuseFresh ||
+          workspaceAccessDenied(failure) ||
+          failure is StateError) {
         _applications.clear();
         _complete = false;
         loaded = false;

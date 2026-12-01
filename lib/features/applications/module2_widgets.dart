@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/navigation/workspace_session.dart';
 import '../../shared/navigation/workspace_branches.dart';
@@ -32,7 +33,11 @@ class _Module2GateState extends State<Module2Gate>
   late Future<bool> access = load();
 
   @override
+  bool get refreshBeforeBuild => true;
+
+  @override
   void refreshOnReturn() => setState(() => access = load());
+
   Future<bool> load() async {
     if (widget.checkAccess != null) return widget.checkAccess!();
     return verifyWorkspaceRole(Supabase.instance.client, widget.role);
@@ -42,20 +47,35 @@ class _Module2GateState extends State<Module2Gate>
   Widget build(BuildContext context) => FutureBuilder<bool>(
     future: access,
     builder: (context, snapshot) {
-      if (snapshot.data == true) return widget.child;
-      if (snapshot.connectionState != ConnectionState.done) {
-        return Scaffold(
-          backgroundColor: JobMateTheme.background,
-          appBar: kIsWeb
-              ? const ResponsivePageAppBar(title: SizedBox.shrink())
-              : null,
-          body: SafeArea(
-            child: Center(
-              child: CircularProgressIndicator(
-                semanticsLabel: 'Checking account access',
+      final checking = snapshot.connectionState != ConnectionState.done;
+      final allowed = snapshot.data == true;
+      if (checking || allowed) {
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (allowed)
+              Offstage(
+                offstage: checking,
+                child: TickerMode(
+                  enabled: !checking,
+                  child: ExcludeFocus(excluding: checking, child: widget.child),
+                ),
               ),
-            ),
-          ),
+            if (checking)
+              Scaffold(
+                backgroundColor: JobMateTheme.background,
+                appBar: kIsWeb
+                    ? const ResponsivePageAppBar(title: SizedBox.shrink())
+                    : null,
+                body: SafeArea(
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: 'Checking account access',
+                    ),
+                  ),
+                ),
+              ),
+          ],
         );
       }
       return Scaffold(
@@ -80,6 +100,11 @@ class _Module2GateState extends State<Module2Gate>
                           })
                         : null,
                   ),
+                  if (GoRouter.maybeOf(context) != null)
+                    TextButton(
+                      onPressed: () => context.go(AppRoutes.home),
+                      child: const Text('Back to Dashboard'),
+                    ),
                 ],
               ),
             ),

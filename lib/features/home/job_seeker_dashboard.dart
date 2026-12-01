@@ -111,7 +111,8 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
         _reputation = null;
       });
     });
-    unawaited(_loadDashboardApplications());
+    unawaited(data.applications.load(reuseFresh: true));
+    unawaited(_loadRecommendations(reuseFresh: true));
     _loadWork();
     _loadReputation();
   }
@@ -124,11 +125,6 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
 
   void _loadApplications() {
     if (_current) unawaited(_data!.applications.load());
-  }
-
-  Future<void> _loadDashboardApplications() async {
-    await _data!.applications.load(reuseFresh: true);
-    if (_current) await _loadRecommendations(reuseFresh: true);
   }
 
   Future<void> _loadRecommendations({bool reuseFresh = false}) async {
@@ -183,6 +179,12 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
     VoidCallback? onReturn,
     Object? extra,
   }) async {
+    final location = Uri.parse(path).path;
+    if (location == AppRoutes.browseJobs ||
+        location == AppRoutes.applications) {
+      context.go(path, extra: extra);
+      return;
+    }
     await context.push<void>(path, extra: extra);
     if (_current) onReturn?.call();
   }

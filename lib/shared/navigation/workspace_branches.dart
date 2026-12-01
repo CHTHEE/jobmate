@@ -69,18 +69,42 @@ class WorkspaceBranch extends InheritedWidget {
 }
 
 mixin RefreshOnWorkspaceReturn<T extends StatefulWidget> on State<T> {
-  bool? _wasSelected;
+  bool? _wasActive;
+  late final AppLifecycleListener _lifecycle;
+
+  bool get refreshBeforeBuild => false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_wasActive == true) refreshOnReturn();
+      },
+    );
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final selected = WorkspaceBranch.isSelected(context);
-    if (selected && _wasSelected == false) {
+    if (!WorkspaceBranch.isHosted(context)) return;
+    final active = WorkspaceBranch.isActive(context);
+    final returning = active && _wasActive == false;
+    _wasActive = active;
+    if (!returning) return;
+    if (refreshBeforeBuild) {
+      refreshOnReturn();
+    } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && WorkspaceBranch.isVisible(context)) refreshOnReturn();
+        if (mounted && _wasActive == true) refreshOnReturn();
       });
     }
-    _wasSelected = selected;
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   void refreshOnReturn();

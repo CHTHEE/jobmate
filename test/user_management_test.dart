@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:jobmate/features/admin/user_account_details_dialog.dart';
 import 'package:jobmate/features/admin/user_management_gateway.dart';
-import 'package:jobmate/shared/widgets/app_workspace.dart';
 import 'package:jobmate/shared/widgets/operational_records.dart';
 
 class _Gateway implements UserManagementGateway {
@@ -64,6 +63,15 @@ class _Gateway implements UserManagementGateway {
 }
 
 void main() {
+  Future<void> openAction(WidgetTester tester, String label) async {
+    final action = find.widgetWithText(FilledButton, label);
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    expect(action.hitTestable(), findsOneWidget);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('suspension needs a reason and refreshes saved history', (
     tester,
   ) async {
@@ -77,8 +85,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Synthetic user'), findsOneWidget);
-    await tester.tap(find.text('Suspend account'));
-    await tester.pumpAndSettle();
+    await openAction(tester, 'Suspend account');
     await tester.tap(find.widgetWithText(FilledButton, 'Suspend'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a reason.'), findsOneWidget);
@@ -87,10 +94,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Suspend'));
     await tester.pumpAndSettle();
     expect(gateway.calls, [('user-1', 'suspend', 'Repeated abuse')]);
-    expect(
-      find.widgetWithText(WorkspaceStatusLabel, 'Suspended'),
-      findsOneWidget,
-    );
+    expect(find.widgetWithText(OperationalStatus, 'Suspended'), findsOneWidget);
     expect(find.text('Reactivate account'), findsOneWidget);
     expect(find.text('suspend'), findsOneWidget);
     final history = find.widgetWithText(OperationalHistoryItem, 'suspend');
@@ -177,8 +181,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Reactivate account'));
-    await tester.pumpAndSettle();
+    await openAction(tester, 'Reactivate account');
     await tester.tap(find.widgetWithText(FilledButton, 'Reactivate'));
     await tester.pumpAndSettle();
     expect(find.text('Enter a reason.'), findsOneWidget);
@@ -187,7 +190,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Reactivate'));
     await tester.pumpAndSettle();
     expect(gateway.calls, [('user-2', 'reactivate', 'Review completed')]);
-    expect(find.widgetWithText(WorkspaceStatusLabel, 'Active'), findsOneWidget);
+    expect(find.widgetWithText(OperationalStatus, 'Active'), findsOneWidget);
     expect(find.text('reactivate'), findsOneWidget);
     final history = find.widgetWithText(OperationalHistoryItem, 'reactivate');
     expect(
@@ -212,8 +215,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Suspend account'));
-    await tester.pumpAndSettle();
+    await openAction(tester, 'Suspend account');
     await tester.enterText(find.byType(TextFormField), 'Reason in progress');
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();

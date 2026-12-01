@@ -16,7 +16,6 @@ import '../phase4/phase4_store.dart';
 import 'admin_invitation_dialog.dart';
 import 'admin_accounts_repository.dart';
 import 'company_management_gateway.dart';
-import 'job_moderation_gateway.dart';
 
 typedef AdminDashboardSnapshot = ({
   Map<String, dynamic> permissions,
@@ -72,14 +71,17 @@ class _SupabaseDashboardSource implements AdminDashboardSource {
               .eq('user_id', actor)
               .single();
     if (actorId != actor) return null;
-    memory.observeAccess(
-      'administrator-dashboard',
-      (superadmin, invite, profile?['can_view_internal_trust_scores'],
-        profile?['can_manage_company_restrictions'],
-        profile?['can_manage_user_accounts'], profile?['can_review_companies'],
-        profile?['can_manage_job_moderation'], profile?['can_manage_user_reports'],
-        profile?['can_manage_disputes']),
-    );
+    memory.observeAccess('administrator-dashboard', (
+      superadmin,
+      invite,
+      profile?['can_view_internal_trust_scores'],
+      profile?['can_manage_company_restrictions'],
+      profile?['can_manage_user_accounts'],
+      profile?['can_review_companies'],
+      profile?['can_manage_job_moderation'],
+      profile?['can_manage_user_reports'],
+      profile?['can_manage_disputes'],
+    ));
     final result = await client.rpc('get_admin_dashboard_summary');
     if (actorId != actor) return null;
     if (result is! List || result.length != 1 || result.single is! Map) {
@@ -215,12 +217,13 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
       final source = _source;
       if (result != null && source is _SupabaseDashboardSource) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted || _source?.actorId != actor || revision != _revision ||
-              !WorkspaceBranch.isVisible(context)) return;
-          _warmDirectories(
-            source.client,
-            canModerate: result.permissions['can_manage_job_moderation'] == true,
-          );
+          if (!mounted ||
+              _source?.actorId != actor ||
+              revision != _revision ||
+              !WorkspaceBranch.isVisible(context)) {
+            return;
+          }
+          _warmDirectories(source.client);
         });
       }
     } catch (error) {
@@ -236,44 +239,40 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
     }
   }
 
-  void _warmDirectories(SupabaseClient client, {required bool canModerate}) {
+  void _warmDirectories(SupabaseClient client) {
     final memory = workspaceSession(client);
-    unawaited(memory.warm('admin-directories', [
-      () async {
-        await memory.read(
-          adminUserDirectoryKey(null, null, ''),
-          () => SupabaseAdminAccountsRepository(client)
-              .fetchPage(
-                role: null,
-                status: null,
-                search: '',
-                limit: adminUserDirectoryPageSize,
-                offset: 0,
-              )
-              .timeout(const Duration(seconds: 20)),
-          freshFor: workspaceFreshness,
-        );
-      },
-      if (canModerate)
+    unawaited(
+      memory.warm('admin-directories', [
         () async {
           await memory.read(
-            adminModerationFirstPageKey,
-            () => SupabaseJobModerationGateway(client)
-                .list(status: null, limit: adminModerationPageSize + 1, offset: 0)
+            adminUserDirectoryKey(null, null, ''),
+            () => SupabaseAdminAccountsRepository(client)
+                .fetchPage(
+                  role: null,
+                  status: null,
+                  search: '',
+                  limit: adminUserDirectoryPageSize,
+                  offset: 0,
+                )
                 .timeout(const Duration(seconds: 20)),
             freshFor: workspaceFreshness,
           );
         },
-      () async {
-        await memory.read(
-          adminCompanyDirectoryKey('', null, null),
-          () => SupabaseCompanyManagementGateway(client)
-              .list(limit: adminCompanyDirectoryPageSize + 1, offset: 0, search: '')
-              .timeout(const Duration(seconds: 20)),
-          freshFor: workspaceFreshness,
-        );
-      },
-    ]));
+        () async {
+          await memory.read(
+            adminCompanyDirectoryKey('', null, null),
+            () => SupabaseCompanyManagementGateway(client)
+                .list(
+                  limit: adminCompanyDirectoryPageSize + 1,
+                  offset: 0,
+                  search: '',
+                )
+                .timeout(const Duration(seconds: 20)),
+            freshFor: workspaceFreshness,
+          );
+        },
+      ]),
+    );
   }
 
   @override
@@ -362,12 +361,13 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
     );
   }
 
-  Widget _buildOverview(AdminDashboardSnapshot? snapshot) => AdminPlatformMetrics(
-    registeredUsers: snapshot?.registeredUsers,
-    pendingReviews: snapshot?.pendingCompanyReviews,
-    administrators: snapshot?.administratorAccounts,
-    loading: _loading && snapshot == null,
-  );
+  Widget _buildOverview(AdminDashboardSnapshot? snapshot) =>
+      AdminPlatformMetrics(
+        registeredUsers: snapshot?.registeredUsers,
+        pendingReviews: snapshot?.pendingCompanyReviews,
+        administrators: snapshot?.administratorAccounts,
+        loading: _loading && snapshot == null,
+      );
 
   Widget _buildTools(Map<String, dynamic>? permissions) {
     final actions = <Widget>[
@@ -375,47 +375,47 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
         icon: Icons.people_outline,
         title: 'User Management',
         description: 'Search Job Seeker and Employer accounts.',
-        onTap: () => context.push<void>(AppRoutes.adminUsers),
+        onTap: () => context.go(AppRoutes.adminUsers),
       ),
       _ToolCard(
         icon: Icons.business_outlined,
         title: 'Company Management',
         description: 'Browse company profiles, accounts and status.',
-        onTap: () => context.push<void>(AppRoutes.adminCompanies),
+        onTap: () => context.go(AppRoutes.adminCompanies),
       ),
       if (permissions?['can_review_companies'] == true)
         _ToolCard(
           icon: Icons.fact_check_outlined,
           title: 'Company Verification',
           description: 'Review company documents and logo submissions.',
-          onTap: () => context.push<void>(AppRoutes.companyReviews),
+          onTap: () => context.go(AppRoutes.companyReviews),
         ),
       if (permissions?['can_manage_job_moderation'] == true)
         _ToolCard(
           icon: Icons.work_outline,
           title: 'Job Moderation',
           description: 'Review job postings and moderation history.',
-          onTap: () => context.push<void>(AppRoutes.adminJobModeration),
+          onTap: () => context.go(AppRoutes.adminJobModeration),
         ),
       if (permissions?['can_manage_user_reports'] == true)
         _ToolCard(
           icon: Icons.flag_outlined,
           title: 'User Reports',
           description: 'Review and respond to submitted reports.',
-          onTap: () => context.push<void>(AppRoutes.adminReports),
+          onTap: () => context.go(AppRoutes.adminReports),
         ),
       if (permissions?['can_manage_disputes'] == true)
         _ToolCard(
           icon: Icons.gavel_outlined,
           title: 'Disputes',
           description: 'Investigate eligible dispute cases.',
-          onTap: () => context.push<void>(AppRoutes.adminDisputes),
+          onTap: () => context.go(AppRoutes.adminDisputes),
         ),
       _ToolCard(
         icon: Icons.admin_panel_settings_outlined,
         title: 'Administrator Management',
         description: 'View administrator accounts and delegated access.',
-        onTap: () => context.push<void>(AppRoutes.adminPermissions),
+        onTap: () => context.go(AppRoutes.adminPermissions),
       ),
       if (permissions?['can_invite_admins'] == true)
         _ToolCard(

@@ -239,11 +239,14 @@ class _HomePageState extends State<HomePage> {
     final client = Supabase.instance.client;
     final userId = client.auth.currentUser?.id;
     if (userId == null) return;
+    final memory = workspaceSession(client);
+    final revision = memory.revision;
     final request = ++_accountLoad;
     bool current() =>
         mounted &&
         request == _accountLoad &&
-        client.auth.currentUser?.id == userId;
+        client.auth.currentUser?.id == userId &&
+        memory.revision == revision;
     setState(() {
       _loading = true;
       _loadError = null;
@@ -287,15 +290,14 @@ class _HomePageState extends State<HomePage> {
         }
       }
       if (!current()) return;
-      workspaceSession(client).observeAccess(
-        'account',
-        (role, profile['status']),
-      );
+      if (memory.observeAccess('account', (role, profile['status']))) return;
       if (role == 'employer') {
-        workspaceSession(client).observeAccess(
-          'home-company',
-          (company?['company_id'], memberRole, company?['verification_status']),
-        );
+        final changed = memory.observeAccess('home-company', (
+          company?['company_id'],
+          memberRole,
+          company?['verification_status'],
+        ));
+        if (changed) return;
       }
       setState(() {
         _profile = profile;

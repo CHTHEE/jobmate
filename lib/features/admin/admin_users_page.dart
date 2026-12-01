@@ -110,7 +110,12 @@ class _AdminUsersPageState extends State<AdminUsersPage>
 
   @override
   void dispose() {
-    _view?.fields = (_searchController.text.trim(), _role, _status, _selectedUserId);
+    _view?.fields = (
+      _searchController.text.trim(),
+      _role,
+      _status,
+      _selectedUserId,
+    );
     _searchDebounce?.cancel();
     unawaited(_authSubscription?.cancel());
     _scrollController
@@ -147,9 +152,11 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           .eq('user_id', actorId)
           .maybeSingle();
       if (!mounted || _supabase.auth.currentUser?.id != actorId) return;
-      final allowed = profile?['can_manage_user_accounts'] == true ||
+      final allowed =
+          profile?['can_manage_user_accounts'] == true ||
           profile?['can_manage_admin_permissions'] == true;
-      workspaceSession(_supabase).observeAccess('admin-user-management', allowed);
+      workspaceSession(_supabase)
+          .observeAccess('admin-user-management', allowed);
       setState(() {
         _canManageAccounts = allowed;
         _permissionLoaded = true;
@@ -205,16 +212,6 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           : null;
       final cached = memory?.peek<AdminAccountsPage>(key);
       if (reuseFresh && cached != null) {
-        final fresh = memory?.peek<AdminAccountsPage>(
-          key, maxAge: workspaceFreshness,
-        );
-        if (fresh != null && WorkspaceBranch.isHosted(context)) {
-          setState(() {
-            _users = List.of(fresh.accounts);
-            _totalCount = fresh.totalCount;
-            _selectedUserId ??= _users.firstOrNull?['user_id']?.toString();
-          });
-        }
         if (!await verifyWorkspaceRole(_supabase, 'administrator')) {
           throw const AuthException('Administrator access required.');
         }
@@ -227,7 +224,8 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       final result = memory == null
           ? await fetch()
           : await memory.read(
-              key, fetch,
+              key,
+              fetch,
               freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
             );
       if (!mounted || generation != _requestGeneration) return;
@@ -298,13 +296,21 @@ class _AdminUsersPageState extends State<AdminUsersPage>
 
   @override
   void refreshOnReturn() {
-    if (widget.directoryRepository != null || _nextOffset > _pageSize) return;
+    if (widget.directoryRepository != null) return;
+    setState(() {
+      _permissionLoaded = false;
+      _canManageAccounts = false;
+    });
+    unawaited(_loadAccountManagementPermission());
+    if (_nextOffset > _pageSize) return;
     final key = adminUserDirectoryKey(
-      _role == 'all' ? null : _role, _status == 'all' ? null : _status, _search,
+      _role == 'all' ? null : _role,
+      _status == 'all' ? null : _status,
+      _search,
     );
-    if (workspaceSession(_supabase).peek<AdminAccountsPage>(
-          key, maxAge: workspaceFreshness,
-        ) == null) {
+    if (workspaceSession(_supabase)
+            .peek<AdminAccountsPage>(key, maxAge: workspaceFreshness) ==
+        null) {
       unawaited(_loadUsers(keepPhotos: true));
     }
   }
@@ -462,7 +468,10 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         'Verification status',
         _display(user['verification_status']?.toString()),
       ),
-      _detailRow('Joined', adminRecordDate(context, user['created_at'], time: false)),
+      _detailRow(
+        'Joined',
+        adminRecordDate(context, user['created_at'], time: false),
+      ),
     ];
     const padding = EdgeInsets.all(JobMateTheme.space16);
     return scroll

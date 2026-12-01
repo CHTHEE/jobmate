@@ -49,7 +49,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<OutlinedButton>(refresh), isNot(same(originalButton)));
     expect(
-      find.text('Sign in again to view administrator tools.'),
+      find.text('Sign in to view the administrator workspace.'),
       findsOneWidget,
     );
     expect(find.textContaining('Admin - '), findsNothing);
@@ -80,6 +80,24 @@ void main() {
   testWidgets(
     'Admin sidebar ink remains visible when moderation is pushed and removed',
     (tester) async {
+      Future<void> openDirectories() async {
+        await openWorkspaceMenu(tester);
+        if (find.widgetWithText(ListTile, 'Users').evaluate().isEmpty) {
+          final group = find.widgetWithText(ListTile, 'Platform Management');
+          await tester.ensureVisible(group);
+          await tester.tap(group);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          find.widgetWithText(ListTile, 'Users').hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(ListTile, 'Companies').hitTestable(),
+          findsOneWidget,
+        );
+      }
+
       tester.view.physicalSize = const Size(1440, 1000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -102,14 +120,8 @@ void main() {
       addTearDown(router.dispose);
       await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       await tester.pump(const Duration(milliseconds: 300));
-      await openWorkspaceMenu(tester);
       // Read-only directories are shared with all active Admins.
-      if (find.byType(ExpansionTile).evaluate().isNotEmpty) {
-        await tester.tap(find.text('Administration'));
-        await tester.pumpAndSettle();
-      }
-      expect(find.widgetWithText(ListTile, 'Users'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Companies'), findsOneWidget);
+      await openDirectories();
       if (!kIsWeb) {
         Navigator.of(
           tester.element(find.byKey(const ValueKey('workspace-navigation'))),
@@ -123,13 +135,7 @@ void main() {
       expect(tester.takeException(), isNull);
       router.pop();
       await tester.pumpAndSettle();
-      await openWorkspaceMenu(tester);
-      if (find.byType(ExpansionTile).evaluate().isNotEmpty) {
-        await tester.tap(find.text('Administration'));
-        await tester.pumpAndSettle();
-      }
-      expect(find.widgetWithText(ListTile, 'Users'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Companies'), findsOneWidget);
+      await openDirectories();
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(
         const MaterialApp(home: Scaffold(body: Text('Signed out view'))),

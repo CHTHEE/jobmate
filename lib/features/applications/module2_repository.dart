@@ -385,7 +385,9 @@ class PublishedJobsRepository extends ChangeNotifier {
       if (_disposed || generation != _generation || source.userId != actor) {
         return;
       }
-      if (workspaceAccessDenied(failure) || failure is StateError) {
+      if (!reuseFresh ||
+          workspaceAccessDenied(failure) ||
+          failure is StateError) {
         _jobs.clear();
         loaded = false;
         _catalogueComplete = false;
@@ -410,14 +412,19 @@ class PublishedJobsRepository extends ChangeNotifier {
 
   void _applyResult(PublishedJobsResult result) {
     final ids = <Object>{};
-    final jobs = result.rows.where((row) {
-      if (!requirePublished) return true;
-      final status = row['status'];
-      final id = row['job_id'];
-      // The published RPC can omit status. Reject explicit non-published rows.
-      return (status == null || status == 'published') &&
-          id is String && id.isNotEmpty && ids.add(id);
-    }).map(BrowseJob.published).toList();
+    final jobs = result.rows
+        .where((row) {
+          if (!requirePublished) return true;
+          final status = row['status'];
+          final id = row['job_id'];
+          // The published RPC can omit status. Reject explicit non-published rows.
+          return (status == null || status == 'published') &&
+              id is String &&
+              id.isNotEmpty &&
+              ids.add(id);
+        })
+        .map(BrowseJob.published)
+        .toList();
     _catalogueComplete = result.total == jobs.length;
     _jobs
       ..clear()

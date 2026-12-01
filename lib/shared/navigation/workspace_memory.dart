@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:material_ui/material_ui.dart';
 
 /// In-memory display data and view state for one authenticated session.
@@ -20,19 +18,23 @@ class WorkspaceMemory extends ChangeNotifier {
   int get revision => _revision;
   bool get _current => _owner != null && _owner == _actor();
   final _permissions = <String, Object?>{};
-  final _values = LinkedHashMap<Object, (Object, DateTime)>();
+  final _values = <Object, (Object, DateTime)>{};
   final _requests = <Object, Future<Object>>{};
   final _views = <String, WorkspaceView>{};
   final _warmed = <String>{};
-  bool _warming = false;
+  int? _warmingRevision;
 
   WorkspaceView? view(String path) =>
       _current ? _views.putIfAbsent(path, WorkspaceView.new) : null;
 
   void reset() {
     _owner = _actor();
-    _revision++;
     _permissions.clear();
+    _clear();
+  }
+
+  void _clear() {
+    _revision++;
     _values.clear();
     _requests.clear();
     _views.clear();
@@ -41,12 +43,13 @@ class WorkspaceMemory extends ChangeNotifier {
   }
 
   /// Feed this only with the result of an existing live access check.
-  void observeAccess(String scope, Object? value) {
-    if (!_current) return;
-    if (_permissions.containsKey(scope) && _permissions[scope] != value) {
-      reset();
-    }
+  bool observeAccess(String scope, Object? value) {
+    if (!_current) return false;
+    final changed =
+        _permissions.containsKey(scope) && _permissions[scope] != value;
     _permissions[scope] = value;
+    if (changed) _clear();
+    return changed;
   }
 
   T? peek<T extends Object>(Object key, {Duration? maxAge}) {
@@ -74,17 +77,23 @@ class WorkspaceMemory extends ChangeNotifier {
         : null;
     if (cached != null) return cached;
     final revision = _revision;
+    Future<T> readReplacement() async =>
+        peek<T>(key) ?? await read(key, fetch, storeResult: storeResult);
     late final Future<T> request;
     request = Future<T>.microtask(() async {
       try {
-        if (!_current || revision != _revision ||
-            !identical(_requests[key], request)) {
-          throw StateError('The workspace request is no longer current.');
+        if (!_current || revision != _revision) {
+          throw StateError('The workspace session changed.');
+        }
+        if (!identical(_requests[key], request)) {
+          return await readReplacement();
         }
         final result = await fetch();
-        if (!_current || revision != _revision ||
-            !identical(_requests[key], request)) {
-          throw StateError('The workspace response is no longer current.');
+        if (!_current || revision != _revision) {
+          throw StateError('The workspace session changed.');
+        }
+        if (!identical(_requests[key], request)) {
+          return await readReplacement();
         }
         if (storeResult) {
           _values.remove(key);
@@ -113,9 +122,11 @@ class WorkspaceMemory extends ChangeNotifier {
 
   /// Only one warm-up batch at a time. Each step settles before the next starts.
   Future<void> warm(String name, List<Future<void> Function()> steps) async {
-    if (!_current || _warming || !_warmed.add(name)) return;
+    if (!_current || _warmingRevision == _revision || !_warmed.add(name)) {
+      return;
+    }
     final revision = _revision;
-    _warming = true;
+    _warmingRevision = revision;
     try {
       for (final step in steps) {
         if (!_current || revision != _revision) return;
@@ -126,7 +137,7 @@ class WorkspaceMemory extends ChangeNotifier {
         }
       }
     } finally {
-      _warming = false;
+      if (_warmingRevision == revision) _warmingRevision = null;
     }
   }
 }
@@ -137,7 +148,11 @@ class WorkspaceView {
 }
 
 class WorkspaceViewScope extends InheritedWidget {
-  const WorkspaceViewScope({super.key, required this.view, required super.child});
+  const WorkspaceViewScope({
+    super.key,
+    required this.view,
+    required super.child,
+  });
 
   final WorkspaceView view;
 
@@ -145,5 +160,6 @@ class WorkspaceViewScope extends InheritedWidget {
       context.getInheritedWidgetOfExactType<WorkspaceViewScope>()?.view;
 
   @override
-  bool updateShouldNotify(WorkspaceViewScope oldWidget) => view != oldWidget.view;
+  bool updateShouldNotify(WorkspaceViewScope oldWidget) =>
+      view != oldWidget.view;
 }

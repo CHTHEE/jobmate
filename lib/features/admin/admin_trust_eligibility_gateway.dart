@@ -311,9 +311,8 @@ class SupabaseAdminTrustEligibilityGateway
     implements AdminTrustEligibilityGateway {
   SupabaseAdminTrustEligibilityGateway(
     this.client, {
-    bool useCompanyTrustV2 = companyInternalTrustV2Enabled,
-  }) : _useCompanyTrustV2 = useCompanyTrustV2,
-       _actorId = client.auth.currentUser?.id;
+    this._useCompanyTrustV2 = companyInternalTrustV2Enabled,
+  }) : _actorId = client.auth.currentUser?.id;
 
   final SupabaseClient client;
   final bool _useCompanyTrustV2;
@@ -354,11 +353,7 @@ class SupabaseAdminTrustEligibilityGateway
       _useCompanyTrustV2
           ? 'list_admin_company_internal_trust_history_v2'
           : 'list_admin_company_internal_trust_history_v1',
-      {
-        'p_company_id': companyId,
-        'p_limit': 21,
-        'p_offset': 0,
-      },
+      {'p_company_id': companyId, 'p_limit': 21, 'p_offset': 0},
     );
     if (value is! List || value.length > 21) {
       throw const FormatException('Invalid Company Trust history response.');
@@ -399,10 +394,7 @@ class SupabaseAdminTrustEligibilityGateway
       _useCompanyTrustV2
           ? 'assess_company_internal_trust_v2'
           : 'assess_company_internal_trust_v1',
-      {
-        'p_company_id': companyId,
-        'p_reason': normalizedReason,
-      },
+      {'p_company_id': companyId, 'p_reason': normalizedReason},
     );
     if (value is! String || value.isEmpty) {
       throw const FormatException('Invalid Company Trust assessment result.');
@@ -538,7 +530,8 @@ Map<String, dynamic> _companyFactorScores(
       throw const FormatException('Available Company Trust factor is missing.');
     }
     for (final countKey in entry.value.where(
-      (key) => !{'score', 'coverage_complete', 'coverage_percent'}.contains(key),
+      (key) =>
+          !{'score', 'coverage_complete', 'coverage_percent'}.contains(key),
     )) {
       _count(factor[countKey]);
     }

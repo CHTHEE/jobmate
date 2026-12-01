@@ -1,9 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../shared/navigation/workspace_session.dart';
-
 const adminModerationPageSize = 30;
-const adminModerationFirstPageKey = ('administrator', 'moderation-first-page');
 
 abstract interface class JobModerationGateway {
   Future<List<Map<String, dynamic>>> list({
@@ -117,6 +114,5 @@ class SupabaseJobModerationGateway implements JobModerationGateway {
       params: {'p_job_id': jobId, 'p_action': action, 'p_reason': reason},
     );
     _checkSession();
-    workspaceSession(client).invalidate((key) => key == adminModerationFirstPageKey);
   }
 }

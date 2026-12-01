@@ -59,11 +59,22 @@ class JobPostingsRepository {
     if (user == null) {
       return const JobAccess(null, 'Sign in to manage job postings.');
     }
+    final memory = workspaceSession(client);
+    final revision = memory.revision;
+    void checkSession() {
+      if (!signedIn ||
+          client.auth.currentUser?.id != user.id ||
+          memory.revision != revision) {
+        throw StateError('Your session changed. Reopen job postings.');
+      }
+    }
+
     final profile = await client
         .from('users')
         .select('role, status')
         .eq('user_id', user.id)
         .single();
+    checkSession();
     if (profile['role'] != 'employer' || profile['status'] != 'active') {
       return const JobAccess(
         null,
@@ -72,16 +83,24 @@ class JobPostingsRepository {
     }
     var membershipQuery = client
         .from('company_memberships')
-        .select('company_id, member_role')
+        .select()
         .eq('user_id', user.id);
     if (companyContext != null) {
       membershipQuery = membershipQuery.eq('company_id', companyContext!);
     }
     final membership = await membershipQuery.maybeSingle();
+    checkSession();
     if (membership == null) {
       return const JobAccess(
         null,
         'Complete your existing company onboarding in Company profile before creating jobs.',
+      );
+    }
+    final status = membership['membership_status'];
+    if (status != null && status != 'active') {
+      return const JobAccess(
+        null,
+        'An active company membership is required to manage jobs.',
       );
     }
     final company = await client
@@ -91,6 +110,10 @@ class JobPostingsRepository {
         )
         .eq('company_id', membership['company_id'])
         .single();
+    checkSession();
+    if (company['company_id'] != membership['company_id']) {
+      throw StateError('Company context changed. Reopen job postings.');
+    }
     if (!['owner', 'employer'].contains(membership['member_role'])) {
       return JobAccess(
         company,
@@ -111,6 +134,7 @@ class JobPostingsRepository {
     } catch (_) {
       // A missing/inaccessible logo must not block job management.
     }
+    checkSession();
     return JobAccess(company, null, logo: logo);
   }
 
@@ -208,7 +232,8 @@ class JobPostingsRepository {
 
   void _invalidateLists(String companyId) {
     workspaceSession(client).invalidate(
-      (key) => key == employerPostingsKey(companyId) ||
+      (key) =>
+          key == employerPostingsKey(companyId) ||
           key == ('job_seeker', 'published-jobs'),
     );
   }

@@ -133,8 +133,10 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   @override
   void dispose() {
     _view?.fields = (
-      _searchController.text.trim(), _verificationStatus,
-      _restrictionStatus, _selectedCompanyId,
+      _searchController.text.trim(),
+      _verificationStatus,
+      _restrictionStatus,
+      _selectedCompanyId,
     );
     _searchDebounce?.cancel();
     _searchController.dispose();
@@ -291,20 +293,12 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       final memory = client == null ? null : workspaceSession(client);
       final cached = memory?.peek<List<Map<String, dynamic>>>(key);
       if (reuseFresh && cached != null && client != null) {
-        if (WorkspaceBranch.isHosted(context) &&
-            memory?.peek<List<Map<String, dynamic>>>(
-              key, maxAge: workspaceFreshness,
-            ) != null) {
-          setState(() {
-            _visibleDirectoryKey = key;
-            _companies = cached.take(_pageSize).toList();
-            _hasMore = cached.length > _pageSize;
-          });
-        }
         if (!await verifyWorkspaceRole(client, 'administrator')) {
           throw const AuthException('Administrator access required.');
         }
-        if (!mounted || generation != _requestGeneration || !_sessionIsCurrent) {
+        if (!mounted ||
+            generation != _requestGeneration ||
+            !_sessionIsCurrent) {
           return;
         }
         setState(() {
@@ -316,7 +310,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       final rows = memory == null
           ? await fetch()
           : await memory.read(
-              key, fetch,
+              key,
+              fetch,
               freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
             );
       if (!mounted || generation != _requestGeneration) return;
@@ -328,8 +323,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           (companies.isEmpty
               ? null
               : companies.first['company_id']?.toString());
-      final preserveDetails = keepDetails && requested == selected &&
-          selected != null && _company != null;
+      final preserveDetails =
+          keepDetails &&
+          requested == selected &&
+          selected != null &&
+          _company != null;
       setState(() {
         _visibleDirectoryKey = key;
         _companies = companies;
@@ -345,7 +343,9 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       });
       if (selected != null) {
         await _loadCompanyDetails(
-          selected, silent: preserveDetails, restrictionAccess: restrictionAccess,
+          selected,
+          silent: preserveDetails,
+          restrictionAccess: restrictionAccess,
         );
       }
     } catch (error) {
@@ -379,14 +379,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
 
   @override
   void refreshOnReturn() {
-    if (widget.gateway != null || widget.companyId != null ||
-        _companies.length > _pageSize || _loading || _loadingMore || _busy) {
-      return;
-    }
-    final key = adminCompanyDirectoryKey(_search, _verificationStatus, _restrictionStatus);
-    if (workspaceSession(Supabase.instance.client)
-          .peek<List<Map<String, dynamic>>>(key, maxAge: workspaceFreshness) == null) {
-      unawaited(_load(keepDetails: true));
+    if (widget.gateway != null || _busy) return;
+    if (_companies.length <= _pageSize && widget.companyId == null) {
+      unawaited(_load(reuseFresh: true));
+    } else if (_selectedCompanyId case final id?) {
+      unawaited(_loadCompanyDetails(id));
     }
   }
 
@@ -470,13 +467,20 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     setState(() {
       _detailsLoading = !silent;
       _detailsError = null;
+      if (!silent) {
+        _company = null;
+        _canManageRestrictions = false;
+        _history = [];
+        _clearCompanyScoring();
+      }
     });
     try {
-      final canManage = await (restrictionAccess ??
-          _gateway.canManageRestrictions().timeout(
-            const Duration(seconds: 10),
-            onTimeout: () => false,
-          ));
+      final canManage =
+          await (restrictionAccess ??
+              _gateway.canManageRestrictions().timeout(
+                const Duration(seconds: 10),
+                onTimeout: () => false,
+              ));
       if (!isCurrent()) return;
       final company = canManage
           ? await _gateway
@@ -981,7 +985,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                                         textAlign: TextAlign.center,
                                       ),
                                       TextButton(
-                                        onPressed: _loadingMore || !_sessionIsCurrent
+                                        onPressed:
+                                            _loadingMore || !_sessionIsCurrent
                                             ? null
                                             : _directoryLoadFailed
                                             ? _load
@@ -1329,19 +1334,15 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   String _companyTrustStateExplanation(AdminCompanyTrustScore trust) =>
       switch (trust.state) {
         'never_assessed' => 'No reviewed assessment has been persisted. The factor summary is a current shadow calculation only.',
-        'available_evidence_unassessed' =>
-          'Current V2 evidence is sufficient, but no reviewed V2 assessment has been persisted.',
+        'available_evidence_unassessed' => 'Current V2 evidence is sufficient, but no reviewed V2 assessment has been persisted.',
         'insufficient_history' => 'A reviewed assessment exists, but both moderation and matured Dispute evidence are not yet available.',
         'insufficient_moderation_evidence' =>
           'At least one terminal moderation review is required.',
-        'moderation_coverage_incomplete' =>
-          'Terminal moderation reviews cover less than 80% of published and historical closed Jobs.',
+        'moderation_coverage_incomplete' => 'Terminal moderation reviews cover less than 80% of published and historical closed Jobs.',
         'insufficient_matured_engagements' =>
           'At least three distinct closed Company engagements are required.',
-        'dispute_evidence_unresolved' =>
-          'Dispute evidence is pending, inconclusive, or cannot be safely attributed to a matured engagement.',
-        'dispute_coverage_incomplete' =>
-          'A reviewed coverage attestation for the current Company Dispute evidence is required.',
+        'dispute_evidence_unresolved' => 'Dispute evidence is pending, inconclusive, or cannot be safely attributed to a matured engagement.',
+        'dispute_coverage_incomplete' => 'A reviewed coverage attestation for the current Company Dispute evidence is required.',
         'verification_required' =>
           'The Company must be verified before a score can be available.',
         'valid' => 'The persisted assessment matches the current evidence.',

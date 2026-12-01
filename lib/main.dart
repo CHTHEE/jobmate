@@ -104,465 +104,458 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
     Supabase.instance.client,
   );
   final routes = <RouteBase>[
-      if (kDebugMode)
-        _appRoute(chatRuntimeAcceptancePath, (_, _) => const ChatRuntimePage()),
-      _appRoute(
-        AppRoutes.settings,
-        (_, _) => const Module2Gate(
-          role: 'job_seeker',
-          child: ProfilePage(initialSection: MyAccountSection.security),
+    if (kDebugMode)
+      _appRoute(chatRuntimeAcceptancePath, (_, _) => const ChatRuntimePage()),
+    _appRoute(
+      AppRoutes.settings,
+      (_, _) => const Module2Gate(
+        role: 'job_seeker',
+        child: ProfilePage(initialSection: MyAccountSection.security),
+      ),
+    ),
+    _appRoute(
+      AppRoutes.employerSettings,
+      (_, _) => const Module2Gate(
+        role: 'employer',
+        child: ProfilePage(initialSection: MyAccountSection.security),
+      ),
+    ),
+    _appRoute(
+      AppRoutes.adminSettings,
+      (_, _) => const AdminPreviewGate(
+        child: ProfilePage(initialSection: MyAccountSection.security),
+      ),
+    ),
+    _appRoute(
+      AppRoutes.profilePreview,
+      (_, _) =>
+          const Module2Gate(role: 'job_seeker', child: ExtendedProfilePage()),
+    ),
+    _appRoute(
+      AppRoutes.companyPreview,
+      (_, _) => const Module2Gate(
+        role: 'employer',
+        child: ExtendedProfilePage(employer: true),
+      ),
+    ),
+    _appRoute(
+      AppRoutes.evaluations,
+      (_, _) => const Module2Gate(role: 'job_seeker', child: EvaluationsPage()),
+    ),
+    _appRoute(
+      '${AppRoutes.evaluations}/:assignmentId/rate',
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: EvaluationFormPage(
+          assignmentId: state.pathParameters['assignmentId']!,
         ),
       ),
-      _appRoute(
-        AppRoutes.employerSettings,
-        (_, _) => const Module2Gate(
-          role: 'employer',
-          child: ProfilePage(initialSection: MyAccountSection.security),
+    ),
+    _appRoute(
+      '${AppRoutes.evaluations}/:assignmentId',
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: EvaluationDetailPage(
+          assignmentId: state.pathParameters['assignmentId']!,
         ),
       ),
-      _appRoute(
-        AppRoutes.adminSettings,
-        (_, _) => const AdminPreviewGate(
-          child: ProfilePage(initialSection: MyAccountSection.security),
+    ),
+    _appRoute(
+      AppRoutes.employerEvaluations,
+      (_, _) => const Module2Gate(
+        role: 'employer',
+        child: EvaluationsPage(employer: true),
+      ),
+    ),
+    _appRoute(
+      '${AppRoutes.employerEvaluations}/:assignmentId/rate',
+      (_, state) => Module2Gate(
+        role: 'employer',
+        child: EvaluationFormPage(
+          employer: true,
+          assignmentId: state.pathParameters['assignmentId']!,
         ),
       ),
-      _appRoute(
-        AppRoutes.profilePreview,
-        (_, _) =>
-            const Module2Gate(role: 'job_seeker', child: ExtendedProfilePage()),
-      ),
-      _appRoute(
-        AppRoutes.companyPreview,
-        (_, _) => const Module2Gate(
-          role: 'employer',
-          child: ExtendedProfilePage(employer: true),
+    ),
+    _appRoute(
+      '${AppRoutes.employerEvaluations}/:assignmentId',
+      (_, state) => Module2Gate(
+        role: 'employer',
+        child: EvaluationDetailPage(
+          employer: true,
+          assignmentId: state.pathParameters['assignmentId']!,
         ),
       ),
-      _appRoute(
-        AppRoutes.evaluations,
-        (_, _) =>
-            const Module2Gate(role: 'job_seeker', child: EvaluationsPage()),
-      ),
-      _appRoute(
-        '${AppRoutes.evaluations}/:assignmentId/rate',
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: EvaluationFormPage(
-            assignmentId: state.pathParameters['assignmentId']!,
-          ),
+    ),
+    _appRoute(
+      AppRoutes.softSkillEvaluations,
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: SoftSkillEvaluationsPage(
+          employer: false,
+          showReceived: state.uri.queryParameters['view'] == 'received',
         ),
       ),
-      _appRoute(
-        '${AppRoutes.evaluations}/:assignmentId',
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: EvaluationDetailPage(
-            assignmentId: state.pathParameters['assignmentId']!,
-          ),
+    ),
+    _appRoute(
+      '${AppRoutes.softSkillEvaluations}/:applicationId/rate',
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: SoftSkillEvaluationsPage(
+          employer: false,
+          applicationId: state.pathParameters['applicationId']!,
         ),
       ),
-      _appRoute(
-        AppRoutes.employerEvaluations,
-        (_, _) => const Module2Gate(
-          role: 'employer',
-          child: EvaluationsPage(employer: true),
+    ),
+    _appRoute(
+      AppRoutes.employerSoftSkillEvaluations,
+      (_, state) => Module2Gate(
+        role: 'employer',
+        child: SoftSkillEvaluationsPage(
+          employer: true,
+          showReceived: state.uri.queryParameters['view'] == 'received',
         ),
       ),
-      _appRoute(
-        '${AppRoutes.employerEvaluations}/:assignmentId/rate',
-        (_, state) => Module2Gate(
-          role: 'employer',
-          child: EvaluationFormPage(
-            employer: true,
-            assignmentId: state.pathParameters['assignmentId']!,
-          ),
+    ),
+    _appRoute(
+      '${AppRoutes.employerSoftSkillEvaluations}/:applicationId/rate',
+      (_, state) => Module2Gate(
+        role: 'employer',
+        child: SoftSkillEvaluationsPage(
+          employer: true,
+          applicationId: state.pathParameters['applicationId']!,
         ),
       ),
+    ),
+    GoRoute(
+      path: AppRoutes.reputation,
+      redirect: (_, _) => AppRoutes.profileReputation,
+    ),
+    _appRoute(
+      AppRoutes.employerReputation,
+      (_, _) => const Module2Gate(
+        role: 'employer',
+        child: ReputationPage(employer: true),
+      ),
+    ),
+    // The legacy external-payment entry now opens the Sandbox workspace.
+    GoRoute(
+      path: AppRoutes.recordPayment,
+      redirect: (_, _) => AppRoutes.employerPayments,
+    ),
+    sandboxPaymentRoute(AppRoutes.paymentReturn, returnFromCheckout: true),
+    for (final entry in <(String, String)>[
+      (AppRoutes.payments, 'job_seeker'),
+      (AppRoutes.employerPayments, 'employer'),
+      (AppRoutes.adminPayments, 'administrator'),
+    ]) ...[
+      sandboxPaymentRoute(entry.$1, role: entry.$2),
+      sandboxPaymentRoute(
+        '${entry.$1}/assignments/:assignmentId',
+        role: entry.$2,
+      ),
+      sandboxPaymentRoute(
+        '${entry.$1}/settlements/:applicationId',
+        role: entry.$2,
+      ),
+      sandboxPaymentRoute('${entry.$1}/:paymentId', role: entry.$2),
+    ],
+    _appRoute(
+      AppRoutes.adminPreview,
+      (_, _) => const AdminPreviewGate(child: AdminPreviewPage()),
+    ),
+    GoRoute(
+      path: AppRoutes.adminDemoAccounts,
+      redirect: (_, _) => AppRoutes.adminUsers,
+    ),
+    _appRoute(
+      AppRoutes.adminDemoJobs,
+      (_, _) =>
+          const AdminPreviewGate(child: AdminPreviewPage(section: 'Jobs')),
+    ),
+    _appRoute(
+      AppRoutes.adminDemoDisputes,
+      (_, _) =>
+          const AdminPreviewGate(child: AdminPreviewPage(section: 'Disputes')),
+    ),
+    for (final route in [
+      (AppRoutes.disputes, false),
+      (AppRoutes.adminDisputes, true),
+    ]) ...[
+      _appRoute(route.$1, (_, _) => DisputePage(admin: route.$2)),
       _appRoute(
-        '${AppRoutes.employerEvaluations}/:assignmentId',
-        (_, state) => Module2Gate(
-          role: 'employer',
-          child: EvaluationDetailPage(
-            employer: true,
-            assignmentId: state.pathParameters['assignmentId']!,
-          ),
+        '${route.$1}/:disputeId',
+        (_, state) => DisputePage(
+          admin: route.$2,
+          disputeId: state.pathParameters['disputeId'],
         ),
       ),
-      _appRoute(
-        AppRoutes.softSkillEvaluations,
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: SoftSkillEvaluationsPage(
-            employer: false,
-            showReceived: state.uri.queryParameters['view'] == 'received',
-          ),
+    ],
+    _appRoute(
+      '${AppRoutes.adminDemoDisputes}/:disputeId',
+      (_, state) => AdminPreviewGate(
+        child: DisputeDetailPage(disputeId: state.pathParameters['disputeId']!),
+      ),
+    ),
+    _appRoute(
+      AppRoutes.adminDemoReports,
+      (_, _) =>
+          const AdminPreviewGate(child: AdminPreviewPage(section: 'Reports')),
+    ),
+    _appRoute(
+      AppRoutes.adminReports,
+      (_, _) => const UserReportsPage(admin: true),
+    ),
+    _appRoute(
+      '${AppRoutes.adminReports}/:reportId',
+      (_, state) => UserReportsPage(
+        admin: true,
+        reportId: state.pathParameters['reportId'],
+      ),
+    ),
+    _appRoute(AppRoutes.userReports, (_, _) => const UserReportsPage()),
+    _appRoute(
+      '${AppRoutes.userReports}/:reportId',
+      (_, state) => UserReportsPage(reportId: state.pathParameters['reportId']),
+    ),
+    _appRoute(AppRoutes.recommendations, (_, _) => buildRecommendations()),
+    workAttendanceRoute(history: true),
+    workAttendanceRoute(),
+    workVerificationRoute(),
+    workAttendanceRoute(evidence: true),
+    workVerificationRoute(evidence: true),
+    workAttendanceRoute(report: true),
+    workVerificationRoute(report: true),
+    _appRoute(
+      AppRoutes.workEvidence,
+      (_, _) => const Module2Gate(role: 'job_seeker', child: EvidencePage()),
+    ),
+    _appRoute(
+      AppRoutes.attendance,
+      (_, _) => const Module2Gate(role: 'job_seeker', child: AttendancePage()),
+    ),
+    _appRoute(
+      '${AppRoutes.attendance}/:recordId/report',
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: AttendanceDetailPage(
+          recordId: state.pathParameters['recordId']!,
+          report: true,
         ),
       ),
-      _appRoute(
-        '${AppRoutes.softSkillEvaluations}/:applicationId/rate',
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: SoftSkillEvaluationsPage(
-            employer: false,
-            applicationId: state.pathParameters['applicationId']!,
-          ),
+    ),
+    _appRoute(
+      '${AppRoutes.attendance}/:recordId',
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: AttendanceDetailPage(
+          recordId: state.pathParameters['recordId']!,
         ),
       ),
-      _appRoute(
-        AppRoutes.employerSoftSkillEvaluations,
-        (_, state) => Module2Gate(
-          role: 'employer',
-          child: SoftSkillEvaluationsPage(
-            employer: true,
-            showReceived: state.uri.queryParameters['view'] == 'received',
-          ),
+    ),
+    _appRoute(
+      AppRoutes.attendanceReview,
+      (_, _) => const Module2Gate(
+        role: 'employer',
+        child: AttendanceListPage(employer: true),
+      ),
+    ),
+    _appRoute(
+      AppRoutes.workers,
+      (_, _) =>
+          const Module2Gate(role: 'employer', child: CompanyWorkersPage()),
+    ),
+    _appRoute(
+      '${AppRoutes.attendanceReview}/:recordId/report',
+      (_, state) => Module2Gate(
+        role: 'employer',
+        child: AttendanceDetailPage(
+          recordId: state.pathParameters['recordId']!,
+          employer: true,
+          report: true,
         ),
       ),
-      _appRoute(
-        '${AppRoutes.employerSoftSkillEvaluations}/:applicationId/rate',
-        (_, state) => Module2Gate(
-          role: 'employer',
-          child: SoftSkillEvaluationsPage(
-            employer: true,
-            applicationId: state.pathParameters['applicationId']!,
-          ),
+    ),
+    _appRoute(
+      '${AppRoutes.attendanceReview}/:recordId',
+      (_, state) => Module2Gate(
+        role: 'employer',
+        child: AttendanceDetailPage(
+          recordId: state.pathParameters['recordId']!,
+          employer: true,
         ),
       ),
-      GoRoute(
-        path: AppRoutes.reputation,
-        redirect: (_, _) => AppRoutes.profileReputation,
-      ),
-      _appRoute(
-        AppRoutes.employerReputation,
-        (_, _) => const Module2Gate(
-          role: 'employer',
-          child: ReputationPage(employer: true),
+    ),
+    chatRoute(AppRoutes.messages),
+    chatRoute('${AppRoutes.messages}/:conversationId'),
+    chatRoute(AppRoutes.employerMessages, employer: true),
+    chatRoute('${AppRoutes.employerMessages}/:conversationId', employer: true),
+    ...nearbyJobsRoutes(),
+    _appRoute(
+      AppRoutes.jobLocationDemo,
+      (_, _) =>
+          const Module2Gate(role: 'employer', child: JobLocationDemoPage()),
+    ),
+    legacyJobSearchRoute(),
+    _appRoute(
+      AppRoutes.browseJobs,
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: BrowseJobsPage(
+          initialKeyword:
+              state.uri.queryParameters[AppRoutes.jobKeywordParameter] ?? '',
+          keywordRequest: state.extra,
         ),
       ),
-      // The legacy external-payment entry now opens the Sandbox workspace.
-      GoRoute(
-        path: AppRoutes.recordPayment,
-        redirect: (_, _) => AppRoutes.employerPayments,
-      ),
-      sandboxPaymentRoute(AppRoutes.paymentReturn, returnFromCheckout: true),
-      for (final entry in <(String, String)>[
-        (AppRoutes.payments, 'job_seeker'),
-        (AppRoutes.employerPayments, 'employer'),
-        (AppRoutes.adminPayments, 'administrator'),
-      ]) ...[
-        sandboxPaymentRoute(entry.$1, role: entry.$2),
-        sandboxPaymentRoute(
-          '${entry.$1}/assignments/:assignmentId',
-          role: entry.$2,
-        ),
-        sandboxPaymentRoute(
-          '${entry.$1}/settlements/:applicationId',
-          role: entry.$2,
-        ),
-        sandboxPaymentRoute('${entry.$1}/:paymentId', role: entry.$2),
-      ],
-      _appRoute(
-        AppRoutes.adminPreview,
-        (_, _) => const AdminPreviewGate(child: AdminPreviewPage()),
-      ),
-      GoRoute(
-        path: AppRoutes.adminDemoAccounts,
-        redirect: (_, _) => AppRoutes.adminUsers,
-      ),
-      _appRoute(
-        AppRoutes.adminDemoJobs,
-        (_, _) =>
-            const AdminPreviewGate(child: AdminPreviewPage(section: 'Jobs')),
-      ),
-      _appRoute(
-        AppRoutes.adminDemoDisputes,
-        (_, _) => const AdminPreviewGate(
-          child: AdminPreviewPage(section: 'Disputes'),
+    ),
+    _appRoute(
+      '${AppRoutes.browseJobs}/:jobId',
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: JobDetailsPage(
+          jobId: state.pathParameters['jobId']!,
+          openApply: state.extra == JobDetailsPage.applyIntent,
+          origin: JobDetailsPage.originFor(state.extra),
         ),
       ),
-      for (final route in [
-        (AppRoutes.disputes, false),
-        (AppRoutes.adminDisputes, true),
-      ]) ...[
-        _appRoute(route.$1, (_, _) => DisputePage(admin: route.$2)),
-        _appRoute(
-          '${route.$1}/:disputeId',
-          (_, state) => DisputePage(
-            admin: route.$2,
-            disputeId: state.pathParameters['disputeId'],
-          ),
-        ),
-      ],
-      _appRoute(
-        '${AppRoutes.adminDemoDisputes}/:disputeId',
-        (_, state) => AdminPreviewGate(
-          child: DisputeDetailPage(
-            disputeId: state.pathParameters['disputeId']!,
-          ),
+    ),
+    _appRoute(
+      AppRoutes.applications,
+      (_, _) =>
+          const Module2Gate(role: 'job_seeker', child: ApplicationsPage()),
+    ),
+    _appRoute(
+      '${AppRoutes.applications}/:applicationId',
+      (_, state) => Module2Gate(
+        role: 'job_seeker',
+        child: ApplicationDetailsPage(
+          applicationId: state.pathParameters['applicationId']!,
         ),
       ),
-      _appRoute(
-        AppRoutes.adminDemoReports,
-        (_, _) =>
-            const AdminPreviewGate(child: AdminPreviewPage(section: 'Reports')),
-      ),
-      _appRoute(
-        AppRoutes.adminReports,
-        (_, _) => const UserReportsPage(admin: true),
-      ),
-      _appRoute(
-        '${AppRoutes.adminReports}/:reportId',
-        (_, state) => UserReportsPage(
-          admin: true,
-          reportId: state.pathParameters['reportId'],
+    ),
+    _appRoute(
+      AppRoutes.applicants,
+      (_, state) => Module2Gate(
+        role: 'employer',
+        child: ApplicationsPage(
+          employer: true,
+          postingId: state.uri.queryParameters['posting'],
         ),
       ),
-      _appRoute(AppRoutes.userReports, (_, _) => const UserReportsPage()),
-      _appRoute(
-        '${AppRoutes.userReports}/:reportId',
-        (_, state) =>
-            UserReportsPage(reportId: state.pathParameters['reportId']),
-      ),
-      _appRoute(AppRoutes.recommendations, (_, _) => buildRecommendations()),
-      workAttendanceRoute(history: true),
-      workAttendanceRoute(),
-      workVerificationRoute(),
-      workAttendanceRoute(evidence: true),
-      workVerificationRoute(evidence: true),
-      workAttendanceRoute(report: true),
-      workVerificationRoute(report: true),
-      _appRoute(
-        AppRoutes.workEvidence,
-        (_, _) => const Module2Gate(role: 'job_seeker', child: EvidencePage()),
-      ),
-      _appRoute(
-        AppRoutes.attendance,
-        (_, _) =>
-            const Module2Gate(role: 'job_seeker', child: AttendancePage()),
-      ),
-      _appRoute(
-        '${AppRoutes.attendance}/:recordId/report',
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: AttendanceDetailPage(
-            recordId: state.pathParameters['recordId']!,
-            report: true,
-          ),
+    ),
+    _appRoute(
+      '${AppRoutes.applicants}/:applicationId',
+      (_, state) => Module2Gate(
+        role: 'employer',
+        child: ApplicationDetailsPage(
+          employer: true,
+          applicationId: state.pathParameters['applicationId']!,
         ),
       ),
-      _appRoute(
-        '${AppRoutes.attendance}/:recordId',
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: AttendanceDetailPage(
-            recordId: state.pathParameters['recordId']!,
-          ),
+    ),
+    _appRoute(AppRoutes.home, (context, state) => const AuthGate()),
+    _appRoute(AppRoutes.signUp, (context, state) => const SignUpPage()),
+    _appRoute(
+      AppRoutes.verifyEmail,
+      (context, state) => VerifyEmailPage(
+        email: AppRoutes.pendingAuthEmail,
+        startWithCooldown: AppRoutes.pendingEmailCooldown,
+      ),
+    ),
+    _appRoute(
+      AppRoutes.forgotPassword,
+      (context, state) => VerifyPasswordPage(
+        isForgorPassword: true,
+        initialEmail: AppRoutes.pendingAuthEmail,
+      ),
+    ),
+    _appRoute(
+      AppRoutes.verifyPassword,
+      (context, state) => const VerifyPasswordPage(),
+    ),
+    _appRoute(
+      AppRoutes.changePassword,
+      (context, state) => ChangePasswordPage(
+        expectedUserId: Supabase.instance.client.auth.currentUser?.id ?? '',
+      ),
+    ),
+    _appRoute(
+      AppRoutes.terms,
+      (context, state) =>
+          const TermsAndPrivacyPage(initialSection: PolicySection.terms),
+    ),
+    _appRoute(
+      AppRoutes.privacy,
+      (context, state) =>
+          const TermsAndPrivacyPage(initialSection: PolicySection.privacy),
+    ),
+    _appRoute(
+      AppRoutes.jobPostings,
+      (context, state) => JobPostingsPage(
+        initialStatus: state.uri.queryParameters['status'] ?? 'all',
+      ),
+    ),
+    jobFormRoute(AppRoutes.createJob),
+    jobFormRoute('${AppRoutes.jobPostings}/:jobId/edit'),
+    _appRoute(
+      AppRoutes.profile,
+      (context, state) => ProfilePage(
+        initialSection: myAccountSectionFromName(
+          state.uri.queryParameters[AppRoutes.profileSectionParameter],
         ),
       ),
-      _appRoute(
-        AppRoutes.attendanceReview,
-        (_, _) => const Module2Gate(
-          role: 'employer',
-          child: AttendanceListPage(employer: true),
-        ),
+    ),
+    _appRoute(AppRoutes.company, (context, state) => const CreateCompanyPage()),
+    _appRoute(
+      AppRoutes.documentSubmission,
+      (context, state) => const DocumentSubmissionPage(),
+    ),
+    _appRoute(
+      AppRoutes.inviteAdmin,
+      (context, state) => const InviteAdminPage(),
+    ),
+    _appRoute(
+      AppRoutes.adminPermissions,
+      (context, state) => const AdminPermissionsPage(),
+    ),
+    _appRoute(
+      AppRoutes.adminUsers,
+      (context, state) =>
+          const Module2Gate(role: 'administrator', child: AdminUsersPage()),
+    ),
+    _appRoute(
+      AppRoutes.companyReviews,
+      (context, state) => const CompanyReviewPage(),
+    ),
+    _appRoute(
+      AppRoutes.adminCompanies,
+      (context, state) => const Module2Gate(
+        role: 'administrator',
+        child: CompanyManagementPage(),
       ),
-      _appRoute(
-        AppRoutes.workers,
-        (_, _) =>
-            const Module2Gate(role: 'employer', child: CompanyWorkersPage()),
+    ),
+    _appRoute(
+      AppRoutes.adminCompanyDetails,
+      (context, state) =>
+          CompanyManagementPage(companyId: state.pathParameters['companyId']),
+    ),
+    _appRoute(
+      AppRoutes.adminJobModeration,
+      (_, state) => JobModerationPage(
+        startFlagged: state.uri.queryParameters['status'] == 'flagged',
       ),
-      _appRoute(
-        '${AppRoutes.attendanceReview}/:recordId/report',
-        (_, state) => Module2Gate(
-          role: 'employer',
-          child: AttendanceDetailPage(
-            recordId: state.pathParameters['recordId']!,
-            employer: true,
-            report: true,
-          ),
-        ),
-      ),
-      _appRoute(
-        '${AppRoutes.attendanceReview}/:recordId',
-        (_, state) => Module2Gate(
-          role: 'employer',
-          child: AttendanceDetailPage(
-            recordId: state.pathParameters['recordId']!,
-            employer: true,
-          ),
-        ),
-      ),
-      chatRoute(AppRoutes.messages),
-      chatRoute('${AppRoutes.messages}/:conversationId'),
-      chatRoute(AppRoutes.employerMessages, employer: true),
-      chatRoute(
-        '${AppRoutes.employerMessages}/:conversationId',
-        employer: true,
-      ),
-      ...nearbyJobsRoutes(),
-      _appRoute(
-        AppRoutes.jobLocationDemo,
-        (_, _) =>
-            const Module2Gate(role: 'employer', child: JobLocationDemoPage()),
-      ),
-      legacyJobSearchRoute(),
-      _appRoute(
-        AppRoutes.browseJobs,
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: BrowseJobsPage(
-            initialKeyword:
-                state.uri.queryParameters[AppRoutes.jobKeywordParameter] ?? '',
-            keywordRequest: state.extra,
-          ),
-        ),
-      ),
-      _appRoute(
-        '${AppRoutes.browseJobs}/:jobId',
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: JobDetailsPage(
-            jobId: state.pathParameters['jobId']!,
-            openApply: state.extra == JobDetailsPage.applyIntent,
-            origin: JobDetailsPage.originFor(state.extra),
-          ),
-        ),
-      ),
-      _appRoute(
-        AppRoutes.applications,
-        (_, _) =>
-            const Module2Gate(role: 'job_seeker', child: ApplicationsPage()),
-      ),
-      _appRoute(
-        '${AppRoutes.applications}/:applicationId',
-        (_, state) => Module2Gate(
-          role: 'job_seeker',
-          child: ApplicationDetailsPage(
-            applicationId: state.pathParameters['applicationId']!,
-          ),
-        ),
-      ),
-      _appRoute(
-        AppRoutes.applicants,
-        (_, state) => Module2Gate(
-          role: 'employer',
-          child: ApplicationsPage(
-            employer: true,
-            postingId: state.uri.queryParameters['posting'],
-          ),
-        ),
-      ),
-      _appRoute(
-        '${AppRoutes.applicants}/:applicationId',
-        (_, state) => Module2Gate(
-          role: 'employer',
-          child: ApplicationDetailsPage(
-            employer: true,
-            applicationId: state.pathParameters['applicationId']!,
-          ),
-        ),
-      ),
-      _appRoute(AppRoutes.home, (context, state) => const AuthGate()),
-      _appRoute(AppRoutes.signUp, (context, state) => const SignUpPage()),
-      _appRoute(
-        AppRoutes.verifyEmail,
-        (context, state) => VerifyEmailPage(
-          email: AppRoutes.pendingAuthEmail,
-          startWithCooldown: AppRoutes.pendingEmailCooldown,
-        ),
-      ),
-      _appRoute(
-        AppRoutes.forgotPassword,
-        (context, state) => VerifyPasswordPage(
-          isForgorPassword: true,
-          initialEmail: AppRoutes.pendingAuthEmail,
-        ),
-      ),
-      _appRoute(
-        AppRoutes.verifyPassword,
-        (context, state) => const VerifyPasswordPage(),
-      ),
-      _appRoute(
-        AppRoutes.changePassword,
-        (context, state) => ChangePasswordPage(
-          expectedUserId: Supabase.instance.client.auth.currentUser?.id ?? '',
-        ),
-      ),
-      _appRoute(
-        AppRoutes.terms,
-        (context, state) =>
-            const TermsAndPrivacyPage(initialSection: PolicySection.terms),
-      ),
-      _appRoute(
-        AppRoutes.privacy,
-        (context, state) =>
-            const TermsAndPrivacyPage(initialSection: PolicySection.privacy),
-      ),
-      _appRoute(
-        AppRoutes.jobPostings,
-        (context, state) => JobPostingsPage(
-          initialStatus: state.uri.queryParameters['status'] ?? 'all',
-        ),
-      ),
-      jobFormRoute(AppRoutes.createJob),
-      jobFormRoute('${AppRoutes.jobPostings}/:jobId/edit'),
-      _appRoute(
-        AppRoutes.profile,
-        (context, state) => ProfilePage(
-          initialSection: myAccountSectionFromName(
-            state.uri.queryParameters[AppRoutes.profileSectionParameter],
-          ),
-        ),
-      ),
-      _appRoute(
-        AppRoutes.company,
-        (context, state) => const CreateCompanyPage(),
-      ),
-      _appRoute(
-        AppRoutes.documentSubmission,
-        (context, state) => const DocumentSubmissionPage(),
-      ),
-      _appRoute(
-        AppRoutes.inviteAdmin,
-        (context, state) => const InviteAdminPage(),
-      ),
-      _appRoute(
-        AppRoutes.adminPermissions,
-        (context, state) => const AdminPermissionsPage(),
-      ),
-      _appRoute(
-        AppRoutes.adminUsers,
-        (context, state) => const AdminUsersPage(),
-      ),
-      _appRoute(
-        AppRoutes.companyReviews,
-        (context, state) => const CompanyReviewPage(),
-      ),
-      _appRoute(
-        AppRoutes.adminCompanies,
-        (context, state) => const CompanyManagementPage(),
-      ),
-      _appRoute(
-        AppRoutes.adminCompanyDetails,
-        (context, state) =>
-            CompanyManagementPage(companyId: state.pathParameters['companyId']),
-      ),
-      _appRoute(
-        AppRoutes.adminJobModeration,
-        (_, state) => JobModerationPage(
-          startFlagged: state.uri.queryParameters['status'] == 'flagged',
-        ),
-      ),
-      _appRoute(
-        AppRoutes.adminJobModerationDetails,
-        (_, state) => JobModerationPage(jobId: state.pathParameters['jobId']),
-      ),
-      _appRoute(
-        AppRoutes.notifications,
-        (context, state) => const NotificationsPage(),
-      ),
+    ),
+    _appRoute(
+      AppRoutes.adminJobModerationDetails,
+      (_, state) => JobModerationPage(jobId: state.pathParameters['jobId']),
+    ),
+    _appRoute(
+      AppRoutes.notifications,
+      (context, state) => const NotificationsPage(),
+    ),
   ];
-  final branches = routes.whereType<GoRoute>()
+  final branches = routes
+      .whereType<GoRoute>()
       .where((route) => _workspaceBranchPaths.contains(route.path))
       .toList();
   final client = Supabase.instance.client;
@@ -598,11 +591,11 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
         navigatorContainerBuilder: (context, shell, children) =>
             WorkspaceBranches(
               index: shell.currentIndex,
-              children: children,
               liveOnly: {
                 for (var i = 0; i < branches.length; i++)
                   if (_liveWorkspacePaths.contains(branches[i].path)) i,
               },
+              children: children,
             ),
         branches: [
           for (final route in branches) StatefulShellBranch(routes: [route]),

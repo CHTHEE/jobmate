@@ -252,7 +252,7 @@ void main() {
       expect(paths, isNot(contains(AppRoutes.adminDisputes)));
       expect(paths, isNot(contains(AppRoutes.companyReviews)));
       expect(paths, contains(AppRoutes.adminPermissions));
-      final management = groups['Admin tools']!.single;
+      final management = groups['Administration']!.single;
       expect(management.$2, 'Administrator Management');
     },
   );
@@ -314,7 +314,7 @@ void main() {
     () {
       expect(
         workspacePrimaryDestinations('administrator').map((item) => item.$1),
-        [AppRoutes.home, AppRoutes.adminUsers, AppRoutes.adminPayments],
+        [AppRoutes.home, AppRoutes.adminUsers, AppRoutes.adminCompanies],
       );
       final destinations = adminWorkspaceDestinations({}).values
           .expand((items) => items);
@@ -357,8 +357,8 @@ void main() {
       }
       return destination.label;
     }).toList();
-    expect(labels, ['Home', 'Users', 'Payments', 'Account', 'More']);
-    expect(bar.selectedIndex, 4);
+    expect(labels, ['Home', 'Users', 'Companies', 'Account', 'More']);
+    expect(bar.selectedIndex, 2);
     expect(find.byTooltip('Back'), findsOneWidget);
     expect(find.text('Company directory'), findsNothing);
     expect(tester.takeException(), isNull);

@@ -219,9 +219,13 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
     final memory = client != null && widget.createData == null
         ? workspaceSession(client)
         : null;
+    final revision = memory?.revision;
     final key = employerPostingsKey(company);
     bool current() =>
-        _authorized && _scope == scope && _postingRequest == request;
+        _authorized &&
+        _scope == scope &&
+        _postingRequest == request &&
+        memory?.revision == revision;
     setState(() {
       _loadingPostings = true;
       _postings ??= memory?.peek<List<Map<String, dynamic>>>(key);
@@ -273,12 +277,14 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
       await _postJob();
       return;
     }
+    if (route == AppRoutes.jobPostings) {
+      context.go(route);
+      return;
+    }
     final scope = _scope;
     await context.push<void>(route);
     if (!_authorized || scope != _scope) return;
-    if (route == AppRoutes.jobPostings) {
-      unawaited(_loadPostings());
-    } else if (route == AppRoutes.workVerification) {
+    if (route == AppRoutes.workVerification) {
       _loadWork();
     }
   }

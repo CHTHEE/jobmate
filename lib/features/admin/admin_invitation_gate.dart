@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/auth_layout.dart';
 
 import 'admin_dashboard_page.dart';
@@ -22,7 +24,8 @@ class AdminInvitationGate extends StatefulWidget {
   State<AdminInvitationGate> createState() => _AdminInvitationGateState();
 }
 
-class _AdminInvitationGateState extends State<AdminInvitationGate> {
+class _AdminInvitationGateState extends State<AdminInvitationGate>
+    with RefreshOnWorkspaceReturn<AdminInvitationGate> {
   final _supabase = Supabase.instance.client;
 
   late Future<Map<String, dynamic>?> _invitationFuture;
@@ -35,7 +38,15 @@ class _AdminInvitationGateState extends State<AdminInvitationGate> {
     _accountFuture = _loadAccount();
   }
 
+  @override
+  bool get refreshBeforeBuild => true;
+
+  @override
+  void refreshOnReturn() => setState(() => _accountFuture = _loadAccount());
+
   Future<Map<String, dynamic>> _loadAccount() async {
+    final memory = workspaceSession(_supabase);
+    final revision = memory.revision;
     if (_supabase.auth.currentUser?.id != widget.userId) {
       throw StateError('The signed-in account has changed.');
     }
@@ -46,10 +57,12 @@ class _AdminInvitationGateState extends State<AdminInvitationGate> {
         .eq('user_id', widget.userId)
         .single();
 
-    if (_supabase.auth.currentUser?.id != widget.userId) {
+    if (_supabase.auth.currentUser?.id != widget.userId ||
+        memory.revision != revision) {
       throw StateError('The signed-in account has changed.');
     }
 
+    memory.observeAccess('account', (account['role'], account['status']));
     return Map<String, dynamic>.from(account);
   }
 

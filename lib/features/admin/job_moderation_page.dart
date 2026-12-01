@@ -59,7 +59,6 @@ class _JobModerationPageState extends State<JobModerationPage>
   bool _loading = false;
   bool _refreshing = false;
   bool _hasMore = false;
-  DateTime? _loadedAt;
 
   bool get _usesCompleteSnapshot =>
       _search.isNotEmpty ||
@@ -74,7 +73,7 @@ class _JobModerationPageState extends State<JobModerationPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     if (widget.startFlagged) _moderationStatus = 'flagged';
-    if (widget.jobId == null) unawaited(_load(reuseFresh: true));
+    if (widget.jobId == null) unawaited(_load());
     _pollTimer = Timer.periodic(
       const Duration(seconds: 90),
       (_) => _refreshVisible(),
@@ -99,18 +98,11 @@ class _JobModerationPageState extends State<JobModerationPage>
   }
 
   @override
+  bool get refreshBeforeBuild => true;
+
+  @override
   void refreshOnReturn() {
-    final loadedAt = _loadedAt;
-    final source = _gateway;
-    final invalidated = source is SupabaseJobModerationGateway &&
-        _offset == 0 && !_usesCompleteSnapshot && _moderationStatus == null &&
-        workspaceSession(source.client).peek<List<Map<String, dynamic>>>(
-          adminModerationFirstPageKey,
-        ) == null;
-    if (invalidated || loadedAt == null ||
-        DateTime.now().difference(loadedAt) >= workspaceFreshness) {
-      _refreshVisible();
-    }
+    if (widget.jobId == null) unawaited(_load(replace: true));
   }
 
   void _refreshVisible() {
@@ -124,14 +116,16 @@ class _JobModerationPageState extends State<JobModerationPage>
     }
   }
 
-  Future<void> _load({bool silent = false, bool reuseFresh = false}) async {
-    if (_loading && !silent) return;
+  Future<void> _load({bool silent = false, bool replace = false}) async {
+    if (_loading && !silent && !replace) return;
     final generation = ++_requestGeneration;
     setState(() {
       if (silent) {
         _refreshing = true;
       } else {
         _loading = true;
+        _jobs = [];
+        _completeRows = [];
       }
       _error = null;
     });
@@ -159,29 +153,11 @@ class _JobModerationPageState extends State<JobModerationPage>
         _completeRows = all;
         _applyCompleteSnapshot(generation);
       } else {
-        final source = _gateway;
-        final status = _moderationStatus;
-        final offset = _offset;
-        Future<List<Map<String, dynamic>>> fetch() =>
-            source.list(status: status, limit: _pageSize + 1, offset: offset);
-        final memory = source is SupabaseJobModerationGateway &&
-                status == null && offset == 0
-            ? workspaceSession(source.client)
-            : null;
-        final warm = reuseFresh
-            ? memory?.peek<List<Map<String, dynamic>>>(
-                adminModerationFirstPageKey, maxAge: workspaceFreshness,
-              )
-            : null;
-        if (warm != null) {
-          setState(() => _jobs = warm.take(_pageSize).toList());
-        }
-        final rows = memory == null
-            ? await fetch()
-            : await memory.read(
-                adminModerationFirstPageKey, fetch,
-                freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
-              );
+        final rows = await _gateway.list(
+          status: _moderationStatus,
+          limit: _pageSize + 1,
+          offset: _offset,
+        );
         if (!mounted || generation != _requestGeneration) return;
         setState(() {
           _completeRows = [];
@@ -190,7 +166,6 @@ class _JobModerationPageState extends State<JobModerationPage>
           _totalResults = null;
         });
       }
-      _loadedAt = DateTime.now();
     } catch (error) {
       if (mounted && generation == _requestGeneration) {
         setState(() {

@@ -92,7 +92,10 @@ class AppWorkspace extends StatelessWidget {
         navigationGroups == null) {
       final shell = context.dependOnInheritedWidgetOfExactType<_SidebarScope>();
       if (shell != null) {
-        return _buildWorkspace(context, adminWorkspaceDestinations(shell.permissions));
+        return _buildWorkspace(
+          context,
+          adminWorkspaceDestinations(shell.permissions),
+        );
       }
       return _AdminNavigationPermissions(
         builder: (permissions) =>
@@ -456,10 +459,7 @@ class AppWorkspace extends StatelessWidget {
                 SizedBox(
                   key: const ValueKey('workspace-sidebar'),
                   width: JobMateTheme.sidebarWidth,
-                  child: _SidebarAnchor(
-                    path: path,
-                    child: navigation(context),
-                  ),
+                  child: _SidebarAnchor(path: path, child: navigation(context)),
                 ),
               Expanded(child: SafeArea(child: child)),
             ],
@@ -512,9 +512,15 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
           permissions: permissions,
           revision: revision,
           publish: (placement) {
-            if (mounted && placement.path == widget.path &&
+            if (mounted &&
+                placement.path == widget.path &&
                 placement.revision == widget.memory.revision) {
               _placement.value = placement;
+            }
+          },
+          detach: (anchor) {
+            if (mounted && identical(_placement.value?.anchor, anchor)) {
+              _placement.value = null;
             }
           },
           child: Stack(
@@ -529,18 +535,22 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
                       if (placement == null || placement.revision != revision) {
                         return const SizedBox.shrink();
                       }
-                      return IgnorePointer(
-                        ignoring: placement.path != widget.path,
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: CompositedTransformFollower(
-                            link: _link,
-                            showWhenUnlinked: false,
-                            child: SizedBox.fromSize(
-                              size: placement.size,
-                              child: Theme(
-                                data: JobMateTheme.apply(Theme.of(context)),
-                                child: _sidebarDecoration(placement.menu),
+                      final hidden = placement.path != widget.path;
+                      return Offstage(
+                        offstage: hidden,
+                        child: ExcludeFocus(
+                          excluding: hidden,
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            child: CompositedTransformFollower(
+                              link: _link,
+                              showWhenUnlinked: false,
+                              child: SizedBox.fromSize(
+                                size: placement.size,
+                                child: Theme(
+                                  data: JobMateTheme.apply(Theme.of(context)),
+                                  child: _sidebarDecoration(placement.menu),
+                                ),
                               ),
                             ),
                           ),
@@ -558,7 +568,11 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
 }
 
 typedef _SidebarPlacement = ({
-  String path, int revision, Size size, Widget menu,
+  Object anchor,
+  String path,
+  int revision,
+  Size size,
+  Widget menu,
 });
 
 class _SidebarScope extends InheritedWidget {
@@ -567,38 +581,65 @@ class _SidebarScope extends InheritedWidget {
     required this.permissions,
     required this.revision,
     required this.publish,
+    required this.detach,
     required super.child,
   });
   final LayerLink link;
   final Map<String, dynamic>? permissions;
   final int revision;
   final ValueChanged<_SidebarPlacement> publish;
+  final ValueChanged<Object> detach;
 
   @override
   bool updateShouldNotify(_SidebarScope oldWidget) =>
       permissions != oldWidget.permissions || revision != oldWidget.revision;
 }
 
-class _SidebarAnchor extends StatelessWidget {
+class _SidebarAnchor extends StatefulWidget {
   const _SidebarAnchor({required this.path, required this.child});
 
   final String path;
   final Widget child;
 
   @override
+  State<_SidebarAnchor> createState() => _SidebarAnchorState();
+}
+
+class _SidebarAnchorState extends State<_SidebarAnchor> {
+  final _anchor = Object();
+  _SidebarScope? _shell;
+
+  void _detach() {
+    final shell = _shell;
+    WidgetsBinding.instance.addPostFrameCallback((_) => shell?.detach(_anchor));
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final shell = context.dependOnInheritedWidgetOfExactType<_SidebarScope>();
-    if (shell == null) return _sidebarDecoration(child);
-    if (!WorkspaceBranch.isSelected(context)) return const SizedBox.expand();
+    final shell = _shell = context
+        .dependOnInheritedWidgetOfExactType<_SidebarScope>();
+    if (shell == null) return _sidebarDecoration(widget.child);
+    if (!WorkspaceBranch.isSelected(context) ||
+        !TickerMode.valuesOf(context).enabled) {
+      _detach();
+      return const SizedBox.expand();
+    }
     return CompositedTransformTarget(
       link: shell.link,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final placement = (
-            path: path,
+            anchor: _anchor,
+            path: widget.path,
             revision: shell.revision,
             size: constraints.biggest,
-            menu: child,
+            menu: widget.child,
           );
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (context.mounted) shell.publish(placement);
@@ -639,7 +680,8 @@ class _AdminNavigationPermissions extends StatefulWidget {
 }
 
 class _AdminNavigationPermissionsState
-    extends State<_AdminNavigationPermissions> with WidgetsBindingObserver {
+    extends State<_AdminNavigationPermissions>
+    with WidgetsBindingObserver {
   String? _userId;
   Map<String, dynamic>? _permissions;
   StreamSubscription<AuthState>? _authSubscription;
@@ -655,7 +697,7 @@ class _AdminNavigationPermissionsState
     try {
       final client = Supabase.instance.client;
       _client = client;
-      _reload();
+      _reload(force: true);
       _authSubscription = client.auth.onAuthStateChange.listen((_) {
         if (mounted) _reload(force: true);
       });
@@ -666,7 +708,8 @@ class _AdminNavigationPermissionsState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted &&
+    if (state == AppLifecycleState.resumed &&
+        mounted &&
         (ModalRoute.isCurrentOf(context) ?? true)) {
       _reload();
     }
@@ -675,14 +718,13 @@ class _AdminNavigationPermissionsState
   @override
   void didUpdateWidget(covariant _AdminNavigationPermissions oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.revision != oldWidget.revision) {
+    if (widget.revision != oldWidget.revision ||
+        widget.location != oldWidget.location ||
+        widget.enabled != oldWidget.enabled) {
       _permissions = null;
       _lastCheck = null;
       _checking = false;
       _generation++;
-      _reload();
-    } else if (widget.location != oldWidget.location ||
-        widget.enabled != oldWidget.enabled) {
       _reload();
     }
   }
@@ -702,8 +744,11 @@ class _AdminNavigationPermissionsState
     }
     if (!widget.enabled || actor == null || _checking) return;
     final lastCheck = _lastCheck;
-    if (!force && lastCheck != null &&
-        DateTime.now().difference(lastCheck) < workspaceFreshness) return;
+    if (!force &&
+        lastCheck != null &&
+        DateTime.now().difference(lastCheck) < workspaceFreshness) {
+      return;
+    }
     _checking = true;
     final generation = ++_generation;
     final next = await _load(client, actor, generation);
@@ -730,10 +775,8 @@ class _AdminNavigationPermissionsState
 
       final accessData = access.data;
       if (accessData is Map && accessData['isAdmin'] is bool) {
-        workspaceSession(client).observeAccess(
-          'administrator-active',
-          accessData['isAdmin'],
-        );
+        workspaceSession(client)
+            .observeAccess('administrator-active', accessData['isAdmin']);
       }
       if (accessData is! Map ||
           accessData['isAdmin'] != true ||
@@ -781,21 +824,18 @@ class _AdminNavigationPermissionsState
         });
       }
       if (!_isCurrent(client, userId, generation)) return null;
-      workspaceSession(client).observeAccess(
-        'administrator-navigation',
-        (
-          permissions['can_invite_admins'],
-          permissions['can_manage_admin_permissions'],
-          permissions['can_review_companies'],
-          permissions['can_manage_user_accounts'],
-          permissions['can_manage_disputes'],
-          permissions['can_manage_company_restrictions'],
-          permissions['can_manage_user_reports'],
-          permissions['can_manage_job_moderation'],
-          permissions['can_view_internal_trust_scores'],
-          permissions['can_manage_other_admin_permissions'],
-        ),
-      );
+      workspaceSession(client).observeAccess('administrator-navigation', (
+        permissions['can_invite_admins'],
+        permissions['can_manage_admin_permissions'],
+        permissions['can_review_companies'],
+        permissions['can_manage_user_accounts'],
+        permissions['can_manage_disputes'],
+        permissions['can_manage_company_restrictions'],
+        permissions['can_manage_user_reports'],
+        permissions['can_manage_job_moderation'],
+        permissions['can_view_internal_trust_scores'],
+        permissions['can_manage_other_admin_permissions'],
+      ));
       return permissions;
     } catch (error) {
       debugPrint('Admin navigation permission lookup failed: $error');

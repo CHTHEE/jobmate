@@ -711,11 +711,6 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              _value(account['name']),
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            const SizedBox(height: 8),
                             OperationalStatus(
                               workspaceLabel(_value(account['account_status'])),
                               account['account_status'],
@@ -763,7 +758,11 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                                 ),
                             ],
                             if (widget.canManage &&
-                                account['role'] == 'employer') ...[
+                                (account['role'] == 'employer' ||
+                                    account['company_name'] != null ||
+                                    (account['memberships'] as List?)
+                                            ?.isNotEmpty ==
+                                        true)) ...[
                               const SizedBox(height: 12),
                               Text(
                                 'Associated company accounts',
@@ -771,7 +770,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                               ),
                               const SizedBox(height: 4),
                               const Text(
-                                'These are this Employer\'s recorded company associations. Company-wide activity remains in Company Management.',
+                                'Company-wide activity appears in Company Management.',
                               ),
                               _companyAccounts(account),
                             ],
@@ -849,7 +848,10 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                                   fields: [
                                     (
                                       'Recorded',
-                                      adminRecordDate(context, item['performed_at']),
+                                      adminRecordDate(
+                                        context,
+                                        item['performed_at'],
+                                      ),
                                     ),
                                     (
                                       'Administrator',

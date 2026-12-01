@@ -790,9 +790,14 @@ GoRouter branches while moving within the main workspace. Wide Web uses one
 sidebar across those branches. Permission management, verification, reports
 and disputes reload on entry. Focused detail and form routes keep their
 existing navigation and exit guards.
-Their dashboard and directory reads reuse recent data for up to 30 seconds and
-deduplicate identical requests. Returning to an older snapshot refreshes it in
-the background. Protected detail pages and their actions retain their live
+Eligible dashboard and directory reads reuse recent data for up to 30 seconds
+and deduplicate identical requests. The memory belongs to the signed-in account,
+and employer posting snapshots also use the company ID. Returning to a protected
+workspace or resuming the app rechecks access before showing retained records.
+Job Moderation uses the live queue RPC on return so it sees current permissions
+and conflicts. Account, company and access changes discard affected snapshots
+and pending responses. Successful posting and application mutations invalidate
+their list snapshots. Protected detail pages and their actions retain their live
 authorization and refresh paths.
 It does not make transient OTP state or fictional demo records survive refresh;
 live browser Back/Forward and direct-link acceptance remain to be verified.

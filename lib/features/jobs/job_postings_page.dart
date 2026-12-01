@@ -51,6 +51,7 @@ class _JobPostingsPageState extends State<JobPostingsPage>
   String query = '';
   final _searchController = TextEditingController();
   WorkspaceView? _view;
+  int _loadRequest = 0;
   String? error;
   bool loading = true, refreshing = false, busy = false;
   bool get actionsLocked => busy || refreshing;
@@ -87,28 +88,35 @@ class _JobPostingsPageState extends State<JobPostingsPage>
     super.dispose();
   }
 
-  Future<void> load({bool reuseFresh = false}) async {
-    if (refreshing) return;
+  Future<void> load({bool reuseFresh = false, bool replace = false}) async {
+    if (refreshing && !replace) return;
     final accountId = repo.client.auth.currentUser?.id;
-    final memory = widget.repository == null ? workspaceSession(repo.client) : null;
+    final memory = widget.repository == null
+        ? workspaceSession(repo.client)
+        : null;
+    final revision = memory?.revision;
+    final request = ++_loadRequest;
+    bool current() =>
+        mounted &&
+        request == _loadRequest &&
+        repo.client.auth.currentUser?.id == accountId &&
+        memory?.revision == revision;
     setState(() {
       refreshing = true;
-      loading = access == null;
+      loading = true;
       error = null;
     });
     try {
       final result = await repo.loadAccess();
-      if (!mounted || repo.client.auth.currentUser?.id != accountId) return;
+      if (!current()) return;
       final companyId = result.allowed
           ? result.company!['company_id'] as String
           : null;
-      memory?.observeAccess('postings-company', companyId);
-      if (mounted && widget.repository == null) {
+      if (memory?.observeAccess('postings-company', companyId) == true) return;
+      if (widget.repository == null) {
         _applicantUnseen?.enterWorkspace(
           accountId: accountId,
-          companyId: result.allowed
-              ? result.company!['company_id'] as String?
-              : null,
+          companyId: result.allowed ? companyId : null,
         );
       }
       var records = <Map<String, dynamic>>[];
@@ -130,28 +138,28 @@ class _JobPostingsPageState extends State<JobPostingsPage>
                 freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
               );
       }
-      if (mounted && repo.client.auth.currentUser?.id == accountId) {
+      if (current()) {
         setState(() {
           access = result;
           jobs = List.of(records);
         });
       }
     } catch (e) {
-      if (mounted && repo.client.auth.currentUser?.id == accountId) {
+      if (current()) {
         setState(() {
           error = jobError(e);
-          if (workspaceAccessDenied(e) || e is StateError) {
+          if (loading || workspaceAccessDenied(e) || e is StateError) {
             access = null;
             jobs = [];
           }
         });
       }
     } finally {
-      if (mounted) {
+      if (mounted && request == _loadRequest) {
         setState(() {
           loading = false;
           refreshing = false;
-          if (repo.client.auth.currentUser?.id != accountId) {
+          if (!current()) {
             jobs = [];
             access = null;
           }
@@ -161,15 +169,27 @@ class _JobPostingsPageState extends State<JobPostingsPage>
   }
 
   @override
-  void refreshOnReturn() => load(reuseFresh: true);
+  bool get refreshBeforeBuild => true;
+
+  @override
+  void refreshOnReturn() => load(reuseFresh: true, replace: true);
 
   bool _sameSession(String? actor) =>
       repo.signedIn && repo.client.auth.currentUser?.id == actor;
 
   Future<void> openJobForm(String path) async {
     final actor = repo.client.auth.currentUser?.id;
+    final company = access?.company?['company_id'];
+    final memory = workspaceSession(repo.client);
+    final revision = memory.revision;
     final result = await openJobFormDialog(context, path);
-    if (!mounted || result == null || !_sameSession(actor)) return;
+    if (!mounted ||
+        result == null ||
+        !_sameSession(actor) ||
+        revision != memory.revision ||
+        company != access?.company?['company_id']) {
+      return;
+    }
     _applySavedJob(result);
   }
 

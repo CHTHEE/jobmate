@@ -589,10 +589,10 @@ void main() {
 
   for (final (screen, label) in [
     ('users', 'User management'),
-    ('account', 'User account'),
+    ('account', syntheticWorker),
     ('companies', 'Company management'),
     ('company', 'Company directory'),
-    ('moderation', 'Review Job Postings'),
+    ('moderation', 'Job Moderation'),
     ('moderation-detail', jobTitle),
     ('reports', 'Report queue'),
     ('report', reportHeadline),
@@ -629,6 +629,20 @@ void main() {
             find.text('Please provide the full registration document.'),
             findsOneWidget,
           );
+        }
+        if (screen == 'dispute') {
+          final detailScroll = find
+              .descendant(
+                of: find.byType(DisputePage),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            find.text(label),
+            200,
+            scrollable: detailScroll,
+          );
+          expect(find.text(caseEvidence), findsOneWidget);
         }
         expect(find.text(label), findsWidgets);
         expect(tester.takeException(), isNull);
@@ -688,7 +702,13 @@ void main() {
       expect(action.hitTestable(), findsOneWidget);
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(find.text('User account'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(UserAccountDetailsDialog),
+          matching: find.text(syntheticWorker),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   }
@@ -720,7 +740,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Company directory'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Memberships (1)'),
+        find.text('Company accounts (1)'),
         160,
         scrollable: find
             .descendant(
@@ -729,7 +749,7 @@ void main() {
             )
             .first,
       );
-      expect(find.text('Memberships (1)'), findsOneWidget);
+      expect(find.text('Company accounts (1)'), findsOneWidget);
       await tester.tap(find.text('Company directory'));
       await tester.pumpAndSettle();
       expect(find.text('Company management'), findsOneWidget);
