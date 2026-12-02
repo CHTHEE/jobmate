@@ -1078,7 +1078,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                                   ? const LoadingStatus(
                                       label: 'Loading company details',
                                     )
-                                  : _details(),
+                                  : _companySummary(),
                             ),
                           ],
                         ),

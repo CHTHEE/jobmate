@@ -1142,7 +1142,10 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!_isLoading) _companyLogoHero(),
+                const PageHeading(
+                  title: 'Company profile',
+                  description: 'Manage your company information and verification.',
+                ),
                 if (_loadError != null)
                   WorkspaceCard(
                     title: 'Company unavailable',

@@ -545,7 +545,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           final sideBySide = scroll && constraints.maxWidth >= 500 * scale;
           final radar = _UserRadarPreview(
             key: ValueKey((_actorId, userId, _radarRevision)),
-            load: () => _loadRadarCriteria(userId as String),
+            load: () => _loadRadarCriteria(userId),
           );
           if (!sideBySide) {
             return Column(

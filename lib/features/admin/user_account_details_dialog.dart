@@ -1273,7 +1273,10 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
         content: SizedBox(
           width: widget.sectioned ? 700 : 600,
           child: _loading
-              ? const LoadingStatus(label: 'Loading account activity')
+              ? SizedBox(
+                  height: widget.sectioned ? 120 : null,
+                  child: const LoadingStatus(label: 'Loading account activity'),
+                )
               : widget.sectioned &&
                     !_scoringSessionInvalid &&
                     _error == null &&

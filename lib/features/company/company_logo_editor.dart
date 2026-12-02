@@ -439,7 +439,8 @@ class _CompanyLogoEditorState extends State<CompanyLogoEditor> {
           },
         ),
         if (widget.showRequestStatus) ...[
-          const SizedBox(height: 12),
+          if (_loadingStatus || _request != null || _statusError != null)
+            const SizedBox(height: 12),
           if (_loadingStatus)
             const LoadingProgress(label: 'Checking logo status'),
           if (_request != null)
