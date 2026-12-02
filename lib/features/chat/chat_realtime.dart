@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'mediation_messages.dart';
+
 abstract class ChatRealtime {
   Future<void> listen(String? conversationId, void Function() reconcile);
   Future<void> stop();
@@ -9,10 +11,11 @@ abstract class ChatRealtime {
 
 /// Events are invalidations only. All visible data is reloaded through Chat RPCs.
 class SupabaseChatRealtime implements ChatRealtime {
-  SupabaseChatRealtime(this.client);
+  SupabaseChatRealtime(this.client, {this.mediationOnly = false});
   static int _instances = 0;
   final int _instance = ++_instances;
   final SupabaseClient client;
+  final bool mediationOnly;
   RealtimeChannel? _channel;
   int _generation = 0;
   Timer? _debounce;
@@ -38,14 +41,58 @@ class SupabaseChatRealtime implements ChatRealtime {
       PostgresChangeEvent.insert,
       PostgresChangeEvent.update,
     ]) {
-      channel.onPostgresChanges(
-        event: event,
-        schema: 'public',
-        table: 'chat_conversations',
-        callback: (_) => invalidate(),
-      );
+      if (!mediationOnly) {
+        channel.onPostgresChanges(
+          event: event,
+          schema: 'public',
+          table: 'chat_conversations',
+          callback: (_) => invalidate(),
+        );
+      }
+      if (mediationMessagesEnabled) {
+        channel.onPostgresChanges(
+          event: event,
+          schema: 'public',
+          table: disputeInvalidationsTable,
+          filter: conversationId == null
+              ? const PostgresChangeFilter(
+                  type: PostgresChangeFilterType.eq,
+                  column: 'kind',
+                  value: 'mediation',
+                )
+              : PostgresChangeFilter(
+                  type: PostgresChangeFilterType.eq,
+                  column: 'scope_id',
+                  value: conversationId,
+                ),
+          callback: (change) {
+            if (change.newRecord['kind'] == 'mediation') invalidate();
+          },
+        );
+        final actor = client.auth.currentUser?.id;
+        if (actor != null) {
+          channel.onPostgresChanges(
+            event: event,
+            schema: 'public',
+            table: disputeInvalidationsTable,
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'scope_id',
+              value: actor,
+            ),
+            callback: (change) {
+              if (const {
+                'receipt',
+                'access',
+              }.contains(change.newRecord['kind'])) {
+                invalidate();
+              }
+            },
+          );
+        }
+      }
     }
-    if (conversationId != null) {
+    if (!mediationOnly && conversationId != null) {
       channel.onPostgresChanges(
         event: PostgresChangeEvent.insert,
         schema: 'public',

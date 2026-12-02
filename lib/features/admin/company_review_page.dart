@@ -389,9 +389,6 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
       title: 'Company Verification',
       path: AppRoutes.companyReviews,
       role: 'administrator',
-      loadingLabel: _loading && _requests.isEmpty && _offset == 0
-          ? 'Loading company reviews'
-          : null,
       navigationLocked: _working || _confirming,
       child: SafeArea(
         child: Stack(

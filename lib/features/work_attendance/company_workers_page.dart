@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
@@ -22,7 +25,8 @@ class CompanyWorkersPage extends StatefulWidget {
   State<CompanyWorkersPage> createState() => _CompanyWorkersPageState();
 }
 
-class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
+class _CompanyWorkersPageState extends State<CompanyWorkersPage>
+    with RefreshOnWorkspaceReturn<CompanyWorkersPage> {
   late CompanyWorkersRepository _repository;
   final _search = TextEditingController();
   final _countInfo = GlobalKey<TooltipState>();
@@ -34,6 +38,12 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
     super.initState();
     _attach();
   }
+
+  @override
+  bool get refreshBeforeBuild => true;
+
+  @override
+  void refreshOnReturn() => unawaited(_repository.load(revalidate: true));
 
   void _attach() {
     _repository =
@@ -106,9 +116,6 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
             icon: const Icon(Icons.refresh),
           ),
         ],
-        loadingLabel: _repository.loading && _repository.companyName == null
-            ? 'Loading company workers'
-            : null,
         child: WorkspaceContent(
           maxWidth: double.infinity,
           child: Column(
@@ -145,6 +152,8 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
                     actionLabel: 'Retry',
                   ),
                 )
+              else if (_repository.loading && _repository.companyName == null)
+                const WorkspaceLoadingRows(label: 'Loading company workers')
               else ...[
                 if (_repository.loading) ...[
                   Semantics(

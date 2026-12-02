@@ -163,6 +163,8 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
   String? _message;
   bool _failed = false;
   int _statusRequest = 0;
+  (String, EngagementClosureGateway)? _statusScope;
+  bool _statusReloadQueued = false;
 
   @override
   void initState() {
@@ -198,6 +200,13 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
   }
 
   Future<void> _loadStatus() async {
+    final scope = (widget.applicationId, _gateway);
+    if (_statusScope == scope) {
+      _statusReloadQueued = true;
+      return;
+    }
+    _statusScope = scope;
+    _statusReloadQueued = false;
     final request = ++_statusRequest;
     setState(() {
       _statusLoading = true;
@@ -210,7 +219,9 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
       if (mounted) _publishStatus();
     });
     try {
-      final value = await _gateway.status(widget.applicationId);
+      final value = await scope.$2
+          .status(scope.$1)
+          .timeout(const Duration(seconds: 20));
       if (mounted && request == _statusRequest) {
         setState(() {
           _status = value;
@@ -226,6 +237,11 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
           _message = _serverMessage(error);
         });
         _publishStatus();
+      }
+    } finally {
+      if (mounted && request == _statusRequest) {
+        _statusScope = null;
+        if (_statusReloadQueued) await _loadStatus();
       }
     }
   }

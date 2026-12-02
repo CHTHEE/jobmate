@@ -246,11 +246,18 @@ class WorkCompletionReportRepository {
       final row = await assignment();
       _checkAttendance(row);
       final verified = await verification(row);
-      final evidence = await source.evidence(id);
+      final [evidence, display] = await Future.wait<Object?>([
+        source.evidence(id),
+        _optional(() => source.displayDetails(row, scope)),
+      ]);
       requireCurrent();
-      final files = _submittedFiles(evidence, row, verified.round!, actor);
-      final display = await _optional(() => source.displayDetails(row, scope));
-      requireCurrent();
+      final files = _submittedFiles(
+        evidence as List<Map<String, dynamic>>,
+        row,
+        verified.round!,
+        actor,
+      );
+      final presentation = display as ReportDisplayDetails?;
       final finalCompanyName = await authorize();
       final latest = await assignment();
       _checkAttendance(latest);
@@ -268,8 +275,8 @@ class WorkCompletionReportRepository {
           companyName:
               companyName ??
               _requiredText((row as WorkerWorkAssignment).companyName),
-          workerName: _nonblank(display?.workerName),
-          employmentType: display?.employmentType,
+          workerName: _nonblank(presentation?.workerName),
+          employmentType: presentation?.employmentType,
           workplaceLocation: _requiredText(row.workplaceLocation),
           scheduledStart: row.scheduledStart,
           scheduledEnd: row.scheduledEnd,

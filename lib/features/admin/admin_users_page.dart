@@ -82,9 +82,9 @@ class _AdminUsersPageState extends State<AdminUsersPage>
   String _role = 'all';
   String _status = 'all';
   bool _loading = false;
-  bool _hasLoadedDirectory = false;
   bool _loadingMore = false;
   bool _permissionLoaded = false;
+  bool _checkingPermission = false;
   bool _canManageAccounts = false;
   bool _hasMore = false;
   String? _error;
@@ -159,34 +159,47 @@ class _AdminUsersPageState extends State<AdminUsersPage>
   }
 
   Future<void> _loadAccountManagementPermission() async {
+    if (_checkingPermission) return;
     final actorId = _actorId;
     if (actorId == null || _supabase.auth.currentUser?.id != actorId) {
       if (mounted) setState(() => _permissionLoaded = true);
       return;
     }
+    final memory = workspaceSession(_supabase);
+    final revision = memory.revision;
+    bool current() =>
+        mounted &&
+        _supabase.auth.currentUser?.id == actorId &&
+        memory.revision == revision;
+    setState(() {
+      _checkingPermission = true;
+      _permissionLoaded = false;
+    });
     try {
-      final profile = await _supabase
-          .from('administrator_profiles')
-          .select('*')
-          .eq('user_id', actorId)
-          .maybeSingle();
-      if (!mounted || _supabase.auth.currentUser?.id != actorId) return;
+      final profile = await loadWorkspaceAdminProfile(_supabase, actorId);
+      if (!current()) return;
       final allowed =
           profile?['can_manage_user_accounts'] == true ||
           profile?['can_manage_admin_permissions'] == true;
-      workspaceSession(_supabase)
-          .observeAccess('admin-user-management', allowed);
+      memory.observeAccess('admin-user-management', allowed);
       setState(() {
         _canManageAccounts = allowed;
         _permissionLoaded = true;
       });
     } catch (error) {
       debugPrint('User Management permission lookup failed: $error');
-      if (mounted) {
+      if (current()) {
         // Permission lookup failures must never expose account controls.
         setState(() {
           _canManageAccounts = false;
           _permissionLoaded = true;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _checkingPermission = false;
+          if (!current()) _canManageAccounts = false;
         });
       }
     }
@@ -196,6 +209,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     bool loadMore = false,
     bool reuseFresh = false,
     bool keepPhotos = false,
+    bool keepRadar = false,
   }) async {
     if (_loading || _loadingMore || (loadMore && !_hasMore)) return;
     final generation = loadMore ? _requestGeneration : ++_requestGeneration;
@@ -260,10 +274,9 @@ class _AdminUsersPageState extends State<AdminUsersPage>
           .where((user) => seen.add(user['user_id']))
           .toList();
       setState(() {
-        _hasLoadedDirectory = true;
         _users = [if (loadMore) ..._users, ...added];
         if (!loadMore) {
-          _radarRevision++;
+          if (!keepRadar) _radarRevision++;
           if (!keepPhotos) _profileImages.value = const {};
           if (!_users.any(
             (user) => user['user_id']?.toString() == _selectedUserId,
@@ -330,12 +343,11 @@ class _AdminUsersPageState extends State<AdminUsersPage>
   }
 
   @override
+  bool get refreshBeforeBuild => true;
+
+  @override
   void refreshOnReturn() {
     if (widget.directoryRepository != null) return;
-    setState(() {
-      _permissionLoaded = false;
-      _canManageAccounts = false;
-    });
     unawaited(_loadAccountManagementPermission());
     if (_nextOffset > _pageSize) return;
     final key = adminUserDirectoryKey(
@@ -346,7 +358,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     if (workspaceSession(_supabase)
             .peek<AdminAccountsPage>(key, maxAge: workspaceFreshness) ==
         null) {
-      unawaited(_loadUsers(keepPhotos: true));
+      unawaited(_loadUsers(keepPhotos: true, keepRadar: true));
     }
   }
 
@@ -454,19 +466,22 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     );
   }
 
-  bool get _canReadRadar =>
+  bool get _canKeepRadar =>
       adminScoringEnabled &&
       companyTrustReputationEligibilityEnabled &&
-      _permissionLoaded &&
       _canManageAccounts &&
       _actorId != null &&
       _supabase.auth.currentUser?.id == _actorId &&
       _trustEligibilityGateway != null;
 
   Future<List<RadarChartCriterion>> _loadRadarCriteria(String userId) async {
-    if (!_canReadRadar) throw StateError('Reputation access is unavailable.');
+    if (!_canKeepRadar || !_permissionLoaded) {
+      throw StateError('Reputation access is unavailable.');
+    }
+    final memory = workspaceSession(_supabase);
+    final revision = memory.revision;
     final breakdown = await _trustEligibilityGateway!.jobSeekerBreakdown(userId);
-    if (!mounted || !_canReadRadar) {
+    if (!mounted || !_canKeepRadar || memory.revision != revision) {
       throw StateError('Administrator access changed.');
     }
     return [
@@ -502,8 +517,9 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     final name = user['name']?.toString() ?? 'Unnamed user';
     final imageUrl = _photoFor(user, _profileImages.value);
     final userId = user['user_id'];
-    final showRadar = user['role'] == 'job_seeker' &&
-        userId is String && _canReadRadar;
+    final keepRadar = user['role'] == 'job_seeker' &&
+        userId is String && _canKeepRadar;
+    final showRadar = keepRadar && _permissionLoaded;
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -540,11 +556,12 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     final details = [
       LayoutBuilder(
         builder: (context, constraints) {
-          if (!showRadar) return summary;
+          if (!keepRadar) return summary;
           final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
           final sideBySide = scroll && constraints.maxWidth >= 500 * scale;
           final radar = _UserRadarPreview(
             key: ValueKey((_actorId, userId, _radarRevision)),
+            authorized: _permissionLoaded,
             load: () => _loadRadarCriteria(userId),
           );
           if (!sideBySide) {
@@ -552,7 +569,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 summary,
-                const SizedBox(height: JobMateTheme.space16),
+                if (showRadar) const SizedBox(height: JobMateTheme.space16),
                 radar,
               ],
             );
@@ -820,9 +837,6 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         icon: const Icon(Icons.refresh),
       ),
     ],
-    loadingLabel: _loading && _users.isEmpty && !_hasLoadedDirectory
-        ? 'Loading accounts'
-        : null,
     child: LayoutBuilder(
       builder: (context, box) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
@@ -871,8 +885,13 @@ class _AdminUsersPageState extends State<AdminUsersPage>
 /// unrelated rebuilds do not issue another RPC. A new user/session/revision
 /// creates a new preview; an old request cannot update its replacement.
 class _UserRadarPreview extends StatefulWidget {
-  const _UserRadarPreview({super.key, required this.load});
+  const _UserRadarPreview({
+    super.key,
+    required this.authorized,
+    required this.load,
+  });
 
+  final bool authorized;
   final Future<List<RadarChartCriterion>> Function() load;
 
   @override
@@ -880,16 +899,23 @@ class _UserRadarPreview extends StatefulWidget {
 }
 
 class _UserRadarPreviewState extends State<_UserRadarPreview> {
-  late Future<List<RadarChartCriterion>> _request;
+  Future<List<RadarChartCriterion>>? _request;
 
   @override
   void initState() {
     super.initState();
-    _request = widget.load();
+    if (widget.authorized) _request = widget.load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _UserRadarPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.authorized) _request ??= widget.load();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.authorized) return const SizedBox.shrink();
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

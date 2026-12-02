@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/navigation/workspace_session.dart';
 import 'chat_models.dart';
 import 'chat_source.dart';
 import 'chat_realtime.dart';
 import 'chat_read_events.dart';
+import 'mediation_messages.dart';
 
 /// A dot means at least one incoming unread message, across all list pages.
 /// No message retrieval or read-cursor writes happen from navigation.
@@ -17,6 +19,7 @@ class ChatUnreadController extends ChangeNotifier {
       if (_disposed || actor == _actor) return;
       _actor = actor;
       ++_request;
+      _refreshPending = false;
       hasUnread = false;
       notifyListeners();
       unawaited(start());
@@ -29,6 +32,7 @@ class ChatUnreadController extends ChangeNotifier {
   String? _actor;
   bool hasUnread = false, _disposed = false;
   int _request = 0;
+  bool _refreshing = false, _refreshPending = false;
   void _invalidate() => unawaited(refresh());
   Future<void> start() async {
     await realtime?.stop();
@@ -38,6 +42,24 @@ class ChatUnreadController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    if (_disposed) return;
+    if (_refreshing) {
+      _refreshPending = true;
+      return;
+    }
+    _refreshing = true;
+    try {
+      await _readUnread();
+    } finally {
+      _refreshing = false;
+      if (_refreshPending && !_disposed) {
+        _refreshPending = false;
+        unawaited(refresh());
+      }
+    }
+  }
+
+  Future<void> _readUnread() async {
     final actor = _actor, request = ++_request;
     bool current() =>
         !_disposed &&
@@ -70,8 +92,11 @@ class ChatUnreadController extends ChangeNotifier {
         hasUnread = found;
         notifyListeners();
       }
-    } catch (_) {
-      /* Keep last known same-account indicator; never log rows. */
+    } catch (failure) {
+      if (current() && hasUnread && workspaceAccessDenied(failure)) {
+        hasUnread = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -87,8 +112,13 @@ class ChatUnreadController extends ChangeNotifier {
 }
 
 class ChatUnreadIcon extends StatefulWidget {
-  const ChatUnreadIcon({super.key, required this.icon});
+  const ChatUnreadIcon({
+    super.key,
+    required this.icon,
+    this.mediationOnly = false,
+  });
   final IconData icon;
+  final bool mediationOnly;
   @override
   State<ChatUnreadIcon> createState() => _ChatUnreadIconState();
 }
@@ -104,8 +134,15 @@ class _ChatUnreadIconState extends State<ChatUnreadIcon>
     try {
       final client = Supabase.instance.client;
       _controller = ChatUnreadController(
-        SupabaseChatSource(client),
-        realtime: SupabaseChatRealtime(client),
+        SupabaseChatSource(
+          client,
+          mediationOnly: widget.mediationOnly,
+          mediationEnabled: mediationMessagesEnabled,
+        ),
+        realtime: SupabaseChatRealtime(
+          client,
+          mediationOnly: widget.mediationOnly,
+        ),
       );
       _controller!.addListener(_changed);
       unawaited(_controller!.start());

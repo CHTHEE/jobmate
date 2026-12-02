@@ -46,6 +46,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
   late bool loading = widget.submissionContext == null;
   bool saving = false, hasMore = false;
   String? error;
+  String? _descriptionError, _recordError;
   bool _confirmingDiscard = false;
   bool _sessionEnded = false;
   StreamSubscription<AuthState>? _authSubscription;
@@ -90,7 +91,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
         limit: pageSize + 1,
         offset: offset,
       );
-      if (!mounted) return;
+      if (!mounted || _sessionEnded) return;
       setState(() {
         records = result.take(pageSize).toList();
         hasMore = result.length > pageSize;
@@ -125,10 +126,15 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
   Future<void> _submit() async {
     if (saving || _sessionEnded) return;
     final text = description.text.trim();
-    if (relatedId == null || text.isEmpty) {
-      setState(
-        () => error = 'Choose a related record and describe the dispute.',
-      );
+    if (relatedId == null || text.isEmpty || text.runes.length > 4000) {
+      setState(() {
+        _recordError = relatedId == null ? 'Choose the related record.' : null;
+        _descriptionError = text.isEmpty
+            ? 'Describe what happened.'
+            : text.runes.length > 4000
+            ? 'Use 4,000 characters or fewer.'
+            : null;
+      });
       return;
     }
     setState(() {
@@ -229,6 +235,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
               labelText: category == 'recruitment'
                   ? 'Job application'
                   : 'Work assignment',
+              errorText: _recordError,
             ),
             items: [
               for (final row in records)
@@ -239,7 +246,10 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
             ],
             onChanged: saving
                 ? null
-                : (value) => setState(() => relatedId = value),
+                : (value) => setState(() {
+                    relatedId = value;
+                    _recordError = null;
+                  }),
           ),
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
@@ -273,10 +283,16 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
         maxLines: 7,
         maxLength: 4000,
         textInputAction: TextInputAction.newline,
-        decoration: const InputDecoration(
+        onChanged: (_) {
+          if (_descriptionError != null || error != null) {
+            setState(() => _descriptionError = error = null);
+          }
+        },
+        decoration: InputDecoration(
           labelText: 'Describe the dispute',
           hintText: 'Explain what happened and the outcome you are seeking.',
           alignLabelWithHint: true,
+          errorText: _descriptionError,
         ),
       ),
       if (error != null)
@@ -293,6 +309,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
   List<Widget> _actions(BuildContext context) => [
     TextButton(onPressed: saving ? null : _cancel, child: const Text('Cancel')),
     FilledButton.icon(
+      key: const ValueKey('submit-dispute-form'),
       onPressed: saving || loading || (!contextual && records.isEmpty)
           ? null
           : _submit,
@@ -385,7 +402,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
     return AlertDialog(
       title: const Text('Submit dispute'),
       content: SizedBox(
-        width: 660,
+        width: 520,
         child: SingleChildScrollView(child: _form(context)),
       ),
       actions: _actions(context),

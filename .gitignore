@@ -56,13 +56,6 @@ app.*.map.json
 /tmp/
 supabase/.temp/
 # Local backend work records. Review exceptions are listed below.
-/supabase/diagnostics/*
-!/supabase/diagnostics/profile_schema_extension_test.sql
-!/supabase/diagnostics/profile_job_seeker_certification_delete_local_delta_test.sql
-!/supabase/diagnostics/profile_schema_extension_review.md
-/supabase/patches/*
-!/supabase/patches/profile_schema_extension_local.sql
-/supabase/migrations/20261120000100_allow_temporary_job_postings.sql
 
 # Local review output and backup sources. Flutter test sources and fixtures can be tracked.
 .local*

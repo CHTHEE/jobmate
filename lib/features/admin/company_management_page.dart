@@ -44,10 +44,12 @@ class CompanyManagementPage extends StatefulWidget {
     this.scoringSessionSource,
     this.scoringEnabledForTesting,
     this.dialogMode = false,
+    this.readOnly = false,
     this.onCompanyChanged,
   }) : assert(!dialogMode || companyId != null);
   final String? companyId;
   final bool dialogMode;
+  final bool readOnly;
   final VoidCallback? onCompanyChanged;
   final CompanyManagementGateway? gateway;
   final AdminScoringGateway? scoringGateway;
@@ -85,6 +87,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   Object? _visibleDirectoryKey;
   bool _directoryLoadFailed = false;
   bool _loading = false, _loadingMore = false, _detailsLoading = false;
+  bool _detailsRefreshing = false;
   bool _busy = false, _hasMore = false;
   bool _canManageRestrictions = false;
   String? _error;
@@ -175,8 +178,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           _scoringEnabled &&
           _selectedCompanyId != null) {
         unawaited(_loadCompanyReputation(_selectedCompanyId!));
-        unawaited(_loadCompanyActivity(_selectedCompanyId!));
         if (widget.companyId != null) {
+          unawaited(_loadCompanyActivity(_selectedCompanyId!));
           unawaited(_loadCompanyTrust(_selectedCompanyId!));
         }
       }
@@ -255,6 +258,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       _canManageRestrictions = false;
       _hasMore = false;
       _loading = _loadingMore = _detailsLoading = false;
+      _detailsRefreshing = false;
       _error = 'Reopen Company Management with your current account.';
     });
   }
@@ -271,9 +275,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     bool keepDetails = false,
   }) async {
     if (_scoringSessionInvalid) return;
-    if (widget.dialogMode) {
-      final id = widget.companyId;
-      if (id != null) await _loadCompanyDetails(id);
+    if (widget.companyId case final id?) {
+      await _loadCompanyDetails(id);
       return;
     }
     final generation = ++_requestGeneration;
@@ -293,9 +296,6 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       }
     });
     try {
-      // Directory access is read-only for every active Admin. Keep its
-      // initial load independent from optional restriction permissions.
-      final restrictionAccess = _loadRestrictionPermission();
       Future<List<Map<String, dynamic>>> fetch() => _gateway
           .list(
             limit: _pageSize + 1,
@@ -305,9 +305,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
             restrictionStatus: restriction,
           )
           .timeout(const Duration(seconds: 20));
-      final client = widget.gateway == null && widget.companyId == null
-          ? Supabase.instance.client
-          : null;
+      final client = widget.gateway == null ? Supabase.instance.client : null;
       final memory = client == null ? null : workspaceSession(client);
       if (reuseFresh &&
           client != null &&
@@ -340,7 +338,6 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       final companies = rows.take(_pageSize).toList();
       final requested = _selectedCompanyId;
       final selected =
-          widget.companyId ??
           requested ??
           (companies.isEmpty
               ? null
@@ -364,11 +361,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         }
       });
       if (selected != null) {
-        await _loadCompanyDetails(
-          selected,
-          silent: preserveDetails,
-          restrictionAccess: restrictionAccess,
-        );
+        unawaited(_loadCompanyDetails(selected, silent: preserveDetails));
       }
     } catch (error) {
       if (mounted && generation == _requestGeneration) {
@@ -383,29 +376,46 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
             _clearCompanyScoring();
           }
           _error = 'We could not load company information. Please try again.';
-          if (_selectedCompanyId != null && _company == null) {
-            _detailsError =
-                'We could not load company details. Please try again.';
+          if (!_detailsRefreshing) {
+            _detailsLoading = false;
+            if (_selectedCompanyId != null && _company == null) {
+              _detailsError =
+                  'We could not load company details. Please try again.';
+            }
           }
         });
       }
     } finally {
       if (mounted && generation == _requestGeneration) {
-        setState(() {
-          _loading = false;
-          if (_company == null) _detailsLoading = false;
-        });
+        setState(() => _loading = false);
       }
     }
   }
 
   @override
   void refreshOnReturn() {
-    if (widget.dialogMode || widget.gateway != null || _busy) return;
-    if (_companies.length <= _pageSize && widget.companyId == null) {
-      unawaited(_load(reuseFresh: true));
+    if (widget.dialogMode ||
+        widget.gateway != null ||
+        _busy ||
+        _loading ||
+        _loadingMore ||
+        _detailsRefreshing ||
+        (_searchDebounce?.isActive ?? false)) {
+      return;
+    }
+    final key = adminCompanyDirectoryKey(
+      _search,
+      _verificationStatus,
+      _restrictionStatus,
+    );
+    final fresh = workspaceSession(Supabase.instance.client)
+        .peek<List<Map<String, dynamic>>>(key, maxAge: workspaceFreshness);
+    if (_companies.length <= _pageSize &&
+        widget.companyId == null &&
+        (fresh == null || _visibleDirectoryKey != key)) {
+      unawaited(_load(reuseFresh: true, keepDetails: true));
     } else if (_selectedCompanyId case final id?) {
-      unawaited(_loadCompanyDetails(id));
+      unawaited(_loadCompanyDetails(id, silent: _company != null));
     }
   }
 
@@ -475,9 +485,9 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   Future<void> _loadCompanyDetails(
     String companyId, {
     bool silent = false,
-    Future<bool>? restrictionAccess,
   }) async {
     if (_scoringSessionInvalid) return;
+    final fullDetails = widget.companyId != null;
     final generation = ++_detailGeneration;
     bool isCurrent() =>
         mounted &&
@@ -510,6 +520,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     }
 
     setState(() {
+      _detailsRefreshing = true;
       _detailsLoading = !silent;
       _detailsError = null;
       if (!silent) {
@@ -521,11 +532,12 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     });
     try {
       final canManage =
-          await (restrictionAccess ??
-              _gateway.canManageRestrictions().timeout(
-                const Duration(seconds: 10),
-                onTimeout: () => false,
-              ));
+          fullDetails &&
+          !widget.readOnly &&
+          await _gateway.canManageRestrictions().timeout(
+            const Duration(seconds: 10),
+            onTimeout: () => false,
+          );
       if (!isCurrent()) return;
       final Map<String, dynamic> company;
       final List<Map<String, dynamic>> history;
@@ -538,7 +550,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         history = results[1] as List<Map<String, dynamic>>;
       } else {
         if (silent && _canManageRestrictions) setState(discardDetails);
-        company = await _gateway.details(companyId).timeout(timeout);
+        company = await loadProtected(() => _gateway.details(companyId));
         history = [];
       }
       if (!isCurrent()) return;
@@ -550,9 +562,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       });
       if (_scoringEnabled && !silent) {
         unawaited(_loadCompanyReputation(companyId));
-        unawaited(_loadCompanyActivity(companyId));
-        if (widget.companyId != null) unawaited(_loadCompanyTrust(companyId));
-      } else if (widget.companyId != null &&
+        if (fullDetails) {
+          unawaited(_loadCompanyActivity(companyId));
+          unawaited(_loadCompanyTrust(companyId));
+        }
+      } else if (fullDetails &&
           companyTrustReputationEligibilityEnabled &&
           !_trustLoading &&
           !_trustAssessmentBusy) {
@@ -568,8 +582,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         });
       }
     } finally {
-      if (isCurrent()) {
-        setState(() => _detailsLoading = false);
+      if (mounted && generation == _detailGeneration) {
+        setState(() {
+          _detailsRefreshing = false;
+          if (isCurrent()) _detailsLoading = false;
+        });
       }
     }
   }
@@ -718,7 +735,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       }
       var canAssess = false;
       try {
-        canAssess = await gateway.canAssessCompanyTrust();
+        if (!widget.readOnly) canAssess = await gateway.canAssessCompanyTrust();
       } catch (_) {
         // The assessment control stays hidden unless caller authority is
         // positively confirmed by the existing caller-scoped backend RPC.
@@ -828,23 +845,6 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       }
     } finally {
       if (mounted) setState(() => _trustAssessmentBusy = false);
-    }
-  }
-
-  Future<bool> _loadRestrictionPermission() async {
-    try {
-      final canManage = await _gateway.canManageRestrictions().timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => false,
-      );
-      if (mounted && !_scoringSessionInvalid) {
-        setState(() => _canManageRestrictions = canManage);
-      }
-      return canManage;
-    } catch (error) {
-      debugPrint('Company restriction permission lookup failed: $error');
-      if (mounted) setState(() => _canManageRestrictions = false);
-      return false;
     }
   }
 
@@ -1135,9 +1135,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
 
   Widget _emptyCompanyDetails() {
     if (_selectedCompanyId == null) {
-      return const Center(
-        child: Text('Select a company to view its details.'),
-      );
+      return const Center(child: Text('Select a company to view its details.'));
     }
     return Center(
       child: Padding(
@@ -1162,38 +1160,29 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   }
 
   Widget _companyOverview(Map<String, dynamic> item) => Card.outlined(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Overview',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            _info(
-              'Operational status',
-              _status(item['restriction_status']),
-            ),
-            _info(
-              'Verification status',
-              _status(item['verification_status']),
-            ),
-            _info('Description', _value(item['company_description'])),
-            _info('Industry', _value(item['industry'])),
-            _info('Location', _value(item['location'])),
-            _info('Created', _date(item['created_at'])),
-          ],
-        ),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Overview', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          _info('Operational status', _status(item['restriction_status'])),
+          _info('Verification status', _status(item['verification_status'])),
+          _info('Description', _value(item['company_description'])),
+          _info('Industry', _value(item['industry'])),
+          _info('Location', _value(item['location'])),
+          _info('Created', _date(item['created_at'])),
+        ],
       ),
-    );
+    ),
+  );
 
   List<Widget> _companyMembers(Map<String, dynamic> item) {
     final members = (item['members'] as List? ?? const [])
-      .whereType<Map>()
-      .map((m) => Map<String, dynamic>.from(m))
-      .toList();
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m))
+        .toList();
     return [
       if (!_scoringEnabled || _companyActivity == null) ...[
         const SizedBox(height: 16),
@@ -1252,8 +1241,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           const Text('No restriction actions have been recorded.'),
         for (final row in _history)
           OperationalHistoryItem(
-            title:
-                '${_status(row['action'])} · ${_date(row['performed_at'])}',
+            title: '${_status(row['action'])} · ${_date(row['performed_at'])}',
             fields: [
               ('Reason', _value(row['reason'])),
               ('Administrator', _value(row['actor_name'])),
@@ -1262,7 +1250,6 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       ],
     ];
   }
-
 
   Widget _details() {
     final item = _company;
@@ -1297,8 +1284,10 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_value(item['company_name']),
-                style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              _value(item['company_name']),
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
             const SizedBox(height: 4),
             Text(_value(item['industry'])),
           ],
@@ -1370,8 +1359,10 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Company Reputation',
-            style: Theme.of(context).textTheme.titleSmall),
+        Text(
+          'Company Reputation',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
         const SizedBox(height: 4),
         if (_scoringSessionInvalid)
           const Text('Reopen with your current account.')
@@ -1391,9 +1382,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         ] else if (score == null)
           const Text('Company Reputation is unavailable.')
         else ...[
-          Text(score.coreAverage == null
-              ? 'No released core ratings'
-              : '${score.coreAverage!.toStringAsFixed(1)} / 5'),
+          Text(
+            score.coreAverage == null
+                ? 'No released core ratings'
+                : '${score.coreAverage!.toStringAsFixed(1)} / 5',
+          ),
           if (observed && criteria.length >= 3)
             EvaluationRadarChart(
               presentation: RadarChartPresentation.compact,
@@ -1439,7 +1432,10 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   Widget _companyDetailsDialog() {
     final item = _sessionIsCurrent ? _company : null;
     return CompanyDetailsDialog(
-      companyName: item != null ? _value(item['company_name']) : 'Company details',
+      showManagement: !widget.readOnly,
+      companyName: item != null
+          ? _value(item['company_name'])
+          : 'Company details',
       loading: _detailsLoading,
       busy: _busy || _trustAssessmentBusy,
       unavailable: item != null
@@ -1447,23 +1443,29 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           : !_sessionIsCurrent
           ? const Center(child: Text('Reopen with your current account.'))
           : _emptyCompanyDetails(),
-      overview: item == null ? const <Widget>[] : [
-        _companyOverview(item),
-        if (_scoringEnabled) ...[
-          const SizedBox(height: 12),
-          _companyActivitySection(item['created_by']?.toString()),
-        ],
-        ..._companyMembers(item),
-      ],
-      reputation: item == null || !_scoringEnabled ? null : [
-        _companyReputationSection(),
-        const SizedBox(height: 12),
-        _companyTrustSection(),
-      ],
-      management: item == null ? const <Widget>[] : [
-        ..._companyAdministration(item),
-        if (_detailsError != null) _errorPanel(details: true),
-      ],
+      overview: item == null
+          ? const <Widget>[]
+          : [
+              _companyOverview(item),
+              if (_scoringEnabled) ...[
+                const SizedBox(height: 12),
+                _companyActivitySection(item['created_by']?.toString()),
+              ],
+              ..._companyMembers(item),
+            ],
+      reputation: item == null || !_scoringEnabled
+          ? null
+          : [
+              _companyReputationSection(),
+              const SizedBox(height: 12),
+              _companyTrustSection(),
+            ],
+      management: item == null || widget.readOnly
+          ? const <Widget>[]
+          : [
+              ..._companyAdministration(item),
+              if (_detailsError != null) _errorPanel(details: true),
+            ],
     );
   }
 
@@ -1838,56 +1840,57 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   Widget build(BuildContext context) => widget.dialogMode
       ? _companyDetailsDialog()
       : AppWorkspace(
-    title: 'Company Management',
-    titleWidget: const SizedBox.shrink(),
-    path: widget.companyId == null
-        ? AppRoutes.adminCompanies
-        : '${AppRoutes.adminCompanies}/${widget.companyId}',
-    role: 'administrator',
-    focused: widget.companyId != null,
-    backFallback: AppRoutes.adminCompanies,
-    loadingLabel: widget.companyId == null
-        ? (_loading && _visibleDirectoryKey == null
-              ? 'Loading companies'
-              : null)
-        : (_company == null && (_loading || _detailsLoading)
+          title: 'Company Management',
+          titleWidget: const SizedBox.shrink(),
+          path: widget.companyId == null
+              ? AppRoutes.adminCompanies
+              : '${AppRoutes.adminCompanies}/${widget.companyId}',
+          role: 'administrator',
+          focused: widget.companyId != null,
+          backFallback: AppRoutes.adminCompanies,
+          loadingLabel:
+              widget.companyId != null &&
+                  _company == null &&
+                  (_loading || _detailsLoading)
               ? 'Loading company details'
-              : null),
-    loadingLeading: widget.companyId != null
-        ? TextButton.icon(
-            onPressed: () => context.canPop()
-                ? context.pop()
-                : context.go(AppRoutes.adminCompanies),
-            icon: const Icon(Icons.arrow_back),
-            label: const Text('Company directory'),
-          )
-        : null,
-    child: widget.companyId == null
-        ? _directory()
-        : ResponsiveContent(
-            maxWidth: 960,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: () => context.canPop()
-                        ? context.pop()
-                        : context.go(AppRoutes.adminCompanies),
-                    icon: const Icon(Icons.arrow_back),
-                    label: const Text('Company directory'),
+              : null,
+          loadingLeading: widget.companyId != null
+              ? TextButton.icon(
+                  onPressed: () => context.canPop()
+                      ? context.pop()
+                      : context.go(AppRoutes.adminCompanies),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('Company directory'),
+                )
+              : null,
+          child: widget.companyId == null
+              ? _directory()
+              : ResponsiveContent(
+                  maxWidth: 960,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          onPressed: () => context.canPop()
+                              ? context.pop()
+                              : context.go(AppRoutes.adminCompanies),
+                          icon: const Icon(Icons.arrow_back),
+                          label: const Text('Company directory'),
+                        ),
+                      ),
+                      Expanded(
+                        child: _detailsLoading
+                            ? const LoadingStatus(
+                                label: 'Loading company details',
+                              )
+                            : _details(),
+                      ),
+                    ],
                   ),
                 ),
-                Expanded(
-                  child: _detailsLoading
-                      ? const LoadingStatus(label: 'Loading company details')
-                      : _details(),
-                ),
-              ],
-            ),
-          ),
-  );
+        );
 }
 
 class _CompanyTrustAssessmentReasonDialog extends StatefulWidget {

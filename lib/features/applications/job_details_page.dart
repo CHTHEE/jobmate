@@ -79,8 +79,8 @@ class _JobDetailsPageState extends State<JobDetailsPage>
   String? _applyRequestActor;
   String? _submittedId, _submittedActor;
 
-  Future<void> _reload() async {
-    await Future.wait([repo.load(), applications.load()]);
+  Future<void> _reload({bool reuseFresh = false}) async {
+    await Future.wait([repo.load(reuseFresh: reuseFresh), applications.load()]);
   }
 
   void _routeChanged() {
@@ -113,6 +113,8 @@ class _JobDetailsPageState extends State<JobDetailsPage>
     final currentJob = repo.job(job.id);
     if (currentJob == null ||
         _applying ||
+        repo.loading ||
+        repo.error != null ||
         repo.applicationUnavailable(currentJob) != null ||
         applications.loading ||
         !applications.loaded ||
@@ -133,7 +135,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
         gateway: module.createApplicationGateway(),
         checkAvailability: () {
           final current = repo.job(job.id);
-          return current == null
+          return current == null || repo.loading || repo.error != null
               ? 'This job is unavailable. Refresh the job details before applying.'
               : repo.applicationUnavailable(current);
         },
@@ -168,7 +170,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
 
   void refresh() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _reload();
+      if (mounted) _reload(reuseFresh: true);
     });
   }
 
@@ -216,6 +218,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
             : null;
         final applicationId = existing?.id ?? submittedId;
         final checking =
+            repo.loading ||
             applications.loading ||
             (!applications.loaded && applications.error == null);
         final requestedActor = _applyRequestActor;
@@ -223,6 +226,8 @@ class _JobDetailsPageState extends State<JobDetailsPage>
           _applyRequestActor = null;
         } else if (requestedActor != null &&
             repo.loaded &&
+            !repo.loading &&
+            repo.error == null &&
             applications.loaded &&
             requestedActor == applications.source.userId) {
           _applyRequestActor = null;
@@ -259,7 +264,9 @@ class _JobDetailsPageState extends State<JobDetailsPage>
               icon: const Icon(Icons.refresh),
             ),
           ],
-          loadingLabel: repo.loading || (!repo.loaded && repo.error == null)
+          loadingLabel:
+              job == null &&
+                  (repo.loading || (!repo.loaded && repo.error == null))
               ? 'Loading job details'
               : null,
           loadingLeading: TextButton.icon(
@@ -281,7 +288,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
                     label: Text('Back to ${origin.label}'),
                   ),
                 ),
-                if (repo.error != null)
+                if (repo.error != null && job == null)
                   ModuleState(
                     title: 'Unable to load job',
                     message: repo.error!,
@@ -375,6 +382,10 @@ class _JobDetailsPageState extends State<JobDetailsPage>
                                       if (mounted) await applications.load();
                                     },
                               child: const Text('View Application'),
+                            ),
+                          ] else if (repo.error != null) ...[
+                            const Text(
+                              'Unable to verify this job. Refresh before applying.',
                             ),
                           ] else if (applications.error != null) ...[
                             const Text(

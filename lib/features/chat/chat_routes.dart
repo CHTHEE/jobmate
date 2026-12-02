@@ -5,7 +5,11 @@ import '../../shared/navigation/app_page.dart';
 import '../applications/module2_widgets.dart';
 import 'chat_page.dart';
 
-GoRoute chatRoute(String path, {bool employer = false}) {
+GoRoute chatRoute(
+  String path, {
+  bool employer = false,
+  bool administrator = false,
+}) {
   final guards = <LocalKey, Future<bool> Function()>{};
   return GoRoute(
     path: path,
@@ -17,6 +21,7 @@ GoRoute chatRoute(String path, {bool employer = false}) {
         routeKey: state.pageKey,
         guards: guards,
         employer: employer,
+        administrator: administrator,
         conversationId: state.pathParameters['conversationId'],
       ),
     ),
@@ -29,11 +34,12 @@ class _ChatRouteBody extends StatefulWidget {
     required this.routeKey,
     required this.guards,
     required this.employer,
+    required this.administrator,
     this.conversationId,
   });
   final LocalKey routeKey;
   final Map<LocalKey, Future<bool> Function()> guards;
-  final bool employer;
+  final bool employer, administrator;
   final String? conversationId;
   @override
   State<_ChatRouteBody> createState() => _ChatRouteBodyState();
@@ -56,10 +62,15 @@ class _ChatRouteBodyState extends State<_ChatRouteBody> {
 
   @override
   Widget build(BuildContext context) => Module2Gate(
-    role: widget.employer ? 'employer' : 'job_seeker',
+    role: widget.administrator
+        ? 'administrator'
+        : widget.employer
+        ? 'employer'
+        : 'job_seeker',
     child: ChatPage(
       key: _page,
       employer: widget.employer,
+      administrator: widget.administrator,
       conversationId: widget.conversationId,
     ),
   );

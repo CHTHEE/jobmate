@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/ai_service_notice.dart';
 import '../../shared/widgets/app_workspace.dart';
@@ -58,6 +59,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   String? actor;
   bool loadingProfile = true;
   bool failedProfile = false;
+  bool _hasMatchingProfile = false;
   int generation = 0;
   String location = '', type = '', salaryPeriod = '', minimumScore = '0';
   String salaryInput = '';
@@ -73,7 +75,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       unawaited(refresh());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) refresh();
+      if (mounted) unawaited(refresh(reuseFresh: true));
     });
   }
 
@@ -95,30 +97,42 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     super.dispose();
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool reuseFresh = false}) async {
     final userId = jobs.source.userId;
     activateInsights(userId);
     final request = ++generation;
     setState(() {
+      if (actor != userId) {
+        profile = const {};
+        _hasMatchingProfile = false;
+      }
       actor = userId;
-      profile = const {};
       failedProfile = false;
       loadingProfile = userId != null;
     });
     if (userId == null) return;
-    unawaited(jobs.load());
-    unawaited(applications.load());
+    unawaited(jobs.load(reuseFresh: reuseFresh));
+    unawaited(applications.load(reuseFresh: reuseFresh));
     try {
       final data =
           await (widget.loadProfile?.call(userId) ??
               SupabaseJobSeekerProfileRepository(Supabase.instance.client)
                   .load(userId, matchingOnly: true));
       if (mounted && request == generation && jobs.source.userId == userId) {
-        setState(() => profile = data);
+        setState(() {
+          profile = data;
+          _hasMatchingProfile = true;
+        });
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && request == generation && jobs.source.userId == userId) {
-        setState(() => failedProfile = true);
+        setState(() {
+          if (workspaceAccessDenied(error) || error is StateError) {
+            profile = const {};
+            _hasMatchingProfile = false;
+          }
+          failedProfile = true;
+        });
       }
     } finally {
       if (mounted && request == generation) {
@@ -180,12 +194,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     child: ListenableBuilder(
       listenable: sources,
       builder: (context, child) =>
-          loadingProfile || jobs.loading || applications.loading
-          ? const PageLoading(label: 'Loading recommendations')
-          : WorkspaceContent(
-              maxWidth: 1120,
-              child: buildResults(context, child),
-            ),
+          WorkspaceContent(maxWidth: 1120, child: buildResults(context, child)),
     ),
   );
 
@@ -210,6 +219,11 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   );
 
   Widget resultsContent() {
+    if ((loadingProfile && !_hasMatchingProfile) ||
+        (jobs.loading && !jobs.loaded) ||
+        applications.loading) {
+      return const WorkspaceLoadingRows(label: 'Loading recommendations...');
+    }
     if (actor == null ||
         jobs.source.userId != actor ||
         applications.source.userId != actor) {
@@ -224,7 +238,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
         jobs.error ?? 'Please retry.',
       );
     }
-    if (failedProfile) {
+    if (failedProfile && !_hasMatchingProfile) {
       return state(
         'Unable to load your profile',
         'Retry to load your matching information.',
@@ -292,6 +306,13 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (loadingProfile || jobs.loading || applications.loading)
+          const LoadingProgress(label: 'Refreshing recommendations'),
+        if (failedProfile)
+          state(
+            'Unable to refresh your profile',
+            'Retry to refresh matching information.',
+          ),
         if (profile.values.every((rows) => rows.isEmpty) &&
             matches.any(
               (match) =>

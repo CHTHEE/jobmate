@@ -210,7 +210,13 @@ class _QueueEntry {
   String get key => (grouped ? row['entry_key'] : row['dispute_id']) as String;
   String? get groupId => grouped ? row['related_group_id'] as String? : null;
   Iterable<Object?> get categories => row['categories'] as List;
-  String get summary => row['status_summary'] as String;
+  String get summary {
+    final statuses = cases.map((entry) => entry['status']).toSet();
+    return statuses.length == 1
+        ? disputeStatusLabel(statuses.single)
+        : 'Mixed statuses';
+  }
+
   String get date =>
       ((grouped ? row['latest_created_at'] : row['created_at']) as String?) ??
       '';

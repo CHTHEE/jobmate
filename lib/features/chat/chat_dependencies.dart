@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'chat_realtime.dart';
 import 'chat_repository.dart';
 import 'chat_ui_controller.dart';
+import 'mediation_messages.dart';
 import 'chat_pending_store.dart';
 import 'chat_source.dart';
 import 'chat_attachment_models.dart';
@@ -20,14 +21,21 @@ LocalChatPendingStore sharedChatPendingStore(String projectUrl) =>
       ),
     );
 
-ChatRepository authenticatedChatRepository() => ChatRepository(
-  source: SupabaseChatSource(
-    Supabase.instance.client,
-    attachmentsEnabled: chatAttachmentsEnabled,
-  ),
-  pendingStore: sharedChatPendingStore(dotenv.env['SUPABASE_URL']!),
-);
-ChatUiController authenticatedChatUi() => ChatUiController(
-  repository: authenticatedChatRepository(),
-  realtime: SupabaseChatRealtime(Supabase.instance.client),
-);
+ChatRepository authenticatedChatRepository({bool mediationOnly = false}) =>
+    ChatRepository(
+      source: SupabaseChatSource(
+        mediationEnabled: mediationMessagesEnabled,
+        Supabase.instance.client,
+        attachmentsEnabled: chatAttachmentsEnabled && !mediationOnly,
+        mediationOnly: mediationOnly,
+      ),
+      pendingStore: sharedChatPendingStore(dotenv.env['SUPABASE_URL']!),
+    );
+ChatUiController authenticatedChatUi({bool mediationOnly = false}) =>
+    ChatUiController(
+      repository: authenticatedChatRepository(mediationOnly: mediationOnly),
+      realtime: SupabaseChatRealtime(
+        Supabase.instance.client,
+        mediationOnly: mediationOnly,
+      ),
+    );

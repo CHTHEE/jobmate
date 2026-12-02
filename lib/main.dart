@@ -6,10 +6,12 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
+import 'features/admin/admin_accounts_repository.dart';
 import 'features/admin/admin_permissions_page.dart';
 import 'features/admin/admin_users_page.dart';
 import 'features/admin/company_review_page.dart';
 import 'features/admin/company_management_page.dart';
+import 'features/admin/company_management_gateway.dart';
 import 'features/admin/user_reports_page.dart';
 import 'features/admin/job_moderation_page.dart';
 import 'features/admin/invite_admin_page.dart';
@@ -34,6 +36,7 @@ import 'features/work_attendance/company_workers_page.dart';
 import 'features/work_attendance/work_attendance_routes.dart';
 import 'features/work_attendance/work_verification_routes.dart';
 import 'features/chat/chat_routes.dart';
+import 'features/chat/mediation_messages.dart';
 import 'features/chat/debug/chat_runtime_controller.dart';
 import 'features/chat/debug/chat_runtime_page.dart';
 import 'features/location/location_pages.dart';
@@ -391,6 +394,13 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
     chatRoute('${AppRoutes.messages}/:conversationId'),
     chatRoute(AppRoutes.employerMessages, employer: true),
     chatRoute('${AppRoutes.employerMessages}/:conversationId', employer: true),
+    if (mediationMessagesEnabled) ...[
+      chatRoute(AppRoutes.adminMessages, administrator: true),
+      chatRoute(
+        '${AppRoutes.adminMessages}/:conversationId',
+        administrator: true,
+      ),
+    ],
     ...nearbyJobsRoutes(),
     _appRoute(
       AppRoutes.jobLocationDemo,
@@ -565,6 +575,38 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
       .toList();
   final client = Supabase.instance.client;
   final memory = workspaceSession(client);
+  Future<void> prefetchDestination(String path) async {
+    final account = recentWorkspaceAccount(client);
+    if (account?.role != 'administrator' || account?.status != 'active') return;
+    // Only these two directories have small, reusable first-page reads.
+    switch (path) {
+      case AppRoutes.adminUsers:
+        await memory.read(
+          adminUserDirectoryKey(null, null, ''),
+          () => SupabaseAdminAccountsRepository(client).fetchPage(
+            role: null,
+            status: null,
+            search: '',
+            limit: adminUserDirectoryPageSize,
+            offset: 0,
+          ),
+          freshFor: workspaceFreshness,
+        );
+      case AppRoutes.adminCompanies:
+        await memory.read(
+          adminCompanyDirectoryKey('', null, null),
+          () => SupabaseCompanyManagementGateway(client)
+              .list(
+                search: '',
+                limit: adminCompanyDirectoryPageSize + 1,
+                offset: 0,
+              )
+              .timeout(const Duration(seconds: 20)),
+          freshFor: workspaceFreshness,
+        );
+    }
+  }
+
   final branches = workspaceRoutes
       .map(
         (route) => GoRoute(
@@ -620,6 +662,7 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
             path: state.uri.path,
             accountLoader: (force) =>
                 loadWorkspaceAccount(client, reuseFresh: !force),
+            prefetchDestination: prefetchDestination,
             child: shell,
           ),
         ),
@@ -652,6 +695,7 @@ const _retainedWorkspacePaths = {
   AppRoutes.browseJobs,
   AppRoutes.applications,
   AppRoutes.jobPostings,
+  AppRoutes.workers,
   AppRoutes.adminUsers,
   AppRoutes.adminCompanies,
   AppRoutes.adminJobModeration,

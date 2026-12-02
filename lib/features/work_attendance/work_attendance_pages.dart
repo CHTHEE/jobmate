@@ -13,6 +13,7 @@ import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../applications/module2_widgets.dart';
 import '../disputes/dispute_context_action.dart';
+import '../disputes/dispute_gateway.dart';
 import '../disputes/dispute_submission_context.dart';
 import 'work_attendance_models.dart';
 import 'work_attendance_repository.dart';
@@ -31,6 +32,7 @@ class WorkAttendancePage extends StatefulWidget {
     required this.repository,
     this.captureLocation,
     this.closureGateway,
+    this.disputeGateway,
     this.history = false,
   });
 
@@ -39,6 +41,7 @@ class WorkAttendancePage extends StatefulWidget {
   /// Optional GPS provider for tests. Production uses device GPS.
   final Future<WorkAttendanceLocation> Function()? captureLocation;
   final EngagementClosureGateway? closureGateway;
+  final DisputeGateway? disputeGateway;
   final bool history;
 
   @override
@@ -52,6 +55,9 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
   String _period = 'all';
   final Set<String> _expandedApplications = {};
   final _historySearch = TextEditingController();
+  final _closureRefreshTokens = <String, int>{};
+  late final EngagementClosureGateway _defaultClosureGateway =
+      SupabaseEngagementClosureGateway(Supabase.instance.client);
 
   bool _applicationExpanded(String id) => _expandedApplications.contains(id);
 
@@ -82,7 +88,7 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
   EngagementClosureGateway? get _closureGateway =>
       widget.closureGateway ??
       (widget.repository.source is SupabaseWorkAttendanceSource
-          ? SupabaseEngagementClosureGateway(Supabase.instance.client)
+          ? _defaultClosureGateway
           : null);
 
   Future<void> _clock(WorkerWorkAssignment row, bool checkingIn) async {
@@ -267,6 +273,7 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
     _historySearch.clear();
     _period = 'all';
     _expandedApplications.clear();
+    _closureRefreshTokens.clear();
     // The repository clears rows synchronously. Reload after its notification
     // finishes, avoiding nested ChangeNotifier notifications.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -287,6 +294,7 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
       _expandedApplications.clear();
       _historySearch.clear();
       oldWidget.repository.removeListener(_accountChanged);
+      _closureRefreshTokens.clear();
       _attach();
     }
   }
@@ -706,6 +714,11 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
                                     )),
                                     applicationId: shifts.first.applicationId,
                                     worker: true,
+                                    refreshToken:
+                                        _closureRefreshTokens[shifts
+                                            .first
+                                            .applicationId] ??
+                                        0,
                                     shiftSummary:
                                         '${shifts.length} shifts · ${shifts.where((r) => r.verificationStatus == WorkVerificationStatus.verified).length} verified · ${shifts.where((r) => r.resolution?.decision == 'confirmed_absent').length} confirmed absent · ${shifts.where((r) => r.assignmentStatus == WorkAssignmentStatus.cancelled).length} cancelled',
                                     gateway: _closureGateway,
@@ -753,6 +766,17 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
                                               !widget.repository.acting,
                                           onClock: (checkingIn) =>
                                               _clock(assignment, checkingIn),
+                                          onDisputeSubmitted: () async {
+                                            if (!mounted) return;
+                                            setState(() {
+                                              _closureRefreshTokens.update(
+                                                assignment.applicationId,
+                                                (token) => token + 1,
+                                                ifAbsent: () => 1,
+                                              );
+                                            });
+                                          },
+                                          disputeGateway: widget.disputeGateway,
                                         ),
                                 ],
                               ),
@@ -846,10 +870,14 @@ class _AssignmentCard extends StatelessWidget {
     super.key,
     required this.enabled,
     required this.onClock,
+    required this.onDisputeSubmitted,
+    this.disputeGateway,
   });
   final WorkerWorkAssignment assignment;
   final bool enabled;
   final ValueChanged<bool> onClock;
+  final Future<void> Function() onDisputeSubmitted;
+  final DisputeGateway? disputeGateway;
 
   @override
   Widget build(BuildContext context) {
@@ -901,6 +929,8 @@ class _AssignmentCard extends StatelessWidget {
                     DisputeContextAction(
                       role: 'job_seeker',
                       enabled: enabled,
+                      onSubmitted: onDisputeSubmitted,
+                      gateway: disputeGateway,
                       contextData: DisputeSubmissionContext(
                         category: 'work',
                         relatedId: row.assignmentId,

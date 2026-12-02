@@ -48,19 +48,24 @@ class SupabaseCompanyProfileRepository implements CompanyProfileRepository {
 
   @override
   Future<CompanyProfileData> load(String companyId) async {
-    _requireMember(companyId);
-    final specialtyRows = await client
-        .from('company_specialties')
-        .select('specialty_id,specialty')
-        .eq('company_id', companyId)
-        .order('specialty');
-    final certificationRows = await client
-        .from('company_certifications')
-        .select(
-          'certification_id,certification_name,issuer,issued_on,expires_on,document_storage_path,document_mime_type,document_size_bytes',
-        )
-        .eq('company_id', companyId)
-        .order('created_at', ascending: false);
+    final actor = _requireMember(companyId);
+    final [specialtyRows, certificationRows] = await Future.wait([
+      client
+          .from('company_specialties')
+          .select('specialty_id,specialty')
+          .eq('company_id', companyId)
+          .order('specialty'),
+      client
+          .from('company_certifications')
+          .select(
+            'certification_id,certification_name,issuer,issued_on,expires_on,document_storage_path,document_mime_type,document_size_bytes',
+          )
+          .eq('company_id', companyId)
+          .order('created_at', ascending: false),
+    ]);
+    if (_requireMember(companyId) != actor) {
+      throw StateError('Your session changed. Reopen the Company profile.');
+    }
     return {
       'specialties': List<Map<String, dynamic>>.from(specialtyRows),
       'certifications': List<Map<String, dynamic>>.from(certificationRows),
@@ -907,6 +912,7 @@ class _PublicCompanyDialogState extends State<_PublicCompanyDialog> {
   Map<String, dynamic>? profile;
   String? logo;
   String? error;
+  int _loadRequest = 0;
   @override
   void initState() {
     super.initState();
@@ -914,23 +920,39 @@ class _PublicCompanyDialogState extends State<_PublicCompanyDialog> {
   }
 
   Future<void> _load() async {
+    final request = ++_loadRequest;
+    final companyId = widget.companyId;
+    final gateway = repo;
+    final client = gateway is SupabasePublicCompanyProfileRepository
+        ? gateway.client
+        : null;
+    final actor = client?.auth.currentUser?.id;
+    bool current() =>
+        mounted &&
+        request == _loadRequest &&
+        companyId == widget.companyId &&
+        client?.auth.currentUser?.id == actor;
     if (mounted) {
       setState(() {
         profile = null;
+        logo = null;
         error = null;
       });
     }
     try {
-      final value = await repo.load(widget.companyId);
-      final signed = await repo.logoUrl(value['logo_storage_path'] as String?);
-      if (mounted) {
-        setState(() {
-          profile = value;
-          logo = signed;
-        });
+      final value = await gateway.load(companyId);
+      if (!current()) return;
+      setState(() => profile = value);
+      try {
+        final signed = await gateway.logoUrl(
+          value['logo_storage_path'] as String?,
+        );
+        if (current()) setState(() => logo = signed);
+      } catch (_) {
+        // The company profile remains usable if its logo is unavailable.
       }
     } catch (_) {
-      if (mounted) {
+      if (current()) {
         setState(() => error = 'Company profile details are unavailable.');
       }
     }

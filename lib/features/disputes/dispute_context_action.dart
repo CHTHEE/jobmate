@@ -25,28 +25,29 @@ class DisputeContextAction extends StatelessWidget {
   Future<void> _report(BuildContext context) async {
     final activeGateway =
         gateway ?? SupabaseDisputeGateway(Supabase.instance.client);
+    final client = activeGateway is SupabaseDisputeGateway
+        ? activeGateway.client
+        : null;
+    final actor = client?.auth.currentUser?.id;
     final id = await showDisputeSubmitDialog(
       context,
       gateway: activeGateway,
       submissionContext: contextData,
     );
-    if (!context.mounted || id == null) return;
-    await onSubmitted?.call();
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('Dispute submitted successfully.'),
-        action: SnackBarAction(
-          label: 'View dispute',
-          onPressed: () => showDisputeDetailsModal(
-            context,
-            disputeId: id,
-            gateway: activeGateway,
-            role: role,
-          ),
-        ),
+    if (!context.mounted ||
+        id == null ||
+        client?.auth.currentUser?.id != actor) {
+      return;
+    }
+    await Future.wait<void>([
+      showDisputeSubmissionSuccess(
+        context,
+        disputeId: id,
+        gateway: activeGateway,
+        role: role,
       ),
-    );
+      if (onSubmitted case final refresh?) refresh(),
+    ]);
   }
 
   @override

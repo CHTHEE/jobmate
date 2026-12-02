@@ -12,17 +12,21 @@ import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_memory.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../admin/admin_queue_notice.dart';
-import '../admin/admin_record_presentation.dart';
+import '../admin/company_management_page.dart';
+import '../admin/company_management_gateway.dart';
 import '../admin/user_account_details_dialog.dart';
 import '../admin/user_management_gateway.dart';
+import '../chat/mediation_messages.dart';
 import 'admin_dispute_queue_list.dart';
 import 'dispute_gateway.dart';
+import 'dispute_mediation_actions.dart';
 import 'dispute_presentation.dart';
 import 'dispute_submit_dialog.dart';
 
@@ -31,16 +35,33 @@ Future<void> showDisputeDetailsModal(
   required String disputeId,
   required DisputeGateway gateway,
   required String role,
+  bool admin = false,
+  bool structuredFinalization = structuredDisputeFinalizationEnabled,
+  bool relatedCases = relatedCasesEnabled,
+  bool historicalClassification = historicalClassificationEnabled,
+  bool groupedList = groupedDisputeListEnabled,
+  Stream<void>? changes,
+  VoidCallback? onChanged,
+  CompanyManagementGateway? companyGateway,
+  UserManagementGateway? userGateway,
 }) => showDialog<void>(
   context: context,
   builder: (dialogContext) {
     final compact = MediaQuery.sizeOf(dialogContext).width < 600;
     final page = DisputePage(
-      admin: false,
+      admin: admin,
       disputeId: disputeId,
       gateway: gateway,
       role: role,
       embedded: true,
+      structuredFinalization: structuredFinalization,
+      relatedCases: relatedCases,
+      historicalClassification: historicalClassification,
+      groupedList: groupedList,
+      changes: changes,
+      onChanged: onChanged,
+      companyGateway: companyGateway,
+      userGateway: userGateway,
     );
     if (compact) return Dialog.fullscreen(child: page);
     return Dialog(
@@ -55,6 +76,50 @@ Future<void> showDisputeDetailsModal(
   },
 );
 
+Future<void> showDisputeSubmissionSuccess(
+  BuildContext context, {
+  required String disputeId,
+  required DisputeGateway gateway,
+  required String role,
+}) async {
+  final client = gateway is SupabaseDisputeGateway ? gateway.client : null;
+  final actor = client?.auth.currentUser?.id;
+  final open = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      icon: Icon(
+        Icons.check_circle_outline,
+        color: Theme.of(dialogContext).colorScheme.primary,
+      ),
+      title: const Text('Dispute submitted successfully'),
+      content: const Text('Your dispute has been submitted for review.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('Done'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('View dispute'),
+        ),
+      ],
+    ),
+  );
+  if (open != true ||
+      !context.mounted ||
+      client?.auth.currentUser?.id != actor) {
+    return;
+  }
+  await showDisputeDetailsModal(
+    context,
+    disputeId: disputeId,
+    gateway: gateway,
+    role: role,
+  );
+}
+
+enum _CaseSection { overview, evidence, investigation }
+
 class DisputePage extends StatefulWidget {
   const DisputePage({
     super.key,
@@ -67,6 +132,10 @@ class DisputePage extends StatefulWidget {
     this.historicalClassification = historicalClassificationEnabled,
     this.groupedList = groupedDisputeListEnabled,
     this.embedded = false,
+    this.changes,
+    this.onChanged,
+    this.companyGateway,
+    this.userGateway,
   });
   final bool admin;
   final String? disputeId;
@@ -77,13 +146,20 @@ class DisputePage extends StatefulWidget {
   final bool historicalClassification;
   final bool groupedList;
   final bool embedded;
+  final Stream<void>? changes;
+  final VoidCallback? onChanged;
+  final CompanyManagementGateway? companyGateway;
+  final UserManagementGateway? userGateway;
   @override
   State<DisputePage> createState() => _DisputePageState();
 }
 
 class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   static const pageSize = 20;
+  static const _readTimeout = Duration(seconds: 20);
   final TextEditingController _searchController = TextEditingController();
+  Timer? _queueSearchDebounce;
+  int _queueCriteriaRevision = 0;
   final _queueScroll = ScrollController(keepScrollOffset: false);
   late DisputeGateway gateway;
   String role = 'job_seeker';
@@ -118,9 +194,16 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   String? incidentCaseError;
   String? relatedCasesError;
   Timer? _refreshTimer;
+  Timer? _changeDebounce;
   StreamSubscription<AuthState>? _authSubscription;
+  StreamSubscription<void>? _changesSubscription;
+  RealtimeChannel? _changeChannel;
+  Completer<void>? _queuedReconcile;
+  bool _detailsOpen = false;
+  _CaseSection _section = _CaseSection.overview;
   String? _actor;
   bool _loadInFlight = false;
+  bool _showPendingCaseHeader = false;
   bool _reloadAfterLoad = false;
   bool _modalSessionEnded = false;
   String get root =>
@@ -132,7 +215,9 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
     _authSubscription?.cancel();
+    _stopChanges();
     _searchController.dispose();
+    _queueSearchDebounce?.cancel();
     super.dispose();
   }
 
@@ -148,6 +233,8 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       _authSubscription = client.auth.onAuthStateChange.listen((event) {
         final nextActor = event.session?.user.id;
         if (nextActor == _actor) return;
+        _stopChanges();
+        _queueSearchDebounce?.cancel();
         _actor = nextActor;
         _modalSessionEnded = widget.embedded;
         gateway = SupabaseDisputeGateway(client);
@@ -266,8 +353,16 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         oldWidget.groupedList != widget.groupedList ||
         oldWidget.embedded != widget.embedded) {
       if (oldWidget.disputeId != widget.disputeId) {
+        _section = _CaseSection.overview;
         historicalClassificationResult = null;
+        detail = null;
+        history = [];
+        evidence = [];
+        evidenceEvents = [];
+        incidentCase = null;
+        relatedCaseRows = [];
       }
+      _stopChanges();
       if (_loadInFlight) {
         _reloadAfterLoad = true;
       } else {
@@ -276,18 +371,115 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _reconcile() async {
+    if (_loadInFlight) {
+      return (_queuedReconcile ??= Completer<void>()).future;
+    }
+    await _load(quietly: true);
+  }
+
+  void _stopChanges() {
+    _changeDebounce?.cancel();
+    _queuedReconcile?.complete();
+    _queuedReconcile = null;
+    unawaited(_changesSubscription?.cancel());
+    _changesSubscription = null;
+    final channel = _changeChannel;
+    _changeChannel = null;
+    if (channel != null && gateway is SupabaseDisputeGateway) {
+      unawaited(
+        (gateway as SupabaseDisputeGateway).client
+            .removeChannel(channel)
+            .then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
+  }
+
+  void _listenForChanges() {
+    if ((!widget.admin && widget.disputeId == null) ||
+        _changeChannel != null ||
+        _changesSubscription != null) {
+      return;
+    }
+    final actor = _actor;
+    final id = widget.disputeId;
+    final activeGateway = gateway;
+    void invalidate() {
+      if (!mounted ||
+          !identical(gateway, activeGateway) ||
+          actor != _actor ||
+          id != widget.disputeId) {
+        return;
+      }
+      _changeDebounce?.cancel();
+      _changeDebounce = Timer(const Duration(milliseconds: 250), () {
+        if (mounted && WorkspaceBranch.isVisible(context)) {
+          unawaited(_reconcile());
+        }
+      });
+    }
+
+    if (widget.changes case final changes?) {
+      _changesSubscription = changes.listen((_) => invalidate());
+      return;
+    }
+    if (!mediationMessagesEnabled ||
+        activeGateway is! SupabaseDisputeGateway ||
+        actor == null) {
+      return;
+    }
+    final channel = activeGateway.client.channel(
+      'dispute-read-${const Uuid().v4()}',
+    );
+    _changeChannel = channel;
+    // Events only invalidate. Visible records always come from the existing authorized RPCs.
+    for (final event in [
+      PostgresChangeEvent.insert,
+      PostgresChangeEvent.update,
+    ]) {
+      channel.onPostgresChanges(
+        event: event,
+        schema: 'public',
+        table: disputeInvalidationsTable,
+        filter: PostgresChangeFilter(
+          type: PostgresChangeFilterType.eq,
+          column: id == null ? 'kind' : 'scope_id',
+          value: id ?? 'dispute',
+        ),
+        callback: (payload) {
+          if (identical(_changeChannel, channel) &&
+              payload.newRecord['kind'] == 'dispute') {
+            invalidate();
+          }
+        },
+      );
+    }
+    channel.subscribe((status, _) {
+      if (status == RealtimeSubscribeStatus.subscribed &&
+          identical(_changeChannel, channel)) {
+        invalidate();
+      }
+    });
+  }
+
   Future<void> _load({bool quietly = false}) async {
     if (_loadInFlight || _modalSessionEnded) return;
     _loadInFlight = true;
     final gateway = this.gateway;
     final requestedId = widget.disputeId;
     final requestedAdmin = widget.admin;
+    final criteriaRevision = _queueCriteriaRevision;
+    final search = _appliedSearch;
+    final category = categoryFilter;
+    final status = statusFilter;
     bool current() =>
         mounted &&
         identical(gateway, this.gateway) &&
         requestedId == widget.disputeId &&
-        requestedAdmin == widget.admin;
+        requestedAdmin == widget.admin &&
+        criteriaRevision == _queueCriteriaRevision;
     setState(() {
+      _showPendingCaseHeader = false;
       if (!quietly) {
         loading = true;
         error = null;
@@ -297,43 +489,52 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       var nextRole = widget.role;
       var nextStatus = 'active';
       if (nextRole == null || gateway is SupabaseDisputeGateway) {
-        final client = Supabase.instance.client;
+        final client = gateway is SupabaseDisputeGateway
+            ? gateway.client
+            : Supabase.instance.client;
         final id = client.auth.currentUser?.id;
         if (id == null) throw StateError('Sign in to view disputes.');
         final profile = await client
             .from('users')
             .select('role,status')
             .eq('user_id', id)
-            .single();
+            .single()
+            .timeout(_readTimeout);
         if (client.auth.currentUser?.id != id) {
           throw StateError('Your account changed.');
         }
         nextRole = profile['role'] as String;
         nextStatus = profile['status'] as String;
       }
+      if (!current()) return;
       final id = requestedId;
       final useGroupedList = id == null && widget.admin && widget.groupedList;
-      final search = _appliedSearch;
       Future<List<Map<String, dynamic>>> loadGroupedPage(int pageOffset) =>
-          gateway.groupedAdminList(
-            search: search.isEmpty ? null : search,
-            category: categoryFilter,
-            status: statusFilter,
-            limit: pageSize,
-            offset: pageOffset,
-          );
+          gateway
+              .groupedAdminList(
+                search: search.isEmpty ? null : search,
+                category: category,
+                status: status,
+                limit: pageSize,
+                offset: pageOffset,
+              )
+              .timeout(_readTimeout);
       var resolvedOffset = offset;
       var nextRows = id == null
           ? useGroupedList
                 ? await loadGroupedPage(resolvedOffset)
-                : await gateway.list(
-                    widget.admin,
-                    limit: pageSize + 1,
-                    offset: resolvedOffset,
-                  )
+                : await gateway
+                      .list(
+                        requestedAdmin,
+                        limit: pageSize + 1,
+                        offset: resolvedOffset,
+                      )
+                      .timeout(_readTimeout)
           : <Map<String, dynamic>>[];
       if (useGroupedList && nextRows.isEmpty && resolvedOffset > 0) {
+        if (!current()) return;
         final firstPage = await loadGroupedPage(0);
+        if (!current()) return;
         if (firstPage.isEmpty) {
           resolvedOffset = 0;
           nextRows = firstPage;
@@ -352,37 +553,51 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       }
       final nextDetail = id == null
           ? null
-          : await gateway.details(id, widget.admin);
-      final nextHistory = id == null
-          ? <Map<String, dynamic>>[]
-          : await gateway.history(id, widget.admin);
-      final nextEvidence = id == null
-          ? <Map<String, dynamic>>[]
-          : await gateway.evidence(id, widget.admin);
-      final nextEvidenceEvents = id == null
-          ? <Map<String, dynamic>>[]
-          : await gateway.evidenceHistory(id, widget.admin);
-      Map<String, dynamic>? nextIncidentCase;
-      String? nextIncidentCaseError;
-      if (id != null &&
-          widget.admin &&
-          (widget.groupedList ||
-              widget.structuredFinalization ||
-              widget.historicalClassification)) {
-        try {
-          nextIncidentCase = await gateway.incidentCase(id);
-        } catch (_) {
-          nextIncidentCaseError = 'Unable to load the Incident Case.';
+          : await gateway.details(id, requestedAdmin).timeout(_readTimeout);
+      if (!current()) return;
+      final panelRows = <List<Map<String, dynamic>>>[[], [], []];
+      (Map<String, dynamic>?, String?) incident = (null, null);
+      (List<Map<String, dynamic>>, String?) related = ([], null);
+      if (id != null && nextDetail != null) {
+        if (loading || detail == null) {
+          setState(() {
+            detail = nextDetail;
+            role = nextRole!;
+            accountStatus = nextStatus;
+            loading = true;
+            _showPendingCaseHeader = true;
+          });
         }
-      }
-      var nextRelatedCases = <Map<String, dynamic>>[];
-      String? nextRelatedCasesError;
-      if (id != null && widget.admin && widget.relatedCases) {
-        try {
-          nextRelatedCases = await gateway.relatedCases(id);
-        } catch (error) {
-          nextRelatedCasesError = _relatedCaseReadError(error);
+        Future<void> readIncident() async {
+          try {
+            incident = (await gateway.incidentCase(id), null);
+          } catch (_) {
+            incident = (null, 'Unable to load the Incident Case.');
+          }
         }
+
+        Future<void> readRelated() async {
+          try {
+            related = (await gateway.relatedCases(id), null);
+          } catch (error) {
+            related = ([], _relatedCaseReadError(error));
+          }
+        }
+
+        await Future.wait<void>([
+          Future.wait([
+            gateway.history(id, requestedAdmin),
+            gateway.evidence(id, requestedAdmin),
+            gateway.evidenceHistory(id, requestedAdmin),
+          ]).then((panels) => panelRows.setAll(0, panels)),
+          if (requestedAdmin &&
+              (widget.groupedList ||
+                  widget.structuredFinalization ||
+                  widget.historicalClassification ||
+                  mediationMessagesEnabled))
+            readIncident(),
+          if (requestedAdmin && widget.relatedCases) readRelated(),
+        ]).timeout(_readTimeout);
       }
       if (!current()) return;
       setState(() {
@@ -407,14 +622,15 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
             ? resolvedOffset + nextRows.length < totalCount
             : nextRows.length > pageSize;
         detail = nextDetail;
-        history = nextHistory;
-        evidence = nextEvidence;
-        evidenceEvents = nextEvidenceEvents;
-        incidentCase = nextIncidentCase;
-        incidentCaseError = nextIncidentCaseError;
-        relatedCaseRows = nextRelatedCases;
-        relatedCasesError = nextRelatedCasesError;
+        history = panelRows[0];
+        evidence = panelRows[1];
+        evidenceEvents = panelRows[2];
+        incidentCase = incident.$1;
+        incidentCaseError = incident.$2;
+        relatedCaseRows = related.$1;
+        relatedCasesError = related.$2;
       });
+      _listenForChanges();
       if (_isAdminQueue) {
         _rememberQueueView();
         if (_restoreQueueOffset case final savedOffset?) {
@@ -427,8 +643,14 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           });
         }
       }
-    } catch (_) {
+    } catch (failure) {
       if (current()) {
+        final denied =
+            workspaceAccessDenied(failure) ||
+            failure is StateError ||
+            failure is PostgrestException && failure.code == 'P0001';
+        if (denied) _stopChanges();
+        if (quietly && !denied && (rows.isNotEmpty || detail != null)) return;
         setState(() {
           rows = [];
           detail = null;
@@ -444,38 +666,64 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     } finally {
       _loadInFlight = false;
       if (current()) setState(() => loading = false);
-      if (_reloadAfterLoad && mounted) {
+      final queued = _queuedReconcile;
+      _queuedReconcile = null;
+      if (mounted && (_reloadAfterLoad || queued != null)) {
+        final quietly = !_reloadAfterLoad;
         _reloadAfterLoad = false;
-        unawaited(_load());
+        final refresh = _load(quietly: quietly);
+        queued?.complete(refresh);
+        unawaited(refresh);
+      } else {
+        queued?.complete();
       }
     }
   }
 
+  bool _caseCurrent(String id, DisputeGateway source) =>
+      mounted &&
+      !_modalSessionEnded &&
+      id == widget.disputeId &&
+      identical(gateway, source);
+
+  Future<T> _runCaseAction<T>(
+    String id,
+    DisputeGateway source,
+    Future<T> Function() action,
+  ) async {
+    if (!_caseCurrent(id, source)) {
+      throw StateError('Your session or dispute changed.');
+    }
+    final value = await action();
+    if (!_caseCurrent(id, source)) {
+      throw StateError('Your session or dispute changed.');
+    }
+    return value;
+  }
+
   Future<void> _edit({String? action}) async {
+    final activeGateway = gateway;
+    final id = widget.disputeId;
+    bool current() =>
+        mounted &&
+        !_modalSessionEnded &&
+        identical(gateway, activeGateway) &&
+        id == widget.disputeId;
     if (action == null) {
       final disputeId = await showDisputeSubmitDialog(
         context,
-        gateway: gateway,
+        gateway: activeGateway,
       );
-      if (disputeId != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text('Dispute submitted successfully.'),
-            action: widget.admin
-                ? null
-                : SnackBarAction(
-                    label: 'View dispute',
-                    onPressed: () => showDisputeDetailsModal(
-                      context,
-                      disputeId: disputeId,
-                      gateway: gateway,
-                      role: role,
-                    ),
-                  ),
+      if (disputeId != null && mounted && current()) {
+        await Future.wait<void>([
+          showDisputeSubmissionSuccess(
+            context,
+            disputeId: disputeId,
+            gateway: activeGateway,
+            role: role,
           ),
-        );
-        offset = 0;
-        await _load();
+          _reconcile(),
+        ]);
       }
       return;
     }
@@ -491,83 +739,36 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       }
       return;
     }
-    var note = '';
-    var busy = false;
-    String? dialogError;
+    if (id == null) return;
+    final request = history.reversed
+        .where((event) => event['action'] == 'request_information')
+        .firstOrNull;
     final saved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: Text(action.replaceAll('_', ' ')),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _DialogTextField(
-                  enabled: !busy,
-                  maxLines: 4,
-                  maxLength: 2000,
-                  labelText: 'Reason or information',
-                  onChanged: (value) => note = value,
-                ),
-                if (dialogError != null)
-                  Text(
-                    dialogError!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (action != 'investigate' && note.trim().isEmpty) {
-                        update(
-                          () => dialogError = 'Complete the required fields.',
-                        );
-                        return;
-                      }
-                      update(() {
-                        busy = true;
-                        dialogError = null;
-                      });
-                      try {
-                        await gateway.action(
-                          widget.disputeId!,
-                          action,
-                          note.trim(),
-                        );
-                        if (context.mounted) Navigator.pop(context, true);
-                      } catch (_) {
-                        update(() {
-                          busy = false;
-                          dialogError = 'Unable to save. Check the details and try again.';
-                        });
-                      }
-                    },
-              child: Text(busy ? 'Saving…' : 'Confirm'),
-            ),
-          ],
-        ),
+      builder: (_) => _DisputeNoteDialog(
+        action: action,
+        informationRequest: request?['note'] as String?,
+        save: (note) async {
+          if (!current()) throw StateError('Your session or dispute changed.');
+          await activeGateway.action(id, action, note);
+          if (!current()) throw StateError('Your session or dispute changed.');
+        },
       ),
     );
-    if (saved == true && mounted) {
+    if (saved == true && mounted && current()) {
+      widget.onChanged?.call();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Dispute saved.')));
-      await _load();
+      await _reconcile();
     }
   }
 
   String _finalizationError(Object error) {
+    if (error is PostgrestException &&
+        const {'PGRST202', '42883'}.contains(error.code)) {
+      return 'Structured finalization is unavailable on this database. Contact support.';
+    }
     if (error is PostgrestException &&
         const {'42501', '28000'}.contains(error.code)) {
       return 'You are not authorized to finalize this dispute. Refresh and try again.';
@@ -584,6 +785,14 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _finalize(String terminalAction) async {
+    final id = widget.disputeId;
+    final activeGateway = gateway;
+    bool current() =>
+        mounted &&
+        !_modalSessionEnded &&
+        id == widget.disputeId &&
+        identical(gateway, activeGateway);
+    if (id == null) return;
     var reason = '';
     DisputeFindingOutcome? outcome;
     var busy = false;
@@ -595,100 +804,128 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       context: context,
       barrierDismissible: false,
       builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: Text(
-            terminalAction == 'reject'
-                ? 'Reject dispute with finding'
-                : 'Resolve dispute with finding',
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<DisputeFindingOutcome>(
-                  initialValue: outcome,
-                  decoration: const InputDecoration(labelText: 'Final outcome'),
-                  items: [
-                    for (final value in allowedOutcomes)
-                      DropdownMenuItem(value: value, child: Text(value.label)),
-                  ],
-                  onChanged: busy
-                      ? null
-                      : (value) => update(() {
-                          outcome = value;
-                          dialogError = null;
-                        }),
-                ),
-                const SizedBox(height: 12),
-                _DialogTextField(
-                  enabled: !busy,
-                  maxLines: 4,
-                  maxLength: 2000,
-                  labelText: 'Finding reason',
-                  onChanged: (value) => reason = value,
-                ),
-                if (terminalAction == 'reject')
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Rejected cases may only be recorded as no violation or inconclusive.',
-                    ),
-                  ),
-                if (dialogError != null)
-                  Text(
-                    dialogError!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-              ],
+        builder: (context, update) => PopScope(
+          canPop: !busy,
+          child: AlertDialog(
+            constraints: const BoxConstraints(maxWidth: 600, minWidth: 520),
+            title: Text(
+              terminalAction == 'reject'
+                  ? 'Reject dispute with finding'
+                  : 'Resolve dispute with finding',
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      final selectedOutcome = outcome;
-                      if (selectedOutcome == null || reason.trim().isEmpty) {
-                        update(
-                          () => dialogError =
-                              'Select a final outcome and enter a reason.',
-                        );
-                        return;
-                      }
-                      update(() {
-                        busy = true;
-                        dialogError = null;
-                      });
-                      try {
-                        await gateway.finalize(
-                          widget.disputeId!,
-                          selectedOutcome,
-                          reason,
-                          terminalAction,
-                        );
-                        if (context.mounted) Navigator.pop(context, true);
-                      } catch (error) {
-                        if (context.mounted) {
-                          update(() {
-                            busy = false;
-                            dialogError = _finalizationError(error);
-                          });
-                        }
-                      }
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<DisputeFindingOutcome>(
+                    initialValue: outcome,
+                    decoration: const InputDecoration(
+                      labelText: 'Final outcome',
+                    ),
+                    items: [
+                      for (final value in allowedOutcomes)
+                        DropdownMenuItem(
+                          value: value,
+                          child: Text(value.label),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (value) => update(() {
+                            outcome = value;
+                            dialogError = null;
+                          }),
+                  ),
+                  const SizedBox(height: 12),
+                  _DialogTextField(
+                    enabled: !busy,
+                    maxLines: 4,
+                    maxLength: 2000,
+                    labelText: 'Finding reason',
+                    onChanged: (value) {
+                      reason = value;
+                      if (dialogError != null) update(() => dialogError = null);
                     },
-              child: Text(busy ? 'Saving…' : 'Confirm finding'),
+                  ),
+                  if (terminalAction == 'reject')
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Rejected cases may only be recorded as no violation or inconclusive.',
+                      ),
+                    ),
+                  if (dialogError != null)
+                    Text(
+                      dialogError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const ValueKey('submit-dispute-finding'),
+                onPressed: busy
+                    ? null
+                    : () async {
+                        final selectedOutcome = outcome;
+                        if (!current()) {
+                          update(
+                            () => dialogError = 'Your session or dispute changed. Close this dialog.',
+                          );
+                          return;
+                        }
+                        if (selectedOutcome == null || reason.trim().isEmpty) {
+                          update(
+                            () => dialogError =
+                                'Select a final outcome and enter a reason.',
+                          );
+                          return;
+                        }
+                        update(() {
+                          busy = true;
+                          dialogError = null;
+                        });
+                        try {
+                          await activeGateway.finalize(
+                            id,
+                            selectedOutcome,
+                            reason,
+                            terminalAction,
+                          );
+                          if (context.mounted) {
+                            Navigator.pop(context, current());
+                          }
+                        } catch (error) {
+                          if (context.mounted) {
+                            update(() {
+                              busy = false;
+                              dialogError = _finalizationError(error);
+                            });
+                          }
+                        }
+                      },
+                child: Text(
+                  busy
+                      ? 'Saving…'
+                      : terminalAction == 'reject'
+                      ? 'Reject dispute'
+                      : 'Resolve dispute',
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
-    if (saved == true && mounted) {
+    if (saved == true && mounted && current()) {
+      widget.onChanged?.call();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -698,7 +935,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           ),
         ),
       );
-      await _load();
+      await _reconcile();
     }
   }
 
@@ -714,17 +951,19 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _refreshIncidentCase() async {
-    if (incidentBusy || widget.disputeId == null) return;
+    final id = widget.disputeId;
+    final source = gateway;
+    if (incidentBusy || id == null) return;
     setState(() {
       incidentBusy = true;
       incidentCaseError = null;
     });
     try {
-      final currentCase = await gateway.incidentCase(widget.disputeId!);
-      if (!mounted) return;
+      final currentCase = await source.incidentCase(id);
+      if (!_caseCurrent(id, source)) return;
       setState(() => incidentCase = currentCase);
     } catch (_) {
-      if (mounted) {
+      if (_caseCurrent(id, source)) {
         setState(() => incidentCaseError = 'Unable to load the Incident Case.');
       }
     } finally {
@@ -733,9 +972,9 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _manageIncident() async {
-    if (incidentBusy ||
-        widget.disputeId == null ||
-        _incidentManagementLocked(incidentCase)) {
+    final id = widget.disputeId;
+    final source = gateway;
+    if (incidentBusy || id == null || _incidentManagementLocked(incidentCase)) {
       return;
     }
     setState(() => incidentBusy = true);
@@ -745,17 +984,18 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         barrierDismissible: false,
         builder: (_) => _IncidentLinkDialog(
           errorMessage: _incidentLinkError,
-          onSave: (incidentId, reason) => gateway.linkIncident(
-            widget.disputeId!,
-            incidentId: incidentId,
-            reason: reason,
+          onSave: (incidentId, reason) => _runCaseAction(
+            id,
+            source,
+            () =>
+                source.linkIncident(id, incidentId: incidentId, reason: reason),
           ),
         ),
       );
-      if (linkedIncidentId == null || !mounted) return;
+      if (linkedIncidentId == null || !_caseCurrent(id, source)) return;
 
-      final verifiedCase = await gateway.incidentCase(widget.disputeId!);
-      if (!mounted) return;
+      final verifiedCase = await source.incidentCase(id);
+      if (!mounted || !_caseCurrent(id, source)) return;
       if (verifiedCase['incident_id'] != linkedIncidentId) {
         throw StateError('The incident link could not be verified.');
       }
@@ -763,6 +1003,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         incidentCase = verifiedCase;
         incidentCaseError = null;
       });
+      widget.onChanged?.call();
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Incident Case updated.')));
@@ -777,11 +1018,15 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _prepareStructuredFinalization(String action) async {
-    if (terminalBusy || widget.disputeId == null) return;
+    final id = widget.disputeId;
+    final source = gateway;
+    if (terminalBusy || id == null || detail?['status'] != 'investigating') {
+      return;
+    }
     setState(() => terminalBusy = true);
     try {
-      final currentCase = await gateway.incidentCase(widget.disputeId!);
-      if (!mounted) return;
+      final currentCase = await source.incidentCase(id);
+      if (!mounted || !_caseCurrent(id, source)) return;
       final currentIncidentId = currentCase['incident_id'] as String?;
       setState(() {
         incidentCase = currentCase;
@@ -908,7 +1153,9 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _classifyHistoricalFinding() async {
-    if (historicalClassificationBusy || widget.disputeId == null) return;
+    final id = widget.disputeId;
+    final source = gateway;
+    if (historicalClassificationBusy || id == null) return;
     final originalStatus = detail?['status'] as String?;
     if (!const {'resolved', 'rejected'}.contains(originalStatus)) return;
     setState(() => historicalClassificationBusy = true);
@@ -919,20 +1166,20 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         builder: (_) => _HistoricalFindingDialog(
           terminalStatus: originalStatus!,
           errorMessage: _historicalClassificationError,
-          onSave: (outcome, reason) => gateway.classifyHistoricalFinding(
-            widget.disputeId!,
-            outcome,
-            reason,
+          onSave: (outcome, reason) => _runCaseAction(
+            id,
+            source,
+            () => source.classifyHistoricalFinding(id, outcome, reason),
           ),
         ),
       );
-      if (result == null || !mounted) return;
+      if (result == null || !_caseCurrent(id, source)) return;
       if (result['preserved_status'] != originalStatus) {
         throw StateError('Historical classification changed terminal status.');
       }
       historicalClassificationResult = result;
-      await _load();
-      if (!mounted) return;
+      await _reconcile();
+      if (!mounted || !_caseCurrent(id, source)) return;
       if (detail?['status'] != originalStatus) {
         throw StateError('Historical classification changed terminal status.');
       }
@@ -1069,11 +1316,13 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _addRelatedCase() async {
-    if (relatedCasesBusy || widget.disputeId == null) return;
+    final id = widget.disputeId;
+    final source = gateway;
+    if (relatedCasesBusy || id == null) return;
     setState(() => relatedCasesBusy = true);
     List<Map<String, dynamic>> candidates;
     try {
-      candidates = await gateway.relatedCaseCandidates(widget.disputeId!);
+      candidates = await source.relatedCaseCandidates(id);
     } catch (error) {
       if (mounted) {
         setState(() => relatedCasesError = _relatedCaseReadError(error));
@@ -1084,7 +1333,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       if (mounted) setState(() => relatedCasesBusy = false);
       return;
     }
-    if (!mounted) return;
+    if (!mounted || !_caseCurrent(id, source)) return;
     setState(() => relatedCasesBusy = false);
     final linked = await showDialog<bool>(
       context: context,
@@ -1092,14 +1341,19 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       builder: (_) => _AddRelatedCaseDialog(
         candidates: candidates,
         errorMessage: _relatedCaseError,
-        onSave: (incidentId, reason) => gateway.linkRelatedCase(
-          widget.disputeId!,
-          targetIncidentId: incidentId,
-          reason: reason,
+        onSave: (incidentId, reason) => _runCaseAction(
+          id,
+          source,
+          () => source.linkRelatedCase(
+            id,
+            targetIncidentId: incidentId,
+            reason: reason,
+          ),
         ),
       ),
     );
-    if (linked == true && mounted) {
+    if (linked == true && mounted && _caseCurrent(id, source)) {
+      widget.onChanged?.call();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Related Case added.')));
       await _refreshRelatedCases();
@@ -1107,7 +1361,9 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _removeRelatedCase(Map<String, dynamic> related) async {
-    if (relatedCasesBusy || widget.disputeId == null) return;
+    final id = widget.disputeId;
+    final source = gateway;
+    if (relatedCasesBusy || id == null) return;
     final incidentId = related['incident_id'] as String?;
     if (incidentId == null || incidentId.isEmpty) return;
     final removed = await showDialog<bool>(
@@ -1116,14 +1372,19 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       builder: (_) => _RemoveRelatedCaseDialog(
         incidentId: incidentId,
         errorMessage: _relatedCaseError,
-        onSave: (reason) => gateway.removeRelatedCase(
-          widget.disputeId!,
-          targetIncidentId: incidentId,
-          reason: reason,
+        onSave: (reason) => _runCaseAction(
+          id,
+          source,
+          () => source.removeRelatedCase(
+            id,
+            targetIncidentId: incidentId,
+            reason: reason,
+          ),
         ),
       ),
     );
-    if (removed == true && mounted) {
+    if (removed == true && mounted && _caseCurrent(id, source)) {
+      widget.onChanged?.call();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Related Case removed.')));
       await _refreshRelatedCases();
@@ -1200,34 +1461,43 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _uploadEvidence() async {
-    if (evidenceBusy || widget.disputeId == null) return;
+    final id = widget.disputeId;
+    final activeGateway = gateway;
+    bool current() =>
+        mounted &&
+        !_modalSessionEnded &&
+        id == widget.disputeId &&
+        identical(gateway, activeGateway);
+    if (evidenceBusy || id == null) return;
     const types = XTypeGroup(
       label: 'Dispute evidence',
       extensions: ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
       mimeTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
     );
-    final file = await openFile(acceptedTypeGroups: [types]);
-    if (file == null) return;
     setState(() => evidenceBusy = true);
     try {
+      final file = await openFile(acceptedTypeGroups: [types]);
+      if (file == null || !current()) return;
       final bytes = await file.readAsBytes();
-      await gateway.uploadEvidence(
-        widget.disputeId!,
+      if (!current()) return;
+      await activeGateway.uploadEvidence(
+        id,
         const Uuid().v4(),
         file.name,
         bytes,
       );
-      if (!mounted) return;
+      if (!mounted || !current()) return;
+      widget.onChanged?.call();
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Evidence submitted.')));
-      await _load();
+      await _reconcile();
     } on FormatException catch (exception) {
-      if (mounted) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(exception.message)));
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Unable to submit evidence.')),
         );
@@ -1252,22 +1522,49 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     }
   }
 
-  void _applyQueueFilters() {
-    if (_loadInFlight || _modalSessionEnded) return;
+  void _applyQueueFilters({bool filtersChanged = false}) {
+    _queueSearchDebounce?.cancel();
+    if (!mounted || _modalSessionEnded) return;
+    final search = _searchController.text.trim();
+    if (!filtersChanged && search == _appliedSearch) return;
     setState(() {
-      _appliedSearch = _searchController.text.trim();
-      if (widget.groupedList) offset = 0;
+      _appliedSearch = search;
+      if (widget.groupedList) {
+        _queueCriteriaRevision++;
+        offset = 0;
+        _restoreQueueOffset = 0;
+        loading = true;
+        error = null;
+      }
     });
-    if (widget.groupedList) unawaited(_load());
+    if (widget.groupedList) {
+      if (_loadInFlight) {
+        _reloadAfterLoad = true;
+      } else {
+        unawaited(_load());
+      }
+    }
     _rememberQueueView();
   }
 
+  void _queueSearchChanged(String _) {
+    _queueSearchDebounce?.cancel();
+    setState(() {});
+    _queueSearchDebounce = Timer(
+      const Duration(milliseconds: 300),
+      _applyQueueFilters,
+    );
+  }
+
   void _clearQueueFilters() {
+    categoryFilter = null;
+    statusFilter = null;
+    _applyQueueFilters(filtersChanged: true);
+  }
+
+  void _clearQueueSearch() {
     _searchController.clear();
-    setState(() {
-      categoryFilter = null;
-      statusFilter = null;
-    });
+    setState(() {});
     _applyQueueFilters();
   }
 
@@ -1292,113 +1589,112 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
             child: Text(option.value, overflow: TextOverflow.ellipsis),
           ),
       ],
-      onChanged: _loadInFlight
-          ? null
-          : (value) {
-              onChanged(value == '' ? null : value);
-              _applyQueueFilters();
-            },
+      onChanged: (value) {
+        onChanged(value == '' ? null : value);
+        _applyQueueFilters(filtersChanged: true);
+      },
     ),
   );
 
-  Widget _queueControls() => Card.outlined(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _queueControls() => ExpandableFilterBar(
+    search: TextField(
+      controller: _searchController,
+      textInputAction: TextInputAction.search,
+      maxLength: widget.groupedList ? 100 : null,
+      decoration: InputDecoration(
+        labelText: widget.groupedList
+            ? 'Search Dispute, Incident or Related Group ID'
+            : 'Search this page',
+        counterText: '',
+        prefixIcon: const Icon(Icons.search),
+        suffixIcon: _searchController.text.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Clear dispute search',
+                onPressed: _clearQueueSearch,
+                icon: const Icon(Icons.clear),
+              ),
+      ),
+      onChanged: _queueSearchChanged,
+      onSubmitted: (_) => _applyQueueFilters(),
+    ),
+    activeCount: [
+      categoryFilter,
+      statusFilter,
+    ].where((value) => value != null).length,
+    onClear: categoryFilter != null || statusFilter != null
+        ? _clearQueueFilters
+        : null,
+    filters: [
+      _queueFilter(
+        label: 'Dispute type',
+        value: categoryFilter,
+        all: 'All dispute types',
+        options: const {
+          'recruitment': 'Recruitment',
+          'work': 'Work and attendance',
+          'payment': 'Payment',
+        },
+        onChanged: (value) => categoryFilter = value,
+      ),
+      _queueFilter(
+        label: 'Status',
+        value: statusFilter,
+        all: 'All statuses',
+        options: {
+          for (final status in const [
+            'open',
+            'investigating',
+            'pending_information',
+            'resolved',
+            'rejected',
+          ])
+            status: disputeStatusLabel(status),
+        },
+        onChanged: (value) => statusFilter = value,
+      ),
+    ],
+  );
+
+  Widget _queueResultControls(String resultCount) => Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    spacing: 8,
+    runSpacing: 4,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: [
+      Text(resultCount, style: Theme.of(context).textTheme.bodySmall),
+      Wrap(
+        spacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          ExpandableFilterBar(
-            search: TextField(
-              controller: _searchController,
-              textInputAction: TextInputAction.search,
-              maxLength: widget.groupedList ? 100 : null,
-              decoration: InputDecoration(
-                labelText: widget.groupedList
-                    ? 'Search Dispute, Incident or Related Group ID'
-                    : 'Search this page',
-                counterText: '',
-                prefixIcon: const Icon(Icons.search),
+          SizedBox(
+            width: 220,
+            child: DropdownButtonFormField<AdminDisputeSort>(
+              initialValue: _sort,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Sort this page',
+                isDense: true,
               ),
-              onSubmitted: (_) => _applyQueueFilters(),
+              items: [
+                for (final sort in AdminDisputeSort.values)
+                  DropdownMenuItem(value: sort, child: Text(sort.label)),
+              ],
+              onChanged: (sort) {
+                if (sort == null) return;
+                setState(() => _sort = sort);
+                _rememberQueueView();
+              },
             ),
-            activeCount: [
-              categoryFilter,
-              statusFilter,
-            ].where((value) => value != null).length,
-            onClear: _loadInFlight ? null : _clearQueueFilters,
-            filters: [
-              _queueFilter(
-                label: 'Dispute type',
-                value: categoryFilter,
-                all: 'All dispute types',
-                options: const {
-                  'recruitment': 'Recruitment',
-                  'work': 'Work and attendance',
-                  'payment': 'Payment',
-                },
-                onChanged: (value) => categoryFilter = value,
-              ),
-              _queueFilter(
-                label: 'Status',
-                value: statusFilter,
-                all: 'All statuses',
-                options: {
-                  for (final status in const [
-                    'open',
-                    'investigating',
-                    'pending_information',
-                    'resolved',
-                    'rejected',
-                  ])
-                    status: disputeStatusLabel(status),
-                },
-                onChanged: (value) => statusFilter = value,
-              ),
-            ],
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                onPressed: _loadInFlight ? null : _applyQueueFilters,
-                icon: const Icon(Icons.search),
-                label: const Text('Search'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _loadInFlight
-                    ? null
-                    : () => _load(quietly: error == null),
-                icon: const Icon(Icons.refresh),
-                label: const Text('Refresh'),
-              ),
-              SizedBox(
-                width: 240,
-                child: DropdownButtonFormField<AdminDisputeSort>(
-                  initialValue: _sort,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Sort this page',
-                  ),
-                  items: [
-                    for (final sort in AdminDisputeSort.values)
-                      DropdownMenuItem(value: sort, child: Text(sort.label)),
-                  ],
-                  onChanged: (sort) {
-                    if (sort == null) return;
-                    setState(() => _sort = sort);
-                    _rememberQueueView();
-                  },
-                ),
-              ),
-            ],
+          IconButton(
+            tooltip: 'Refresh disputes',
+            onPressed: _loadInFlight ? null : _reconcile,
+            icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-    ),
+    ],
   );
 
   Widget _adminQueue() {
@@ -1426,7 +1722,20 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           description: 'Review submitted cases and track their progress.',
         ),
         _queueControls(),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
+        _queueResultControls(
+          loading
+              ? 'Loading results…'
+              : error != null
+              ? 'Results unavailable'
+              : widget.groupedList && rows.isNotEmpty
+              ? 'Showing rows ${offset + 1}–${offset + rows.length} of '
+                    '$totalCount · $totalDisputeCount disputes in results'
+              : widget.groupedList
+              ? '0 disputes in results'
+              : '${visibleRows.length} ${visibleRows.length == 1 ? 'dispute' : 'disputes'} shown on this page',
+        ),
+        const SizedBox(height: 8),
         if (loading)
           const LoadingProgress(label: 'Loading disputes')
         else if (error != null)
@@ -1446,20 +1755,15 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                   : 'Submitted disputes will appear here.',
               action: filtered
                   ? TextButton(
-                      onPressed: _clearQueueFilters,
+                      onPressed: () {
+                        _searchController.clear();
+                        _clearQueueFilters();
+                      },
                       child: const Text('Reset search and filters'),
                     )
                   : null,
             )
           else ...[
-            Text(
-              widget.groupedList
-                  ? 'Showing rows ${offset + 1}–${offset + rows.length} of '
-                        '$totalCount · $totalDisputeCount disputes in results'
-                  : '${visibleRows.length} disputes shown on this page',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 8),
             AdminDisputeQueueList(
               rows: visibleRows,
               grouped: widget.groupedList,
@@ -1489,18 +1793,32 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   }
 
   Future<void> _openDispute(Map<String, dynamic> row) async {
+    if (_detailsOpen) return;
     final id = row['dispute_id'] as String;
-    if (widget.admin) {
-      context.go('$root/$id');
-      return;
+    final activeGateway = gateway;
+    var changed = false;
+    _detailsOpen = true;
+    try {
+      await showDisputeDetailsModal(
+        context,
+        disputeId: id,
+        gateway: activeGateway,
+        role: role,
+        admin: widget.admin,
+        structuredFinalization: widget.structuredFinalization,
+        relatedCases: widget.relatedCases,
+        historicalClassification: widget.historicalClassification,
+        groupedList: widget.groupedList,
+        onChanged: () => changed = true,
+        companyGateway: widget.companyGateway,
+        userGateway: widget.userGateway,
+      );
+    } finally {
+      _detailsOpen = false;
     }
-    await showDisputeDetailsModal(
-      context,
-      disputeId: id,
-      gateway: gateway,
-      role: role,
-    );
-    if (mounted) await _load(quietly: true);
+    if (mounted && changed && identical(gateway, activeGateway)) {
+      await _reconcile();
+    }
   }
 
   Widget _disputeList() => Card.outlined(
@@ -1509,9 +1827,10 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     child: LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        final actionWidth = 156.0 * scale.clamp(1.0, double.infinity).toDouble();
-        final wide = constraints.maxWidth >= 780 * scale &&
-            constraints.maxWidth >= 780;
+        final actionWidth =
+            156.0 * scale.clamp(1.0, double.infinity).toDouble();
+        final wide =
+            constraints.maxWidth >= 780 * scale && constraints.maxWidth >= 780;
         final theme = Theme.of(context);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1573,7 +1892,10 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       const SizedBox(width: 16),
       Expanded(
         flex: 3,
-        child: Align(alignment: AlignmentDirectional.centerStart, child: status),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: status,
+        ),
       ),
       const SizedBox(width: 12),
       SizedBox(
@@ -1617,9 +1939,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(width: 12),
-        Expanded(
-          child: Text(category, style: theme.textTheme.titleSmall),
-        ),
+        Expanded(child: Text(category, style: theme.textTheme.titleSmall)),
       ],
     );
     return InkWell(
@@ -1671,8 +1991,23 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
               .firstOrNull
         : null;
     final currentIncidentId = incidentCase?['incident_id'] as String?;
+    final tabbed = widget.admin && widget.embedded;
+    final overview = !tabbed || _section == _CaseSection.overview;
+    final investigation = !tabbed || _section == _CaseSection.investigation;
+    final activity = !tabbed || _section == _CaseSection.evidence;
     final workerId = detail?['worker_id'];
+    final companyId = detail?['company_id'];
+    final production = gateway is SupabaseDisputeGateway;
+    final showCompany =
+        companyId is String &&
+        companyId.isNotEmpty &&
+        (production || widget.companyGateway != null);
+    final showWorker =
+        workerId is String &&
+        workerId.isNotEmpty &&
+        (production || widget.userGateway != null);
     final informationEvents = history.where(_isInformationEvent).toList();
+    final latestInformationEvent = informationEvents.lastOrNull;
     final incidentLinked =
         currentIncidentId != null && currentIncidentId.isNotEmpty;
     final structuredFinalizationReady =
@@ -1685,6 +2020,16 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           'pending_information',
         }.contains(status) &&
         (accountStatus == 'active' || status == 'pending_information');
+    final caseHeading = PageHeading(
+      title: disputeCategoryLabel(detail?['category']),
+      description: 'Submitted ${disputeDateTime(detail?['created_at'])}',
+      actions: [DisputeStatusBadge(status)],
+    );
+    final caseDescription = _DisputeSection(
+      title: 'Submitted description',
+      icon: Icons.description_outlined,
+      child: Text('${detail?['description'] ?? ''}'),
+    );
     final pageBody = Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -1695,7 +2040,19 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           child: _isAdminQueue
               ? _adminQueue()
               : loading
-              ? const LoadingStatus(label: 'Loading dispute details')
+              ? _showPendingCaseHeader
+                    ? ListView(
+                        children: [
+                          caseHeading,
+                          const SizedBox(height: 16),
+                          caseDescription,
+                          const SizedBox(height: 16),
+                          const LoadingStatus(
+                            label: 'Loading case history and evidence',
+                          ),
+                        ],
+                      )
+                    : const LoadingStatus(label: 'Loading dispute details')
               : error != null
               ? Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1748,12 +2105,30 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                           ),
                         ),
                     ] else ...[
-                      PageHeading(
-                        title: disputeCategoryLabel(detail?['category']),
-                        description:
-                            'Submitted ${disputeDateTime(detail?['created_at'])}',
-                        actions: [DisputeStatusBadge(status)],
-                      ),
+                      caseHeading,
+                      if (tabbed) ...[
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            for (final (section, label) in const [
+                              (_CaseSection.overview, 'Overview'),
+                              (_CaseSection.evidence, 'Evidence & activity'),
+                              (
+                                _CaseSection.investigation,
+                                'Investigation & resolution',
+                              ),
+                            ])
+                              ChoiceChip(
+                                label: Text(label),
+                                selected: _section == section,
+                                onSelected: (_) =>
+                                    setState(() => _section = section),
+                              ),
+                          ],
+                        ),
+                      ],
                       if (!widget.embedded)
                         Align(
                           alignment: AlignmentDirectional.centerStart,
@@ -1764,32 +2139,42 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                           ),
                         ),
                       const SizedBox(height: 16),
-                      if (widget.admin &&
-                          (detail?['company_id'] != null ||
-                              (widget.gateway == null &&
-                                  workerId is String &&
-                                  workerId.isNotEmpty))) ...[
+                      if (overview &&
+                          widget.admin &&
+                          (showCompany || showWorker)) ...[
                         _DisputeSection(
                           title: 'Involved parties',
                           icon: Icons.people_outline,
                           child: Wrap(
                             spacing: 12,
                             children: [
-                              AdminCompanyLink(
-                                companyId: detail?['company_id'],
-                              ),
-                              if (widget.gateway == null &&
-                                  workerId is String &&
-                                  workerId.isNotEmpty)
+                              if (showCompany)
+                                TextButton.icon(
+                                  onPressed: () => showDialog<void>(
+                                    context: context,
+                                    builder: (_) => CompanyManagementPage(
+                                      companyId: companyId,
+                                      gateway: widget.companyGateway,
+                                      dialogMode: true,
+                                      readOnly: true,
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.business_outlined),
+                                  label: const Text('Open company profile'),
+                                ),
+                              if (showWorker)
                                 TextButton.icon(
                                   onPressed: () => showDialog<void>(
                                     context: context,
                                     builder: (_) => UserAccountDetailsDialog(
                                       userId: workerId,
-                                      gateway: SupabaseUserManagementGateway(
-                                        Supabase.instance.client,
-                                      ),
+                                      gateway:
+                                          widget.userGateway ??
+                                          SupabaseUserManagementGateway(
+                                            Supabase.instance.client,
+                                          ),
                                       canManage: false,
+                                      sectioned: true,
                                     ),
                                   ),
                                   icon: const Icon(Icons.person_outline),
@@ -1800,25 +2185,47 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 16),
                       ],
-                      _DisputeSection(
-                        title: 'Case progress',
-                        icon: Icons.route_outlined,
-                        child: DisputeProgress(
-                          status: status,
-                          history: history,
+                      if (overview) ...[
+                        _DisputeSection(
+                          title: 'Case progress',
+                          icon: Icons.route_outlined,
+                          child: DisputeProgress(
+                            status: status,
+                            history: history,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      _DisputeSection(
-                        title: 'Submitted description',
-                        icon: Icons.description_outlined,
-                        child: Text('${detail?['description'] ?? ''}'),
-                      ),
+                        const SizedBox(height: 16),
+                        caseDescription,
+                      ],
+                      if (tabbed && investigation) ...[
+                        const SizedBox(height: 16),
+                        _DisputeSection(
+                          title: 'Investigation status',
+                          icon: Icons.route_outlined,
+                          child: DisputeProgress(
+                            status: status,
+                            history: history,
+                          ),
+                        ),
+                        if (latestInformationEvent != null) ...[
+                          const SizedBox(height: 12),
+                          _DisputeSection(
+                            title: 'Latest information exchange',
+                            icon: Icons.forum_outlined,
+                            child: DisputeActivityTimeline(
+                              events: [latestInformationEvent],
+                            ),
+                          ),
+                        ],
+                      ],
                       if (widget.admin &&
+                          (overview || investigation) &&
                           const {'open', 'investigating'}.contains(status)) ...[
                         const SizedBox(height: 16),
                         _DisputeSection(
-                          title: 'Administrative actions',
+                          title: investigation && tabbed
+                              ? 'Case actions'
+                              : 'Administrative actions',
                           icon: Icons.rule_outlined,
                           child: Wrap(
                             spacing: 8,
@@ -1836,6 +2243,12 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                                       _edit(action: 'request_information'),
                                   child: const Text('Request information'),
                                 ),
+                                if (tabbed &&
+                                    investigation &&
+                                    !mediationMessagesEnabled)
+                                  const Text(
+                                    'Dispute group chat is unavailable. Use Request information to record a question for the involved parties.',
+                                  ),
                                 if (widget.structuredFinalization) ...[
                                   FilledButton(
                                     onPressed:
@@ -1853,9 +2266,21 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                                         : () => _terminalAction('reject'),
                                     child: const Text('Reject'),
                                   ),
+                                  if (!incidentLinked)
+                                    Text(
+                                      incidentCaseError ?? 'Link an Incident Case in Investigation & resolution before finalizing.',
+                                    ),
+                                  if (tabbed && overview && !incidentLinked)
+                                    TextButton(
+                                      onPressed: () => setState(
+                                        () => _section =
+                                            _CaseSection.investigation,
+                                      ),
+                                      child: const Text('Open Incident Case'),
+                                    ),
                                 ] else
                                   const Text(
-                                    'Resolve and Reject require Structured Finalization to be enabled for this Debug build.',
+                                    'Structured finalization is disabled in this build. Resolve and Reject are unavailable.',
                                   ),
                                 if (terminalBusy)
                                   const Text('Checking incident…'),
@@ -1865,24 +2290,54 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                         ),
                       ],
                       if (widget.admin &&
+                          investigation &&
+                          mediationMessagesEnabled &&
+                          detail != null &&
+                          widget.disputeId != null)
+                        if (gateway case SupabaseDisputeGateway(:final client))
+                          _DisputeSection(
+                            title: 'Group mediation',
+                            icon: Icons.forum_outlined,
+                            child: DisputeMediationActions(
+                              key: ValueKey((
+                                actor: _actor,
+                                dispute: widget.disputeId,
+                                incident: currentIncidentId,
+                                status: status,
+                              )),
+                              client: client,
+                              disputeId: widget.disputeId!,
+                            ),
+                          ),
+                      if (investigation &&
+                          widget.admin &&
                           (widget.groupedList ||
                               widget.structuredFinalization)) ...[
                         const SizedBox(height: 16),
                         _incidentCaseSection(),
                         const SizedBox(height: 12),
                       ],
-                      if (widget.admin &&
+                      if (investigation &&
+                          widget.admin &&
                           widget.historicalClassification &&
                           const {'resolved', 'rejected'}.contains(status)) ...[
                         const SizedBox(height: 4),
                         _historicalFindingSection(),
                         const SizedBox(height: 12),
                       ],
-                      if (widget.admin && widget.relatedCases) ...[
+                      if (investigation &&
+                          widget.admin &&
+                          widget.relatedCases) ...[
                         const SizedBox(height: 4),
                         _relatedCasesSection(),
                         const SizedBox(height: 12),
                       ],
+                      if (widget.admin &&
+                          (overview || investigation) &&
+                          status == 'pending_information')
+                        const Text(
+                          'An involved party must submit the requested information before this case returns to review.',
+                        ),
                       if (!widget.admin && status == 'pending_information')
                         Align(
                           alignment: AlignmentDirectional.centerStart,
@@ -1892,89 +2347,94 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                             child: const Text('Submit information'),
                           ),
                         ),
-                      if (widget.admin && informationEvents.isNotEmpty) ...[
+                      if (activity) ...[
+                        if (informationEvents.isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          _DisputeSection(
+                            title: 'Requests for information',
+                            icon: Icons.help_outline,
+                            child: DisputeActivityTimeline(
+                              events: informationEvents,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 16),
                         _DisputeSection(
-                          title: 'Requests for information',
-                          icon: Icons.help_outline,
+                          title: 'Supporting evidence',
+                          icon: Icons.attach_file,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (evidence.isEmpty)
+                                const Text('No evidence submitted.'),
+                              for (final item in evidence)
+                                OperationalRow(
+                                  leading: Icon(
+                                    item['mime_type'] == 'application/pdf'
+                                        ? Icons.picture_as_pdf_outlined
+                                        : Icons.image_outlined,
+                                    size: 20,
+                                  ),
+                                  title: '${item['original_name']}',
+                                  summary:
+                                      '${_evidenceType(item['mime_type'])} · ${item['size_bytes']} bytes · ${disputeDateTime(item['submitted_at'])}',
+                                  onOpen: () => _openEvidence(
+                                    item['storage_path'] as String,
+                                  ),
+                                ),
+                              if (canAddEvidence)
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: TextButton.icon(
+                                    onPressed: evidenceBusy
+                                        ? null
+                                        : _uploadEvidence,
+                                    icon: const Icon(
+                                      Icons.attach_file,
+                                      size: 20,
+                                    ),
+                                    label: Text(
+                                      evidenceBusy
+                                          ? 'Uploading…'
+                                          : 'Add evidence',
+                                    ),
+                                  ),
+                                ),
+                              if (evidenceEvents.isNotEmpty) ...[
+                                const Divider(),
+                                Text(
+                                  'Evidence submission history',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 8),
+                                DisputeActivityTimeline(
+                                  events: evidenceEvents,
+                                  evidence: true,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        _DisputeSection(
+                          title: widget.admin
+                              ? 'Investigation history'
+                              : 'Dispute history',
+                          icon: Icons.history,
                           child: DisputeActivityTimeline(
-                            events: informationEvents,
+                            events: widget.admin
+                                ? history
+                                      .where(
+                                        (event) =>
+                                            !_isInformationEvent(event) &&
+                                            !identical(event, decision),
+                                      )
+                                      .toList()
+                                : history,
                           ),
                         ),
                       ],
-                      const SizedBox(height: 16),
-                      _DisputeSection(
-                        title: 'Supporting evidence',
-                        icon: Icons.attach_file,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (evidence.isEmpty)
-                              const Text('No evidence submitted.'),
-                            for (final item in evidence)
-                              OperationalRow(
-                                leading: Icon(
-                                  item['mime_type'] == 'application/pdf'
-                                      ? Icons.picture_as_pdf_outlined
-                                      : Icons.image_outlined,
-                                  size: 20,
-                                ),
-                                title: '${item['original_name']}',
-                                summary:
-                                    '${_evidenceType(item['mime_type'])} · ${item['size_bytes']} bytes · ${disputeDateTime(item['submitted_at'])}',
-                                onOpen: () => _openEvidence(
-                                  item['storage_path'] as String,
-                                ),
-                              ),
-                            if (canAddEvidence)
-                              Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: TextButton.icon(
-                                  onPressed: evidenceBusy
-                                      ? null
-                                      : _uploadEvidence,
-                                  icon: const Icon(Icons.attach_file, size: 20),
-                                  label: Text(
-                                    evidenceBusy
-                                        ? 'Uploading…'
-                                        : 'Add evidence',
-                                  ),
-                                ),
-                              ),
-                            if (evidenceEvents.isNotEmpty) ...[
-                              const Divider(),
-                              Text(
-                                'Evidence submission history',
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                              const SizedBox(height: 8),
-                              DisputeActivityTimeline(
-                                events: evidenceEvents,
-                                evidence: true,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _DisputeSection(
-                        title: widget.admin
-                            ? 'Investigation history'
-                            : 'Dispute history',
-                        icon: Icons.history,
-                        child: DisputeActivityTimeline(
-                          events: widget.admin
-                              ? history
-                                    .where(
-                                      (event) =>
-                                          !_isInformationEvent(event) &&
-                                          !identical(event, decision),
-                                    )
-                                    .toList()
-                              : history,
-                        ),
-                      ),
-                      if (terminal) ...[
+                      if (investigation && terminal) ...[
                         const SizedBox(height: 16),
                         _DisputeSection(
                           title: 'Resolution details',
@@ -2004,14 +2464,25 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         child: SafeArea(
           child: Column(
             children: [
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: IconButton(
-                  tooltip: 'Close dispute details',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(24, 8, 12, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Dispute details',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close dispute details',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
                 ),
               ),
+              const Divider(height: 1),
               Expanded(child: pageBody),
             ],
           ),
@@ -2139,6 +2610,7 @@ class _IncidentLinkDialogState extends State<_IncidentLinkDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    constraints: const BoxConstraints(minWidth: 520, maxWidth: 600),
     title: const Text('Manage Incident Case'),
     content: SingleChildScrollView(
       child: Column(
@@ -2293,6 +2765,7 @@ class _HistoricalFindingDialogState extends State<_HistoricalFindingDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    constraints: const BoxConstraints(minWidth: 520, maxWidth: 600),
     title: const Text('Review Historical Finding'),
     content: SingleChildScrollView(
       child: Column(
@@ -2389,6 +2862,7 @@ class _AddRelatedCaseDialogState extends State<_AddRelatedCaseDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    constraints: const BoxConstraints(minWidth: 520, maxWidth: 600),
     title: const Text('Add Related Case'),
     content: SingleChildScrollView(
       child: Column(
@@ -2489,6 +2963,7 @@ class _RemoveRelatedCaseDialogState extends State<_RemoveRelatedCaseDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    constraints: const BoxConstraints(minWidth: 520, maxWidth: 600),
     title: const Text('Remove Related Case'),
     content: SingleChildScrollView(
       child: Column(
@@ -2522,6 +2997,143 @@ class _RemoveRelatedCaseDialogState extends State<_RemoveRelatedCaseDialog> {
       ),
     ],
   );
+}
+
+class _DisputeNoteDialog extends StatefulWidget {
+  const _DisputeNoteDialog({
+    required this.action,
+    required this.save,
+    this.informationRequest,
+  });
+  final String action;
+  final Future<void> Function(String) save;
+  final String? informationRequest;
+
+  @override
+  State<_DisputeNoteDialog> createState() => _DisputeNoteDialogState();
+}
+
+class _DisputeNoteDialogState extends State<_DisputeNoteDialog> {
+  final _note = TextEditingController();
+  bool _busy = false;
+  String? _validationError, _serverError;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    final note = _note.text.trim();
+    if (widget.action != 'investigate' && note.isEmpty) {
+      setState(() => _validationError = 'Enter the required information.');
+      return;
+    }
+    if (note.runes.length > 2000) {
+      setState(() => _validationError = 'Use 2,000 characters or fewer.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _validationError = _serverError = null;
+    });
+    try {
+      await widget.save(note);
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _serverError =
+            error is StateError ||
+                error is PostgrestException &&
+                    const {'42501', '28000'}.contains(error.code)
+            ? 'Access changed. Close this dialog and reopen the dispute.'
+            : 'Could not save this action. Check the current dispute and try again.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (title, label, submit) = switch (widget.action) {
+      'investigate' => (
+        'Start investigation',
+        'Investigation note (optional)',
+        'Start investigation',
+      ),
+      'request_information' => (
+        'Request information',
+        'Information needed',
+        'Send request',
+      ),
+      _ => (
+        'Submit requested information',
+        'Your response',
+        'Submit information',
+      ),
+    };
+    final request = widget.informationRequest?.trim();
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: Text(title),
+        scrollable: true,
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.action == 'respond_information' &&
+                  request != null &&
+                  request.isNotEmpty) ...[
+                Text(
+                  'What was requested',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                Text(request),
+                const SizedBox(height: 16),
+              ],
+              TextField(
+                controller: _note,
+                enabled: !_busy,
+                minLines: 3,
+                maxLines: 6,
+                maxLength: 2000,
+                onChanged: (_) {
+                  if (_validationError != null || _serverError != null) {
+                    setState(() => _validationError = _serverError = null);
+                  }
+                },
+                decoration: InputDecoration(
+                  labelText: label,
+                  errorText: _validationError,
+                ),
+              ),
+              if (_serverError != null)
+                Text(
+                  _serverError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _busy ? null : _submit,
+            child: Text(_busy ? 'Saving…' : submit),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _DialogTextField extends StatefulWidget {

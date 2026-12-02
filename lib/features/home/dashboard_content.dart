@@ -18,6 +18,7 @@ class DashboardContent extends StatelessWidget {
     required this.onVerification,
     this.company,
     this.companyError,
+    this.refreshingAccount = false,
     this.memberRole = '',
     this.onRetry,
     this.jobPostings,
@@ -30,6 +31,7 @@ class DashboardContent extends StatelessWidget {
   final String email;
   final String memberRole;
   final String? companyError;
+  final bool refreshingAccount;
   final VoidCallback onProfile;
   final VoidCallback onCompany;
   final VoidCallback onVerification;
@@ -51,6 +53,7 @@ class DashboardContent extends StatelessWidget {
         phone: (profile['phone_num'] as String? ?? '').trim(),
         photo: photo,
         onProfile: onProfile,
+        refreshingProfile: refreshingAccount,
         client: profile['status'] == 'active' ? seekerClient : null,
       );
     }
@@ -67,6 +70,7 @@ class DashboardContent extends StatelessWidget {
         email: email,
         company: company,
         companyError: companyError,
+        checkingCompanyContext: refreshingAccount,
         memberRole: memberRole,
         client: employerClient,
         initialPostings: jobPostings,

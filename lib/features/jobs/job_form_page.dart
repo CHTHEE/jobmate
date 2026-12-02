@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/auth_style.dart';
@@ -78,13 +79,13 @@ class JobFormPageState extends State<JobFormPage> {
   };
   JobAccess? access;
   bool get _creating => widget.jobId == null;
-  late final String? _createActor;
+  late final String? _formActor;
   StreamSubscription<AuthState>? _authChanges;
   bool _accountChanged = false;
-  bool get _sameCreateActor =>
-      !_accountChanged && repo.client.auth.currentUser?.id == _createActor;
+  bool get _sameFormActor =>
+      !_accountChanged && repo.client.auth.currentUser?.id == _formActor;
   bool get _accessReady =>
-      !loading && access?.allowed == true && (!_creating || _sameCreateActor);
+      !loading && access?.allowed == true && _sameFormActor;
   String? _createAccessError;
   String? _verifiedCompanyId;
   String? error;
@@ -252,18 +253,18 @@ class JobFormPageState extends State<JobFormPage> {
   void initState() {
     super.initState();
     jobId = widget.jobId;
+    _formActor = repo.client.auth.currentUser?.id;
+    _authChanges = repo.client.auth.onAuthStateChange.listen((_) {
+      if (!mounted || _accountChanged || _sameFormActor) return;
+      setState(() {
+        _accountChanged = true;
+        access = null;
+        loading = false;
+      });
+    });
     if (_creating) {
       fields['vacancies']!.text = '1';
       _savedSnapshot = _snapshot;
-      _createActor = repo.client.auth.currentUser?.id;
-      _authChanges = repo.client.auth.onAuthStateChange.listen((_) {
-        if (!mounted || _accountChanged || _sameCreateActor) return;
-        setState(() {
-          _accountChanged = true;
-          access = null;
-          loading = false;
-        });
-      });
       _loadCreateAccess();
     } else {
       load();
@@ -282,7 +283,7 @@ class JobFormPageState extends State<JobFormPage> {
   Future<void> _retryCreateAccess() async {
     if (loading ||
         busy ||
-        !_sameCreateActor ||
+        !_sameFormActor ||
         (_createAccessError == null && error == null)) {
       return;
     }
@@ -300,7 +301,7 @@ class JobFormPageState extends State<JobFormPage> {
     try {
       result = await repo.loadAccess(includeLogo: false);
     } catch (failure) {
-      if (!mounted || !_sameCreateActor) return;
+      if (!mounted || !_sameFormActor) return;
       setState(() {
         loading = false;
         if (failure is AuthException) {
@@ -313,7 +314,7 @@ class JobFormPageState extends State<JobFormPage> {
       });
       return;
     }
-    if (!mounted || !_sameCreateActor) return;
+    if (!mounted || !_sameFormActor) return;
     final companyId = result.company?['company_id']?.toString();
     if (result.allowed &&
         (companyId == null ||
@@ -329,12 +330,19 @@ class JobFormPageState extends State<JobFormPage> {
       loading = false;
       if (result.allowed) _verifiedCompanyId = companyId;
     });
+    unawaited(_loadOptionalLogo(result));
+  }
+
+  Future<void> _loadOptionalLogo(JobAccess result) async {
     if (!result.allowed || result.logo != null) return;
+    final memory = workspaceSession(repo.client);
+    final revision = memory.revision;
     try {
       final logo = await repo.loadAccessLogo(result);
       if (logo == null ||
           !mounted ||
-          !_sameCreateActor ||
+          !_sameFormActor ||
+          revision != memory.revision ||
           !identical(access, result)) {
         return;
       }
@@ -345,15 +353,30 @@ class JobFormPageState extends State<JobFormPage> {
   }
 
   Future<void> load() async {
+    if (!_sameFormActor) return;
     setState(() {
       loading = true;
+      access = null;
       error = null;
     });
     try {
-      final result = await repo.loadAccess();
+      final memory = workspaceSession(repo.client);
+      final revision = memory.revision;
+      final result = await repo.loadAccess(includeLogo: false);
+      if (!mounted || !_sameFormActor) return;
+      if (revision != memory.revision) {
+        throw StateError('Your workspace changed. Reopen the job form.');
+      }
       Map<String, dynamic>? job;
       if (result.allowed && jobId != null) {
-        job = (await repo.list(result.company!['company_id'].toString()))
+        final companyId = result.company!['company_id'].toString();
+        final postings = memory.actorId == null
+            ? await repo.list(companyId)
+            : await memory.read(
+                employerPostingsKey(companyId),
+                () => repo.list(companyId),
+              );
+        job = postings
             .where((j) => j['job_id'].toString() == jobId)
             .firstOrNull;
         if (job == null) {
@@ -362,7 +385,10 @@ class JobFormPageState extends State<JobFormPage> {
           );
         }
       }
-      if (!mounted) return;
+      if (!mounted || !_sameFormActor) return;
+      if (revision != memory.revision) {
+        throw StateError('Your workspace changed. Reopen the job form.');
+      }
       access = result;
       if (job != null) {
         aiAssisted = job['ai_assisted'] == true;
@@ -384,11 +410,14 @@ class JobFormPageState extends State<JobFormPage> {
         fields['vacancies']!.text = '1';
       }
     } catch (e) {
+      if (!_sameFormActor) return;
       error = jobError(e);
     }
     if (mounted) {
       _savedSnapshot = _snapshot;
       setState(() => loading = false);
+      final result = access;
+      if (result != null) unawaited(_loadOptionalLogo(result));
     }
   }
 
@@ -524,7 +553,7 @@ class JobFormPageState extends State<JobFormPage> {
             ? access!.company!['company_id'].toString()
             : null,
       );
-      if (!mounted || (_creating && !_sameCreateActor)) return;
+      if (!mounted || !_sameFormActor) return;
       setState(() {
         jobId = saved['job_id'].toString();
         status = saved['status'] as String;
@@ -1008,10 +1037,7 @@ class JobFormPageState extends State<JobFormPage> {
         ),
       );
       _salaryChangePending = false;
-      if (!mounted ||
-          confirmed != true ||
-          busy ||
-          (_creating && !_sameCreateActor)) {
+      if (!mounted || confirmed != true || busy || !_sameFormActor) {
         return;
       }
     }
@@ -1165,7 +1191,7 @@ class JobFormPageState extends State<JobFormPage> {
   }
 
   bool get _showCreateDraft =>
-      _creating && _sameCreateActor && (loading || _createAccessError != null);
+      _creating && _sameFormActor && (loading || _createAccessError != null);
 
   bool get _showActions => _accessReady || _showCreateDraft;
 
@@ -1329,14 +1355,13 @@ class JobFormPageState extends State<JobFormPage> {
         child: const Text('Reload'),
       ),
     ],
-    if ((_creating && !_sameCreateActor) ||
-        (access != null && !access!.allowed))
+    if (!_sameFormActor || (access != null && !access!.allowed))
       WorkspaceCard(
         title: 'Job creation unavailable',
         child: Column(
           children: [
             Text(
-              _creating && !_sameCreateActor
+              !_sameFormActor
                   ? 'Your account changed. Reopen the job form.'
                   : access!.message!,
             ),

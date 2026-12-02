@@ -14,6 +14,7 @@ import '../../shared/widgets/responsive_layout.dart';
 import 'admin_queue_notice.dart';
 import 'admin_record_presentation.dart';
 import 'user_reports_gateway.dart';
+import '../../shared/navigation/workspace_session.dart';
 
 enum _ReportQueueOrder {
   queue('Queue order'),
@@ -56,6 +57,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
   String _category = 'account_safety';
   bool _targetCompanies = false, _targetLoading = false;
   int _targetSearchGeneration = 0;
+  int _readGeneration = 0;
   int _offset = 0;
   int? _loadedOffset;
   String? _queueStatus, _queueCategory;
@@ -123,18 +125,38 @@ class _UserReportsPageState extends State<UserReportsPage> {
   }
 
   Future<void> _load() async {
+    final request = ++_readGeneration;
+    final reportId = widget.reportId;
+    final admin = widget.admin;
+    final client = _gateway is SupabaseUserReportsGateway
+        ? _gateway.client
+        : null;
+    final memory = client == null ? null : workspaceSession(client);
+    final revision = memory?.revision;
+    final actor = client?.auth.currentUser?.id;
+    bool current() =>
+        mounted &&
+        request == _readGeneration &&
+        reportId == widget.reportId &&
+        admin == widget.admin &&
+        memory?.revision == revision &&
+        client?.auth.currentUser?.id == actor;
     setState(() {
       _loading = true;
       _error = null;
+      if (reportId != null) {
+        _report = null;
+        _history = [];
+      }
     });
     try {
-      if (widget.reportId == null) {
+      if (reportId == null) {
         final rows = await _gateway.list(
-          admin: widget.admin,
+          admin: admin,
           limit: _pageSize + 1,
           offset: _offset,
         );
-        if (!mounted) {
+        if (!current()) {
           return;
         }
         setState(() {
@@ -145,24 +167,25 @@ class _UserReportsPageState extends State<UserReportsPage> {
           _history = [];
         });
       } else {
-        final result = await Future.wait([
-          _gateway.details(widget.reportId!),
-          _gateway.history(widget.reportId!),
+        await Future.wait<void>([
+          _gateway.details(reportId).then((report) {
+            if (current()) setState(() => _report = report);
+          }),
+          _gateway.history(reportId).then((history) {
+            if (current()) setState(() => _history = history);
+          }),
         ]);
-        if (!mounted) {
-          return;
-        }
-        setState(() {
-          _report = result[0] as Map<String, dynamic>;
-          _history = result[1] as List<Map<String, dynamic>>;
-        });
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => _error = 'We could not load reports. Please try again.');
+      if (current()) {
+        setState(() {
+          _report = null;
+          _history = [];
+          _error = 'We could not load reports. Please try again.';
+        });
       }
     } finally {
-      if (mounted) {
+      if (current()) {
         setState(() => _loading = false);
       }
     }
@@ -880,6 +903,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
       );
     }
     final status = report['status']?.toString() ?? '';
+    final canAct = !_loading && !_busy;
     return ResponsiveContent(
       maxWidth: 900,
       child: ListView(
@@ -920,18 +944,18 @@ class _UserReportsPageState extends State<UserReportsPage> {
           const SizedBox(height: 12),
           if (status == 'information_requested' && !widget.admin)
             OutlinedButton.icon(
-              onPressed: _busy ? null : () => _act('respond_information'),
+              onPressed: canAct ? () => _act('respond_information') : null,
               icon: const Icon(Icons.reply),
               label: const Text('Respond to information request'),
             ),
           if (widget.admin && status == 'open')
             FilledButton(
-              onPressed: _busy ? null : () => _act('investigate'),
+              onPressed: canAct ? () => _act('investigate') : null,
               child: const Text('Start investigation'),
             ),
           if (widget.admin && status == 'investigating')
             OutlinedButton(
-              onPressed: _busy ? null : () => _act('request_information'),
+              onPressed: canAct ? () => _act('request_information') : null,
               child: const Text('Request information'),
             ),
           if (widget.admin &&
@@ -945,11 +969,11 @@ class _UserReportsPageState extends State<UserReportsPage> {
               runSpacing: 8,
               children: [
                 FilledButton(
-                  onPressed: _busy ? null : () => _act('resolve'),
+                  onPressed: canAct ? () => _act('resolve') : null,
                   child: const Text('Resolve'),
                 ),
                 OutlinedButton(
-                  onPressed: _busy ? null : () => _act('dismiss'),
+                  onPressed: canAct ? () => _act('dismiss') : null,
                   child: const Text('Dismiss'),
                 ),
               ],
@@ -960,7 +984,10 @@ class _UserReportsPageState extends State<UserReportsPage> {
             'Status history',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
-          if (_history.isEmpty) const Text('No history available.'),
+          if (_loading && _history.isEmpty)
+            const LoadingStatus(label: 'Loading status history')
+          else if (_history.isEmpty)
+            const Text('No history available.'),
           for (final event in _history)
             OperationalHistoryItem(
               title:
@@ -992,7 +1019,8 @@ class _UserReportsPageState extends State<UserReportsPage> {
       title: widget.admin ? 'User Reports' : 'My Reports',
       path: path,
       role: role,
-      loadingLabel: _loading && _rows.isEmpty && _loadedOffset == null
+      loadingLabel:
+          _loading && _report == null && _rows.isEmpty && _loadedOffset == null
           ? 'Loading reports'
           : null,
       child: widget.reportId != null

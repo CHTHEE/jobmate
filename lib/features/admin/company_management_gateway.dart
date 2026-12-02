@@ -60,11 +60,7 @@ class SupabaseCompanyManagementGateway implements CompanyManagementGateway {
     final actorId = client.auth.currentUser?.id;
     if (actorId == null) return false;
     try {
-      final profile = await client
-          .from('administrator_profiles')
-          .select('*')
-          .eq('user_id', actorId)
-          .maybeSingle();
+      final profile = await loadWorkspaceAdminProfile(client, actorId);
       if (client.auth.currentUser?.id != actorId) return false;
       final allowed = profile?['can_manage_company_restrictions'] == true ||
           profile?['can_manage_admin_permissions'] == true;

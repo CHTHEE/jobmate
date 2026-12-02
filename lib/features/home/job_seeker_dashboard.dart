@@ -72,6 +72,7 @@ class JobSeekerDashboard extends StatefulWidget {
     required this.phone,
     required this.photo,
     required this.onProfile,
+    this.refreshingProfile = false,
     this.client,
     this.createData,
     this.now,
@@ -79,6 +80,7 @@ class JobSeekerDashboard extends StatefulWidget {
 
   final String name, email, phone, photo;
   final VoidCallback onProfile;
+  final bool refreshingProfile;
   final SupabaseClient? client;
   final JobSeekerDashboardData Function()? createData;
   final DateTime Function()? now;
@@ -117,6 +119,14 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
     unawaited(_loadRecommendations(reuseFresh: true));
     _loadWork();
     _loadReputation();
+  }
+
+  @override
+  void didUpdateWidget(covariant JobSeekerDashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshingProfile && !widget.refreshingProfile) {
+      unawaited(_loadRecommendations(reuseFresh: true));
+    }
   }
 
   bool get _current =>

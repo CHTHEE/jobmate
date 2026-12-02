@@ -520,6 +520,7 @@ class WorkspaceSidebarHost extends StatefulWidget {
     required this.path,
     required this.child,
     this.accountLoader,
+    this.prefetchDestination,
     this.webChromeForTesting,
   });
 
@@ -527,6 +528,7 @@ class WorkspaceSidebarHost extends StatefulWidget {
   final String path;
   final Widget child;
   final Future<WorkspaceAccount?> Function(bool force)? accountLoader;
+  final Future<void> Function(String path)? prefetchDestination;
   @visibleForTesting
   final bool? webChromeForTesting;
 
@@ -551,6 +553,7 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
   bool _homeReady = false;
   int _request = 0;
   bool _accountReading = false;
+  bool _prefetching = false;
   DateTime? _accountCheckedAt;
   late int _sessionRevision;
   late final AppLifecycleListener _lifecycle;
@@ -666,6 +669,26 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
     }
   }
 
+  Future<void> _prefetch(String path) async {
+    final prefetch = widget.prefetchDestination;
+    if (prefetch == null ||
+        _prefetching ||
+        path == widget.path ||
+        _pagePath != widget.path ||
+        _page?.loadingLabel != null ||
+        _page?.navigationLocked == true) {
+      return;
+    }
+    _prefetching = true;
+    try {
+      await prefetch(path);
+    } catch (_) {
+      // The destination owns its foreground error and retry state.
+    } finally {
+      _prefetching = false;
+    }
+  }
+
   @override
   void dispose() {
     widget.memory.removeListener(_memoryChanged);
@@ -731,6 +754,7 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
                 locked: locked,
                 staticSections: true,
                 compact: wide && compact,
+                onIntent: widget.prefetchDestination == null ? null : _prefetch,
                 actionCounts: active?.navigationActionCounts ?? const {},
                 applicantUnseen:
                     active?._employerApplicantUnseen() ??
@@ -1087,10 +1111,7 @@ class _AdminNavigationPermissionsState
   ) async {
     if (userId == null) return null;
     try {
-      final access = await client.functions.invoke(
-        'admin-invitations',
-        body: const {'action': 'check_access'},
-      );
+      final access = await checkWorkspaceAdminAccess(client);
       if (!_isCurrent(client, userId, generation)) return null;
 
       final accessData = access.data;
@@ -1112,11 +1133,7 @@ class _AdminNavigationPermissionsState
         'can_manage_admin_permissions': accessData['canManageAdminPermissions'],
       };
       try {
-        final row = await client
-            .from('administrator_profiles')
-            .select('*')
-            .eq('user_id', userId)
-            .maybeSingle();
+        final row = await loadWorkspaceAdminProfile(client, userId);
         if (!_isCurrent(client, userId, generation)) return null;
         if (row != null) {
           permissions.addAll(Map<String, dynamic>.from(row));
@@ -1210,6 +1227,7 @@ class _WorkspaceMenu extends StatefulWidget {
     this.compact = false,
     this.actionCounts = const {},
     this.applicantUnseen,
+    this.onIntent,
   });
   final Map<String, List<WorkspaceDestination>> groups;
   final String? selected;
@@ -1222,6 +1240,7 @@ class _WorkspaceMenu extends StatefulWidget {
   final bool compact;
   final Map<String, int> actionCounts;
   final ApplicantUnseenController? applicantUnseen;
+  final ValueChanged<String>? onIntent;
 
   @override
   State<_WorkspaceMenu> createState() => _WorkspaceMenuState();
@@ -1302,8 +1321,13 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
       textColor: JobMateTheme.onNavigation,
       iconColor: JobMateTheme.navigationMuted,
       leading:
-          item.$1 == AppRoutes.messages || item.$1 == AppRoutes.employerMessages
-          ? ChatUnreadIcon(icon: item.$3)
+          item.$1 == AppRoutes.messages ||
+              item.$1 == AppRoutes.employerMessages ||
+              item.$1 == AppRoutes.adminMessages
+          ? ChatUnreadIcon(
+              icon: item.$3,
+              mediationOnly: item.$1 == AppRoutes.adminMessages,
+            )
           : Icon(item.$3, size: 20),
       title: Text(
         item.$2,
@@ -1387,8 +1411,13 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
         size: 20,
       ),
       child:
-          item.$1 == AppRoutes.messages || item.$1 == AppRoutes.employerMessages
-          ? ChatUnreadIcon(icon: item.$3)
+          item.$1 == AppRoutes.messages ||
+              item.$1 == AppRoutes.employerMessages ||
+              item.$1 == AppRoutes.adminMessages
+          ? ChatUnreadIcon(
+              icon: item.$3,
+              mediationOnly: item.$1 == AppRoutes.adminMessages,
+            )
           : Icon(item.$3),
     );
     const dot = SizedBox.square(
@@ -1400,71 +1429,70 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
         ),
       ),
     );
-    return Tooltip(
-      message: label,
-      excludeFromSemantics: true,
-      child: Semantics(
-        selected: selected,
-        button: true,
-        enabled: !widget.locked,
-        label: label,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
-            key: ValueKey(('workspace-destination', item.$1)),
-            hoverColor: JobMateTheme.navigationMuted.withValues(alpha: .15),
-            onTap: widget.locked ? null : () => widget.onSelected(item.$1),
-            child: ExcludeSemantics(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: JobMateTheme.space12,
-                ),
-                child: widget.compact
-                    ? Center(
-                        child: Badge(
-                          isLabelVisible: hasNewApplicants || actionCount > 0,
-                          backgroundColor: JobMateTheme.applicantNotification,
-                          child: icon,
-                        ),
-                      )
-                    : Row(
-                        children: [
-                          icon,
-                          const SizedBox(width: JobMateTheme.space12),
-                          Expanded(
-                            child: Text(
-                              item.$2,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    color: color,
-                                    fontWeight: selected
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                  ),
-                            ),
-                          ),
-                          if (hasNewApplicants) ...[
-                            const SizedBox(width: JobMateTheme.space8),
-                            dot,
-                          ],
-                          if (actionCount > 0) ...[
-                            const SizedBox(width: JobMateTheme.space8),
-                            Text(
-                              '$actionCount',
-                              style: TextStyle(color: color),
-                            ),
-                          ],
-                        ],
-                      ),
+    final tile = Semantics(
+      selected: selected,
+      button: true,
+      enabled: !widget.locked,
+      label: label,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+          key: ValueKey(('workspace-destination', item.$1)),
+          hoverColor: JobMateTheme.navigationMuted.withValues(alpha: .15),
+          onTap: widget.locked ? null : () => widget.onSelected(item.$1),
+          onHover: (hovering) {
+            if (hovering && !widget.locked) widget.onIntent?.call(item.$1);
+          },
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: JobMateTheme.space12,
               ),
+              child: widget.compact
+                  ? Center(
+                      child: Badge(
+                        isLabelVisible: hasNewApplicants || actionCount > 0,
+                        backgroundColor: JobMateTheme.applicantNotification,
+                        child: icon,
+                      ),
+                    )
+                  : Row(
+                      children: [
+                        icon,
+                        const SizedBox(width: JobMateTheme.space12),
+                        Expanded(
+                          child: Text(
+                            item.$2,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  color: color,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                          ),
+                        ),
+                        if (hasNewApplicants) ...[
+                          const SizedBox(width: JobMateTheme.space8),
+                          dot,
+                        ],
+                        if (actionCount > 0) ...[
+                          const SizedBox(width: JobMateTheme.space8),
+                          Text('$actionCount', style: TextStyle(color: color)),
+                        ],
+                      ],
+                    ),
             ),
           ),
         ),
       ),
     );
+    return widget.compact
+        ? Tooltip(message: label, excludeFromSemantics: true, child: tile)
+        : tile;
   }
 
   Widget _staticMenu(BuildContext context) {

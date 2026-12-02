@@ -168,7 +168,7 @@ class _NotificationsPageState extends State<NotificationsPage>
       return Scaffold(
         appBar: ResponsivePageAppBar(title: const Text('Notifications')),
         body: SafeArea(
-          child: repo.loading
+          child: repo.loading && repo.notifications.isEmpty
               ? const PageLoading(label: 'Loading notifications')
               : ResponsiveContent(maxWidth: 900, child: body),
         ),
@@ -180,9 +180,9 @@ class _NotificationsPageState extends State<NotificationsPage>
     final visible = unreadOnly && widget.embedded
         ? repo.notifications.where((item) => !item.read).toList()
         : repo.notifications;
-    return repo.loading
+    return repo.loading && repo.notifications.isEmpty
         ? const LoadingStatus(label: 'Loading notifications')
-        : repo.error != null
+        : repo.error != null && repo.notifications.isEmpty
         ? Center(
             child: Padding(
               padding: const EdgeInsets.all(24),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/navigation/workspace_session.dart';
 import 'chat_models.dart';
 import 'chat_realtime.dart';
 import 'chat_repository.dart';
@@ -35,7 +36,8 @@ class ChatUiController extends ChangeNotifier {
       loadingThread = false,
       sending = false,
       reading = false;
-  bool recoveryFailed = false, _historyLoaded = false;
+  bool recovering = false, recoveryFailed = false, _historyLoaded = false;
+  Future<void>? _inboxRead, _threadRead;
   final Map<String, String> _drafts = {};
   List<PendingChatSend> _pending = [];
   String get draft => _drafts[selectedId] ?? '';
@@ -52,12 +54,38 @@ class ChatUiController extends ChangeNotifier {
       repository.source.userId == _actor &&
       (thread == null || thread == _thread);
 
+  void _clearDeniedConversation(String id, Object failure) {
+    // Discard reads that may have been authorized before this denial arrived.
+    ++_listRequest;
+    ++_historyRequest;
+    _inboxRead = _threadRead = null;
+    loadingList = loadingThread = false;
+    conversations = conversations.where((row) => row.id != id).toList();
+    selected = null;
+    messages = [];
+    nextSequence = null;
+    _historyLoaded = false;
+    _drafts.remove(id);
+    _readThrough.remove(id);
+    threadError = chatError(failure);
+    notifyListeners();
+  }
+
+  Future<void> revalidateAfterAccessDenial(Object failure) async {
+    final id = selectedId;
+    if (id == null || !_current(_session)) return;
+    _clearDeniedConversation(id, failure);
+    // Send can be denied while reading remains authorized, such as suspension.
+    await refresh();
+  }
+
   void _reset(String? actor) {
     _actor = actor;
     ++_session;
     ++_thread;
     ++_listRequest;
     ++_historyRequest;
+    _inboxRead = _threadRead = null;
     _drafts.clear();
     _readThrough.clear();
     _pending = [];
@@ -70,14 +98,17 @@ class ChatUiController extends ChangeNotifier {
     listError = threadError = sendError = null;
     readError = null;
     loadingList = loadingThread = sending = reading = false;
-    recoveryFailed = false;
+    recovering = recoveryFailed = false;
     _historyLoaded = false;
     unawaited(realtime?.stop());
     notifyListeners();
   }
 
   Future<void> start([String? conversationId]) async {
-    final session = _session;
+    if (recovering || _actor == null || _disposed) return;
+    final session = _session, thread = _thread;
+    recovering = true;
+    final inbox = loadConversations();
     try {
       await repository.restorePending();
       if (!_current(session)) return;
@@ -91,11 +122,16 @@ class ChatUiController extends ChangeNotifier {
         recoveryFailed = true;
         sendError = 'Saved message recovery failed. Sending is disabled until recovery succeeds.';
       }
+    } finally {
+      if (_current(session)) {
+        recovering = false;
+        notifyListeners();
+      }
     }
     if (!_current(session)) return;
-    await loadConversations();
+    await inbox;
     if (!_current(session)) return;
-    if (conversationId != null) {
+    if (conversationId != null && thread == _thread) {
       await open(conversationId);
     } else {
       await _subscribe();
@@ -103,7 +139,7 @@ class ChatUiController extends ChangeNotifier {
   }
 
   void setDraft(String value) {
-    if (selectedId == null || pending != null || sending) return;
+    if (selectedId == null || pending != null || sending || recovering) return;
     _drafts[selectedId!] = value;
     sendError = null;
     notifyListeners();
@@ -115,6 +151,21 @@ class ChatUiController extends ChangeNotifier {
         older && (loadingList || nextConversation == null)) {
       return;
     }
+    if (older) return _loadConversations(older: true);
+    final pending = _inboxRead;
+    if (pending != null) return pending;
+    final completion = Completer<void>();
+    final read = completion.future;
+    _inboxRead = read;
+    completion.complete(
+      _loadConversations(older: false).whenComplete(() {
+        if (identical(_inboxRead, read)) _inboxRead = null;
+      }),
+    );
+    return read;
+  }
+
+  Future<void> _loadConversations({required bool older}) async {
     final session = _session, request = ++_listRequest;
     final cursor = older ? nextConversation : null;
     loadingList = true;
@@ -137,9 +188,10 @@ class ChatUiController extends ChangeNotifier {
     } catch (failure) {
       if (_current(session) && request == _listRequest) {
         listError = chatError(failure);
-        if (failure is PostgrestException && failure.code == '42501') {
+        if (workspaceAccessDenied(failure)) {
           conversations = [];
           nextConversation = null;
+          if (selectedId case final id?) _clearDeniedConversation(id, failure);
         }
       }
     } finally {
@@ -156,6 +208,8 @@ class ChatUiController extends ChangeNotifier {
       id = chatUuid(id);
     } catch (_) {
       ++_thread;
+      _threadRead = null;
+      loadingThread = false;
       selectedId = null;
       selected = null;
       messages = [];
@@ -166,6 +220,8 @@ class ChatUiController extends ChangeNotifier {
     }
     ++_thread;
     ++_historyRequest;
+    _threadRead = null;
+    loadingThread = false;
     selectedId = id;
     selected = null;
     messages = [];
@@ -188,6 +244,21 @@ class ChatUiController extends ChangeNotifier {
         older && (loadingThread || nextSequence == null)) {
       return;
     }
+    if (older) return _readThread(id, older: true);
+    final pending = _threadRead;
+    if (pending != null) return pending;
+    final completion = Completer<void>();
+    final read = completion.future;
+    _threadRead = read;
+    completion.complete(
+      _readThread(id, older: false).whenComplete(() {
+        if (identical(_threadRead, read)) _threadRead = null;
+      }),
+    );
+    return read;
+  }
+
+  Future<void> _readThread(String id, {required bool older}) async {
     final session = _session, thread = _thread, request = ++_historyRequest;
     final before = older ? nextSequence : null;
     loadingThread = true;
@@ -232,11 +303,8 @@ class ChatUiController extends ChangeNotifier {
     } catch (failure) {
       if (_current(session, thread) && request == _historyRequest) {
         threadError = chatError(failure);
-        if (failure is PostgrestException && failure.code == '42501') {
-          selected = null;
-          messages = [];
-          nextSequence = null;
-          _historyLoaded = false;
+        if (workspaceAccessDenied(failure)) {
+          _clearDeniedConversation(id, failure);
         }
       }
     } finally {
@@ -249,6 +317,7 @@ class ChatUiController extends ChangeNotifier {
 
   Future<void> send({bool retry = false}) async {
     if (sending ||
+        recovering ||
         recoveryFailed ||
         selected == null ||
         !retry && threadError != null ||
@@ -281,14 +350,14 @@ class ChatUiController extends ChangeNotifier {
       _drafts[id] = receipt.retryRecordRetained ? saved.body : '';
       if (receipt.retryRecordRetained) sendError = 'Message confirmed. Saved retry record remains; retry only to reconcile it.';
       // A validated receipt is persisted; reload canonical history for sender name.
-      await refreshThread();
-      await loadConversations();
+      await refresh(reconcile: true);
     } catch (failure) {
       if (_current(session, thread)) {
         _pending = repository.pendingSends;
         sendError = chatError(failure, sending: true);
-        if (failure is PostgrestException &&
-            {'42501', '55000'}.contains(failure.code)) {
+        if (workspaceAccessDenied(failure)) {
+          await revalidateAfterAccessDenial(failure);
+        } else if (failure is PostgrestException && failure.code == '55000') {
           await refreshThread();
         }
       }
@@ -319,10 +388,17 @@ class ChatUiController extends ChangeNotifier {
       if (_current(session, thread)) {
         _readThrough[message.conversationId] = message.sequence;
         chatReadInvalidations.value++;
-        await loadConversations();
+        final pending = _inboxRead;
+        if (pending != null) await pending;
+        if (_current(session, thread)) await loadConversations();
       }
     } catch (failure) {
-      if (_current(session, thread)) readError = chatError(failure);
+      if (_current(session, thread)) {
+        readError = chatError(failure);
+        if (workspaceAccessDenied(failure)) {
+          _clearDeniedConversation(message.conversationId, failure);
+        }
+      }
     } finally {
       if (_current(session, thread)) {
         reading = false;
@@ -331,17 +407,26 @@ class ChatUiController extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh() async {
-    final session = _session;
-    await loadConversations();
-    if (_current(session) && selectedId != null) await refreshThread();
+  Future<void> refresh({bool reconcile = false}) async {
+    final session = _session, thread = _thread;
+    if (reconcile) {
+      // A read started before an event or mutation may miss that change.
+      await Future.wait<void>([?_inboxRead, ?_threadRead]);
+    }
+    if (!_current(session)) return;
+    await Future.wait<void>([
+      loadConversations(),
+      if (_current(session, thread) && selectedId != null) refreshThread(),
+    ]);
   }
 
   Future<void> _subscribe() async {
     if (!_visible || _disposed || _actor == null) return;
     final session = _session, thread = _thread;
     await realtime?.listen(selectedId, () {
-      if (_current(session, thread) && _visible) unawaited(refresh());
+      if (_current(session, thread) && _visible) {
+        unawaited(refresh(reconcile: true));
+      }
     });
   }
 

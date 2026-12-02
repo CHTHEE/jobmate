@@ -4,15 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:mime/mime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-// Local debug opt-in only. Release/profile builds remain on the existing path
-// even if the define is supplied; production cutover requires an explicit
-// reviewed code change.
-const structuredDisputeFinalizationEnabled =
-    kDebugMode &&
-    bool.fromEnvironment(
-      'ENABLE_STRUCTURED_DISPUTE_FINALIZATION',
-      defaultValue: false,
-    );
+const structuredDisputeFinalizationEnabled = bool.fromEnvironment(
+  'ENABLE_STRUCTURED_DISPUTE_FINALIZATION',
+  defaultValue: true,
+);
 
 // Related Cases is an independent, debug-only opt-in. Supplying the define to
 // a profile or release build cannot enable the feature.

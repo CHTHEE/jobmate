@@ -132,9 +132,6 @@ class _BrowseJobsPageState extends State<BrowseJobsPage>
             icon: const Icon(Icons.refresh),
           ),
         ],
-        loadingLabel: !repo.loaded && (repo.loading || repo.error == null)
-            ? 'Loading jobs'
-            : null,
         child: WorkspaceContent(
           scrollKey: const PageStorageKey('browse-jobs-scroll'),
           widthPolicy: ContentWidth.fluid,
@@ -242,6 +239,8 @@ class _BrowseJobsPageState extends State<BrowseJobsPage>
               const SizedBox(height: JobMateTheme.space8),
               if (repo.loaded && repo.loading)
                 const LoadingProgress(label: 'Refreshing jobs'),
+              if (!repo.loaded && (repo.loading || repo.error == null))
+                const WorkspaceLoadingRows(label: 'Loading jobs'),
               if (repo.error != null)
                 ModuleState(
                   title: 'Unable to load jobs',

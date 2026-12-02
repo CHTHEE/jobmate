@@ -130,16 +130,45 @@ class ChatConversationCursor {
 class ChatConversation {
   ChatConversation.fromRow(Map<String, dynamic> row)
     : id = chatUuid(row['conversation_id']),
-      applicationId = chatUuid(row['application_id']),
-      jobId = chatUuid(row['job_id']),
-      jobTitle = chatText(row, 'job_title'),
-      companyName = chatText(row, 'company_name'),
-      workerName = chatText(row, 'worker_name'),
-      status = MyApplicationStatus.values.firstWhere(
-        (s) => s.name == row['application_status'],
-        orElse: () =>
-            throw const FormatException('Invalid Chat application status.'),
-      ),
+      incidentId = row['kind'] == 'mediation'
+          ? chatUuid(row['incident_id'])
+          : null,
+      applicationId = row['kind'] == 'mediation'
+          ? null
+          : chatUuid(row['application_id']),
+      jobId = row['kind'] == 'mediation' ? null : chatUuid(row['job_id']),
+      jobTitle = row['kind'] == 'mediation'
+          ? 'Dispute mediation'
+          : chatText(row, 'job_title'),
+      companyName = row['kind'] == 'mediation'
+          ? ''
+          : chatText(row, 'company_name'),
+      workerName = row['kind'] == 'mediation'
+          ? ''
+          : chatText(row, 'worker_name'),
+      archived = row['kind'] == 'mediation' && row['archived'] == true,
+      canArchive = row['kind'] == 'mediation' && row['can_archive'] == true,
+      participants = row['kind'] == 'mediation'
+          ? List.unmodifiable(
+              chatRows(row['participants'], 100).map((person) {
+                final role = chatText(person, 'role');
+                if (!const {'mediator', 'worker', 'employer'}.contains(role)) {
+                  throw const FormatException(
+                    'Invalid mediation participant role.',
+                  );
+                }
+                return (name: chatText(person, 'name'), role: role);
+              }),
+            )
+          : const [],
+      applicationStatus = row['kind'] == 'mediation'
+          ? null
+          : MyApplicationStatus.values.firstWhere(
+              (s) => s.name == row['application_status'],
+              orElse: () => throw const FormatException(
+                'Invalid Chat application status.',
+              ),
+            ),
       createdAt = chatTime(row['created_at']),
       activityAt = chatTime(row['activity_at']),
       lastMessagePreview = chatNullableText(row, 'last_message_preview'),
@@ -152,7 +181,9 @@ class ChatConversation {
       canSend = row['can_send'] is bool
           ? row['can_send'] as bool
           : throw const FormatException('Invalid Chat capability.') {
-    if (!row.containsKey('last_message_at') ||
+    if ((row['kind'] != null && row['kind'] != 'mediation') ||
+        (isMediation && (row['archived'] is! bool || archived && canSend)) ||
+        !row.containsKey('last_message_at') ||
         canSend != (readOnlyReason == null) ||
         (lastSequence == 0) != (lastMessageAt == null) ||
         (lastSequence == 0) != (lastMessagePreview == null) ||
@@ -161,8 +192,13 @@ class ChatConversation {
       throw const FormatException('Inconsistent Chat conversation.');
     }
   }
-  final String id, applicationId, jobId, jobTitle, companyName, workerName;
-  final MyApplicationStatus status;
+  final String id, jobTitle, companyName, workerName;
+  final String? applicationId, jobId, incidentId;
+  final MyApplicationStatus? applicationStatus;
+  MyApplicationStatus get status => applicationStatus!;
+  bool get isMediation => incidentId != null;
+  final bool archived, canArchive;
+  final List<({String name, String role})> participants;
   final DateTime createdAt, activityAt;
   final String? lastMessagePreview, readOnlyReason;
   final DateTime? lastMessageAt;

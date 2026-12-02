@@ -21,9 +21,22 @@ abstract class ChatSource {
 }
 
 class SupabaseChatSource implements ChatSource {
-  SupabaseChatSource(this.client, {this.attachmentsEnabled = false});
+  SupabaseChatSource(
+    this.client, {
+    this.attachmentsEnabled = false,
+    this.mediationEnabled = false,
+    this.mediationOnly = false,
+  });
   final SupabaseClient client;
   final bool attachmentsEnabled;
+  final bool mediationEnabled, mediationOnly;
+  final _mediationIds = <String>{};
+  String? _conversationActor;
+  bool _isMediation(String id) =>
+      mediationOnly ||
+      (mediationEnabled &&
+          _conversationActor == userId &&
+          _mediationIds.contains(id));
   @override
   String? get userId => client.auth.currentUser?.id;
   @override
@@ -31,6 +44,11 @@ class SupabaseChatSource implements ChatSource {
       client.auth.onAuthStateChange.map((event) => event.session?.user.id);
 
   Future<Object?> _rpc(String name, Map<String, Object?> params) async {
+    if (mediationOnly && !mediationEnabled) {
+      throw const AuthException(
+        'Mediation Messages is unavailable in this build.',
+      );
+    }
     final actor = userId;
     if (actor == null) throw const AuthException('Sign in to access Chat.');
     final result = await client
@@ -41,34 +59,82 @@ class SupabaseChatSource implements ChatSource {
   }
 
   @override
-  Future<Object?> getOrCreate(String applicationId) => _rpc(
-    'get_or_create_chat_conversation',
-    {'p_application_id': chatUuid(applicationId)},
-  );
+  Future<Object?> getOrCreate(String applicationId) async {
+    if (mediationOnly) {
+      throw const AuthException('Application chat unavailable.');
+    }
+    return _rpc('get_or_create_chat_conversation', {
+      'p_application_id': chatUuid(applicationId),
+    });
+  }
+
+  Future<void> archiveMediation(String groupId) async {
+    if (!mediationEnabled || !_isMediation(groupId)) {
+      throw const AuthException('Mediation unavailable.');
+    }
+    await _rpc('archive_dispute_mediation_v1', {
+      'p_group_id': chatUuid(groupId),
+    });
+  }
+
   @override
   Future<Object?> conversations({
     required int limit,
     ChatConversationCursor? before,
     String? conversationId,
-  }) => _rpc('list_my_chat_conversations', {
-    'p_limit': limit,
-    'p_before_activity_at': before?.activityAt.toUtc().toIso8601String(),
-    'p_before_conversation_id': before == null
-        ? null
-        : chatUuid(before.conversationId),
-    'p_conversation_id': conversationId == null
-        ? null
-        : chatUuid(conversationId),
-  });
+  }) async {
+    final actor = userId;
+    if (actor != _conversationActor) {
+      _conversationActor = actor;
+      _mediationIds.clear();
+    }
+    final result = await _rpc(
+      mediationEnabled
+          ? 'list_jobmate_messages_v1'
+          : 'list_my_chat_conversations',
+      {
+        'p_limit': limit,
+        'p_before_activity_at': before?.activityAt.toUtc().toIso8601String(),
+        'p_before_conversation_id': before == null
+            ? null
+            : chatUuid(before.conversationId),
+        'p_conversation_id': conversationId == null
+            ? null
+            : chatUuid(conversationId),
+        if (mediationEnabled) 'p_mediation_only': mediationOnly,
+      },
+    );
+    if (mediationEnabled) {
+      for (final row in chatRows(result, limit)) {
+        final id = chatUuid(row['conversation_id']);
+        if (row['kind'] == 'mediation') {
+          _mediationIds.add(id);
+        } else if (mediationOnly) {
+          throw const AuthException(
+            'Unexpected conversation for mediation-only access.',
+          );
+        } else {
+          _mediationIds.remove(id);
+        }
+      }
+    }
+    return result;
+  }
+
   @override
   Future<Object?> messages(
     String conversationId, {
     required int limit,
     int? beforeSequence,
   }) => _rpc(
-    attachmentsEnabled ? 'list_chat_messages_basic_v1' : 'list_chat_messages',
+    _isMediation(conversationId)
+        ? 'list_jobmate_mediation_thread_v1'
+        : attachmentsEnabled
+        ? 'list_chat_messages_basic_v1'
+        : 'list_chat_messages',
     {
-      'p_conversation_id': chatUuid(conversationId),
+      (_isMediation(conversationId) ? 'p_group_id' : 'p_conversation_id'):
+          chatUuid(conversationId),
       'p_limit': limit,
       'p_before_sequence': beforeSequence,
     },
@@ -78,17 +144,31 @@ class SupabaseChatSource implements ChatSource {
     if (userId != pending.actorId) {
       throw const AuthException('Chat account changed.');
     }
-    return _rpc('send_chat_message', {
-      'p_conversation_id': pending.conversationId,
-      'p_client_request_id': pending.requestId,
-      'p_body': pending.body,
-    });
+    final mediation = _isMediation(pending.conversationId);
+    return _rpc(
+      mediation ? 'send_jobmate_mediation_text_v1' : 'send_chat_message',
+      {
+        (mediation ? 'p_group_id' : 'p_conversation_id'):
+            pending.conversationId,
+        'p_client_request_id': pending.requestId,
+        'p_body': pending.body,
+      },
+    );
   }
 
   @override
-  Future<Object?> markRead(String conversationId, String messageId) =>
-      _rpc('mark_chat_conversation_read', {
-        'p_conversation_id': chatUuid(conversationId),
+  Future<Object?> markRead(String conversationId, String messageId) {
+    final mediation = _isMediation(conversationId);
+    return _rpc(
+      mediation
+          ? 'mark_jobmate_mediation_read_v1'
+          : 'mark_chat_conversation_read',
+      {
+        (mediation ? 'p_group_id' : 'p_conversation_id'): chatUuid(
+          conversationId,
+        ),
         'p_message_id': chatUuid(messageId),
-      });
+      },
+    );
+  }
 }

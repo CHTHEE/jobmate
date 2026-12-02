@@ -44,10 +44,7 @@ class _SupabaseDashboardSource implements AdminDashboardSource {
 
   @override
   Future<AdminDashboardSnapshot?> load(String actor) async {
-    final access = await client.functions.invoke(
-      'admin-invitations',
-      body: const {'action': 'check_access'},
-    );
+    final access = await checkWorkspaceAdminAccess(client);
     final data = access.data;
     if (actorId != actor) return null;
     if (data is! Map || data['isAdmin'] is! bool) {
@@ -64,12 +61,11 @@ class _SupabaseDashboardSource implements AdminDashboardSource {
 
     final profile = superadmin
         ? null
-        : await client
-              .from('administrator_profiles')
-              .select()
-              .eq('user_id', actor)
-              .single();
+        : await loadWorkspaceAdminProfile(client, actor);
     if (actorId != actor) return null;
+    if (!superadmin && profile == null) {
+      throw const FormatException('Administrator profile is unavailable');
+    }
     memory.observeAccess('administrator-dashboard', (
       superadmin,
       invite,

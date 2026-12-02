@@ -85,6 +85,37 @@ Future<bool> verifyWorkspaceRole(
   return account?.role == role && account?.status == 'active';
 }
 
+// Share simultaneous access reads without retaining a permission decision.
+Future<FunctionResponse> checkWorkspaceAdminAccess(SupabaseClient client) =>
+    workspaceSession(client).read(
+      ('administrator', 'workspace-access'),
+      () => client.functions.invoke(
+        'admin-invitations',
+        body: const {'action': 'check_access'},
+      ),
+      storeResult: false,
+    );
+
+Future<Map<String, dynamic>?> loadWorkspaceAdminProfile(
+  SupabaseClient client,
+  String actor,
+) async {
+  final memory = workspaceSession(client);
+  if (memory.actorId != actor) return null;
+  final result = await memory.read(
+    ('administrator', 'workspace-profile'),
+    () async => (
+      profile: await client
+          .from('administrator_profiles')
+          .select('*')
+          .eq('user_id', actor)
+          .maybeSingle(),
+    ),
+    storeResult: false,
+  );
+  return result.profile;
+}
+
 WorkspaceMemory workspaceSession(SupabaseClient client) {
   return _sessions[client] ??= _createSession(client);
 }

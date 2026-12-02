@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -54,6 +56,8 @@ class _JobPostingsPageState extends State<JobPostingsPage>
   final _searchController = TextEditingController();
   WorkspaceView? _view;
   int _loadRequest = 0;
+  Object? _loadScope;
+  bool _checkingCompanyAccess = false;
   String? error;
   bool loading = true, refreshing = false, busy = false;
   bool get actionsLocked => busy || refreshing;
@@ -90,13 +94,20 @@ class _JobPostingsPageState extends State<JobPostingsPage>
     super.dispose();
   }
 
-  Future<void> load({bool reuseFresh = false, bool replace = false}) async {
-    if (refreshing && !replace) return;
+  Future<void> load({bool reuseFresh = false, bool revalidate = false}) async {
     final accountId = repo.client.auth.currentUser?.id;
     final memory = widget.repository == null
         ? workspaceSession(repo.client)
         : null;
     final revision = memory?.revision;
+    final scope = (accountId, repo.companyContext, revision);
+    if (refreshing &&
+        _loadScope == scope &&
+        (!revalidate || _checkingCompanyAccess)) {
+      return;
+    }
+    _loadScope = scope;
+    _checkingCompanyAccess = true;
     final request = ++_loadRequest;
     bool current() =>
         mounted &&
@@ -110,8 +121,11 @@ class _JobPostingsPageState extends State<JobPostingsPage>
       error = null;
     });
     try {
-      final result = await repo.loadAccess();
+      final result = await repo.loadAccess(
+        includeLogo: widget.repository != null,
+      );
       if (!current()) return;
+      _checkingCompanyAccess = false;
       final companyId = result.allowed
           ? result.company!['company_id'] as String
           : null;
@@ -126,12 +140,26 @@ class _JobPostingsPageState extends State<JobPostingsPage>
       if (companyId != null) {
         final key = employerPostingsKey(companyId);
         final cached = memory?.peek<List<Map<String, dynamic>>>(key);
-        if (cached != null) {
-          setState(() {
-            access = result;
+        final logoPath = result.company?['logo_storage_path'];
+        final previous = access;
+        final logo =
+            result.logo ??
+            (previous?.company?['company_id'] == companyId &&
+                    previous?.company?['logo_storage_path'] == logoPath
+                ? previous?.logo
+                : null);
+        setState(() {
+          access = JobAccess(result.company, result.message, logo: logo);
+          if (cached != null) {
             jobs = List.of(cached);
             loading = false;
-          });
+          }
+        });
+        if (widget.repository == null &&
+            logo == null &&
+            logoPath is String &&
+            logoPath.isNotEmpty) {
+          unawaited(_loadCompanyLogo(companyId, logoPath, result, current));
         }
         records = memory == null
             ? await repo.list(companyId)
@@ -143,7 +171,7 @@ class _JobPostingsPageState extends State<JobPostingsPage>
       }
       if (current()) {
         setState(() {
-          access = result;
+          if (!result.allowed) access = result;
           jobs = List.of(records);
         });
       }
@@ -159,6 +187,7 @@ class _JobPostingsPageState extends State<JobPostingsPage>
       }
     } finally {
       if (mounted && request == _loadRequest) {
+        _checkingCompanyAccess = false;
         setState(() {
           loading = false;
           refreshing = false;
@@ -171,11 +200,31 @@ class _JobPostingsPageState extends State<JobPostingsPage>
     }
   }
 
+  Future<void> _loadCompanyLogo(
+    String companyId,
+    String path,
+    JobAccess result,
+    bool Function() current,
+  ) async {
+    try {
+      final (:logo) = await workspaceSession(repo.client).read(
+        ('employer', 'posting-logo', companyId, path),
+        () async => (logo: await repo.loadAccessLogo(result)),
+        storeResult: false,
+      );
+      if (logo != null && current() && access?.company == result.company) {
+        setState(() => access = JobAccess(result.company, null, logo: logo));
+      }
+    } catch (_) {
+      // A missing or inaccessible logo must not block the directory.
+    }
+  }
+
   @override
   bool get refreshBeforeBuild => true;
 
   @override
-  void refreshOnReturn() => load(reuseFresh: true, replace: true);
+  void refreshOnReturn() => load(reuseFresh: true, revalidate: true);
 
   bool _sameSession(String? actor) =>
       repo.signedIn && repo.client.auth.currentUser?.id == actor;
@@ -251,196 +300,188 @@ class _JobPostingsPageState extends State<JobPostingsPage>
       role: 'employer',
       applicantUnseen: unseen,
       navigationLocked: busy,
-      child: loading
-          ? const PageLoading(label: 'Loading job postings')
-          : WorkspaceContent(
-              scrollKey: const PageStorageKey('employer-postings-scroll'),
-              maxWidth: double.infinity,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  PageHeading(
-                    title: 'My Job Postings',
-                    description: 'Manage job opportunities for your company.',
-                    actions: [
-                      OutlinedButton(
-                        onPressed: actionsLocked ? null : load,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(
-                            0,
-                            ResponsiveLayout.actionHeight,
-                          ),
-                        ),
-                        child: const Text('Check for updates'),
+      child: WorkspaceContent(
+        scrollKey: const PageStorageKey('employer-postings-scroll'),
+        maxWidth: double.infinity,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PageHeading(
+              title: 'My Job Postings',
+              description: 'Manage job opportunities for your company.',
+              actions: [
+                OutlinedButton(
+                  onPressed: actionsLocked ? null : load,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, ResponsiveLayout.actionHeight),
+                  ),
+                  child: const Text('Check for updates'),
+                ),
+                FilledButton.icon(
+                  onPressed: access?.allowed == true && !actionsLocked
+                      ? () => openJobForm(AppRoutes.createJob)
+                      : null,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, ResponsiveLayout.actionHeight),
+                  ),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Post Job'),
+                ),
+              ],
+            ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: WorkspaceCard(
+                  title: 'Unable to complete this request',
+                  leading: const Icon(
+                    Icons.error_outline,
+                    color: JobMateTheme.error,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        error!,
+                        style: const TextStyle(color: JobMateTheme.error),
                       ),
-                      FilledButton.icon(
-                        onPressed: access?.allowed == true && !actionsLocked
-                            ? () => openJobForm(AppRoutes.createJob)
-                            : null,
-                        style: FilledButton.styleFrom(
-                          minimumSize: const Size(
-                            0,
-                            ResponsiveLayout.actionHeight,
-                          ),
-                        ),
-                        icon: const Icon(Icons.add, size: 18),
-                        label: const Text('Post Job'),
+                      TextButton(
+                        onPressed: actionsLocked ? null : load,
+                        child: const Text('Retry'),
                       ),
                     ],
                   ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: WorkspaceCard(
-                        title: 'Unable to complete this request',
-                        leading: const Icon(
-                          Icons.error_outline,
-                          color: JobMateTheme.error,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              error!,
-                              style: const TextStyle(color: JobMateTheme.error),
-                            ),
-                            TextButton(
-                              onPressed: actionsLocked ? null : load,
-                              child: const Text('Retry'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  if (access != null && !access!.allowed)
-                    WorkspaceCard(
-                      title: 'Job creation unavailable',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(access!.message!),
-                          TextButton(
-                            onPressed: actionsLocked
-                                ? null
-                                : () async {
-                                    await context.push<void>(AppRoutes.company);
-                                    if (mounted) await load();
-                                  },
-                            child: const Text('Company profile'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (access?.allowed == true) ...[
-                    CompanyIdentity(
-                      name: access!.company!['company_name'] as String,
-                      logo: access!.logo,
-                    ),
-                    const SizedBox(height: 16),
-                    PostingSummary(counts),
-                    const SizedBox(height: 16),
-                    ExpandableFilterBar(
-                      activeCount: filter == 'all' ? 0 : 1,
-                      onClear: busy
+                ),
+              ),
+            if (loading)
+              const WorkspaceLoadingRows(label: 'Loading job postings...'),
+            if (!loading && access != null && !access!.allowed)
+              WorkspaceCard(
+                title: 'Job creation unavailable',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(access!.message!),
+                    TextButton(
+                      onPressed: actionsLocked
                           ? null
-                          : () => setState(() => filter = 'all'),
-                      search: TextField(
-                        controller: _searchController,
-                        onChanged: (value) => setState(() => query = value),
-                        decoration: const InputDecoration(
-                          prefixIcon: Icon(Icons.search),
-                          hintText: 'Search job title, department or location',
-                          labelText: 'Search your postings',
-                        ),
-                      ),
-                      filters: [
-                        for (final value in [
-                          'all',
-                          'published',
-                          'draft',
-                          'closed',
-                          _deadlinePassed,
-                        ])
-                          ChoiceChip(
-                            label: Text(
-                              value == _deadlinePassed
-                                  ? 'Deadline Passed ($expiredCount)'
-                                  : '${postingStatusLabel(value)} (${counts[value]})',
-                            ),
-                            selected: filter == value,
-                            onSelected: busy
-                                ? null
-                                : (_) => setState(() => filter = value),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    if (visible.isEmpty && error == null)
-                      WorkspaceCard(
-                        title: jobs.isEmpty
-                            ? 'No job postings yet'
-                            : query.trim().isNotEmpty
-                            ? 'No matching jobs'
-                            : filter == _deadlinePassed
-                            ? 'No postings with a passed deadline'
-                            : 'No ${filter == 'all' ? '' : '$filter '}jobs',
-                        leading: const Icon(
-                          Icons.work_outline,
-                          color: JobMateTheme.darkTeal,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              jobs.isEmpty
-                                  ? 'Post a job to start your first draft.'
-                                  : query.trim().isNotEmpty
-                                  ? 'Try a different search or status.'
-                                  : filter == _deadlinePassed
-                                  ? 'Published postings will appear here after their application deadline passes.'
-                                  : 'Your $filter jobs will appear here.',
-                            ),
-                            if (jobs.isEmpty)
-                              TextButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => openJobForm(AppRoutes.createJob),
-                                child: const Text('Post your first job'),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ResponsiveGrid(
-                      minItemWidth: 385,
-                      equalRowHeight: true,
-                      children: [
-                        for (final job in visible)
-                          EmployerJobCard(
-                            key: ValueKey('employer-job-${job['job_id']}'),
-                            job: job,
-                            unseenApplicantCount:
-                                unseen?.countFor(job['job_id'].toString()) ?? 0,
-                            busy: actionsLocked,
-                            onEdit: () => openJobForm(
-                              '${AppRoutes.jobPostings}/${job['job_id']}/edit',
-                            ),
-                            onApplicants: () => context.push<void>(
-                              Uri(
-                                path: AppRoutes.applicants,
-                                queryParameters: {
-                                  'posting': job['job_id'].toString(),
-                                },
-                              ).toString(),
-                            ),
-                          ),
-                      ],
+                          : () async {
+                              await context.push<void>(AppRoutes.company);
+                              if (mounted) await load();
+                            },
+                      child: const Text('Company profile'),
                     ),
                   ],
-                  if (busy || refreshing)
-                    const LoadingProgress(label: 'Updating job postings'),
+                ),
+              ),
+            if (!loading && access?.allowed == true) ...[
+              CompanyIdentity(
+                name: access!.company!['company_name'] as String,
+                logo: access!.logo,
+              ),
+              const SizedBox(height: 16),
+              PostingSummary(counts),
+              const SizedBox(height: 16),
+              ExpandableFilterBar(
+                activeCount: filter == 'all' ? 0 : 1,
+                onClear: busy ? null : () => setState(() => filter = 'all'),
+                search: TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => query = value),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search job title, department or location',
+                    labelText: 'Search your postings',
+                  ),
+                ),
+                filters: [
+                  for (final value in [
+                    'all',
+                    'published',
+                    'draft',
+                    'closed',
+                    _deadlinePassed,
+                  ])
+                    ChoiceChip(
+                      label: Text(
+                        value == _deadlinePassed
+                            ? 'Deadline Passed ($expiredCount)'
+                            : '${postingStatusLabel(value)} (${counts[value]})',
+                      ),
+                      selected: filter == value,
+                      onSelected: busy
+                          ? null
+                          : (_) => setState(() => filter = value),
+                    ),
                 ],
               ),
-            ),
+              const SizedBox(height: 14),
+              if (visible.isEmpty && error == null)
+                WorkspaceCard(
+                  title: jobs.isEmpty
+                      ? 'No job postings yet'
+                      : query.trim().isNotEmpty
+                      ? 'No matching jobs'
+                      : filter == _deadlinePassed
+                      ? 'No postings with a passed deadline'
+                      : 'No ${filter == 'all' ? '' : '$filter '}jobs',
+                  leading: const Icon(
+                    Icons.work_outline,
+                    color: JobMateTheme.darkTeal,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        jobs.isEmpty
+                            ? 'Post a job to start your first draft.'
+                            : query.trim().isNotEmpty
+                            ? 'Try a different search or status.'
+                            : filter == _deadlinePassed
+                            ? 'Published postings will appear here after their application deadline passes.'
+                            : 'Your $filter jobs will appear here.',
+                      ),
+                      if (jobs.isEmpty)
+                        TextButton(
+                          onPressed: busy
+                              ? null
+                              : () => openJobForm(AppRoutes.createJob),
+                          child: const Text('Post your first job'),
+                        ),
+                    ],
+                  ),
+                ),
+              ResponsiveGrid(
+                minItemWidth: 385,
+                equalRowHeight: true,
+                children: [
+                  for (final job in visible)
+                    EmployerJobCard(
+                      key: ValueKey('employer-job-${job['job_id']}'),
+                      job: job,
+                      unseenApplicantCount:
+                          unseen?.countFor(job['job_id'].toString()) ?? 0,
+                      busy: actionsLocked,
+                      onEdit: () => openJobForm(
+                        '${AppRoutes.jobPostings}/${job['job_id']}/edit',
+                      ),
+                      onApplicants: () => context.push<void>(
+                        Uri(
+                          path: AppRoutes.applicants,
+                          queryParameters: {
+                            'posting': job['job_id'].toString(),
+                          },
+                        ).toString(),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (busy || (refreshing && !loading))
+              const LoadingProgress(label: 'Updating job postings'),
+          ],
+        ),
+      ),
     );
   }
 }

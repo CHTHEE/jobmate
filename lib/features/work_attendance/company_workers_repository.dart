@@ -48,11 +48,19 @@ class CompanyWorkersRepository extends ChangeNotifier {
   bool get countsAvailable => _visibleDirectory?.countsAvailable ?? false;
   List<CompanyWorker> get workers => _visibleDirectory?.workers ?? const [];
 
-  Future<void> load() {
+  Future<void> load({bool revalidate = false}) {
     if (_disposed) return Future.value();
     final actor = source.userId;
     final sameAccount = actor == _actor;
-    if (sameAccount && _inFlight != null) return _inFlight!;
+    if (sameAccount && _inFlight != null) {
+      final pending = _inFlight!;
+      if (revalidate && _directory != null) {
+        // The final live check of the current read can reauthorize the roster.
+        _directory = null;
+        notifyListeners();
+      }
+      return pending;
+    }
 
     final previous = sameAccount ? _directory : null;
     _actor = actor;

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../shared/navigation/workspace_session.dart';
 import '../jobs/job_postings_repository.dart';
 import 'applicant_unseen_controller.dart';
 import 'compensation_offer.dart';
@@ -90,7 +91,12 @@ class SupabaseEmployerApplicantsSource implements EmployerApplicantsSource {
   @override
   Future<EmployerPostingContext> loadJobs() async {
     final accountId = userId;
-    final access = await jobs.loadAccess();
+    final memory = workspaceSession(client);
+    final revision = memory.revision;
+    final access = await jobs.loadAccess(includeLogo: false);
+    if (accountId != userId || revision != memory.revision) {
+      throw StateError('Your account changed. Refresh to view applicants.');
+    }
     applicantUnseen.enterWorkspace(
       accountId: accountId,
       companyId: access.allowed
@@ -100,7 +106,14 @@ class SupabaseEmployerApplicantsSource implements EmployerApplicantsSource {
     if (!access.allowed) {
       throw StateError(access.message ?? 'Job access denied.');
     }
-    final rows = await jobs.list(access.company!['company_id'] as String);
+    final companyId = access.company!['company_id'] as String;
+    final rows = await memory.read(
+      employerPostingsKey(companyId),
+      () => jobs.list(companyId),
+    );
+    if (accountId != userId || revision != memory.revision) {
+      throw StateError('Your account changed. Refresh to view applicants.');
+    }
     return EmployerPostingContext(access, rows);
   }
 
@@ -184,6 +197,7 @@ class EmployerApplicantsRepository extends ChangeNotifier {
   String compensationOfferRequestId(String applicationId) =>
       _pendingOfferRequests.putIfAbsent(applicationId, const Uuid().v4);
   ApplicantDisplayScope? _displayScope;
+  Future<void>? _pendingLoad;
   ApplicantDisplayScope? get displayScope =>
       active && !loading && !updating && error == null ? _displayScope : null;
   EmployerPostingContext? get context =>
@@ -222,6 +236,7 @@ class EmployerApplicantsRepository extends ChangeNotifier {
       !_disposed && generation == _generation && source.userId == actor;
   void _reset() {
     ++_generation;
+    _pendingLoad = null;
     _actor = source.userId;
     _context = null;
     _rows = [];
@@ -236,7 +251,26 @@ class EmployerApplicantsRepository extends ChangeNotifier {
   Future<void> load({bool quietly = false}) async {
     if (_disposed || updating) return;
     if (_actor != source.userId) _reset();
+    final pending = _pendingLoad;
+    if (pending != null) return pending;
     final generation = ++_generation, actor = _actor;
+    final background = quietly && _context != null;
+    final completion = Completer<void>();
+    final request = completion.future;
+    _pendingLoad = request;
+    completion.complete(
+      _load(generation, actor, quietly: background).whenComplete(() {
+        if (identical(_pendingLoad, request)) _pendingLoad = null;
+      }),
+    );
+    return request;
+  }
+
+  Future<void> _load(
+    int generation,
+    String? actor, {
+    required bool quietly,
+  }) async {
     if (!quietly) {
       _context = null;
       _rows = [];
@@ -249,10 +283,30 @@ class EmployerApplicantsRepository extends ChangeNotifier {
       if (actor == null) {
         throw StateError('Sign in as an Employer to view applicants.');
       }
-      final context = await source.loadJobs();
+      var context = await source.loadJobs();
       if (!_current(generation, actor)) return;
       // Revalidate job/company context before every applicant request.
+      final previousAccess = _context?.access;
+      final companyChanged =
+          previousAccess?.company?['company_id'] !=
+          context.access.company?['company_id'];
+      final logoPath = context.access.company?['logo_storage_path'];
+      if (!companyChanged &&
+          context.access.allowed &&
+          logoPath != null &&
+          previousAccess?.company?['logo_storage_path'] == logoPath &&
+          previousAccess?.logo != null) {
+        context = EmployerPostingContext(
+          JobAccess(context.access.company, null, logo: previousAccess!.logo),
+          context.jobs,
+        );
+      }
       _context = context;
+      if (companyChanged) {
+        _rows = [];
+        _displayScope = null;
+        if (quietly) notifyListeners();
+      }
       if (!context.access.allowed || job == null) {
         _rows = [];
         _displayScope = null;
@@ -265,12 +319,14 @@ class EmployerApplicantsRepository extends ChangeNotifier {
         if (!_current(generation, actor)) return;
         _rows = rows.map(JobApplicant.new).toList();
         _displayScope = scope;
+        if (logoPath != null && context.access.logo == null) {
+          unawaited(_loadLogo(context, generation, actor));
+        }
       }
     } catch (failure) {
       if (!_current(generation, actor)) return;
       final accessLost =
-          failure is StateError ||
-          failure is PostgrestException && failure.code == '42501';
+          failure is StateError || workspaceAccessDenied(failure);
       if (!quietly || _rows.isEmpty || accessLost) {
         _context = null;
         _rows = [];
@@ -286,6 +342,33 @@ class EmployerApplicantsRepository extends ChangeNotifier {
         loading = false;
         notifyListeners();
       }
+    }
+  }
+
+  Future<void> _loadLogo(
+    EmployerPostingContext context,
+    int generation,
+    String? actor,
+  ) async {
+    final gateway = source;
+    if (gateway is! SupabaseEmployerApplicantsSource) return;
+    final memory = workspaceSession(gateway.client);
+    final revision = memory.revision;
+    try {
+      final logo = await gateway.jobs.loadAccessLogo(context.access);
+      if (logo == null ||
+          !_current(generation, actor) ||
+          revision != memory.revision ||
+          !identical(_context, context)) {
+        return;
+      }
+      _context = EmployerPostingContext(
+        JobAccess(context.access.company, null, logo: logo),
+        context.jobs,
+      );
+      notifyListeners();
+    } catch (_) {
+      // Applicant data remains usable when the optional logo is unavailable.
     }
   }
 
@@ -374,6 +457,7 @@ class EmployerApplicantsRepository extends ChangeNotifier {
     }
     // Never mutate the displayed status optimistically. Reconcile both success
     // and backend conflicts against the authoritative list for this job.
+    _pendingLoad = null;
     await load();
     if (_disposed ||
         source.userId != actor ||
@@ -465,6 +549,7 @@ class EmployerApplicantsRepository extends ChangeNotifier {
         'Your session or Job changed. Reopen to check the result.',
       );
     }
+    _pendingLoad = null;
     await load();
     if (!_current(_generation, actor)) {
       throw StateError('Your session or company changed. Reopen this Job.');

@@ -8,6 +8,7 @@ import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/responsive_layout.dart';
@@ -92,9 +93,6 @@ class _MyApplicationsPageState extends State<MyApplicationsPage>
             icon: const Icon(Icons.refresh),
           ),
         ],
-        loadingLabel: !repo.loaded && (repo.loading || repo.error == null)
-            ? 'Loading applications'
-            : null,
         child: WorkspaceContent(
           scrollKey: const PageStorageKey('my-applications-scroll'),
           maxWidth: double.infinity,
@@ -113,6 +111,8 @@ class _MyApplicationsPageState extends State<MyApplicationsPage>
               const SizedBox(height: 24),
               if (repo.loaded && repo.loading)
                 const LoadingProgress(label: 'Refreshing applications'),
+              if (!repo.loaded && (repo.loading || repo.error == null))
+                const WorkspaceLoadingRows(label: 'Loading applications'),
               if (repo.error != null)
                 ModuleState(
                   title: 'Unable to load applications',

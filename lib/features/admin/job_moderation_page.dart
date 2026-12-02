@@ -34,7 +34,7 @@ class JobModerationPage extends StatefulWidget {
 }
 
 class _JobModerationPageState extends State<JobModerationPage>
-    with WidgetsBindingObserver, RefreshOnWorkspaceReturn<JobModerationPage> {
+    with RefreshOnWorkspaceReturn<JobModerationPage> {
   static const _pageSize = adminModerationPageSize;
   static const _snapshotBatchSize = 101;
 
@@ -56,6 +56,8 @@ class _JobModerationPageState extends State<JobModerationPage>
   String? _error;
   int _offset = 0;
   int _requestGeneration = 0;
+  int? _pendingGeneration;
+  Object? _pendingQuery;
   int _filterRevision = 0;
   int? _totalResults;
   bool _loading = false;
@@ -74,7 +76,6 @@ class _JobModerationPageState extends State<JobModerationPage>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     if (widget.startFlagged) _moderationStatus = 'flagged';
     if (widget.jobId == null) unawaited(_load());
     _pollTimer = Timer.periodic(
@@ -96,16 +97,13 @@ class _JobModerationPageState extends State<JobModerationPage>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshVisible();
-  }
-
-  @override
   bool get refreshBeforeBuild => true;
 
   @override
   void refreshOnReturn() {
-    if (widget.jobId == null) unawaited(_load(replace: true));
+    if (widget.jobId == null && !(_searchDebounce?.isActive ?? false)) {
+      unawaited(_load(silent: _jobs.isNotEmpty));
+    }
   }
 
   void _refreshVisible() {
@@ -115,35 +113,65 @@ class _JobModerationPageState extends State<JobModerationPage>
         WorkspaceBranch.isVisible(context) &&
         !_loading &&
         !_refreshing) {
-      unawaited(_load(silent: _jobs.isNotEmpty));
+      refreshOnReturn();
     }
   }
 
   Future<void> _load({bool silent = false, bool replace = false}) async {
-    if (_loading && !silent && !replace) return;
+    final memory = switch (_gateway) {
+      SupabaseJobModerationGateway(:final client) => workspaceSession(client),
+      _ => null,
+    };
+    final revision = memory?.revision;
+    final actor = memory?.actorId;
+    final status = _moderationStatus;
+    final offset = _offset;
+    final complete = _usesCompleteSnapshot;
+    final query = (
+      revision,
+      actor,
+      status,
+      offset,
+      _search,
+      _company,
+      _employmentType,
+      _postingStatus,
+      _postingDates,
+      _sort,
+    );
+    if (!replace &&
+        _pendingGeneration == _requestGeneration &&
+        _pendingQuery == query) {
+      return;
+    }
     final generation = ++_requestGeneration;
+    _pendingGeneration = generation;
+    _pendingQuery = query;
+    bool currentScope() =>
+        memory?.revision == revision && memory?.actorId == actor;
+    bool current() =>
+        mounted && generation == _requestGeneration && currentScope();
     setState(() {
-      if (silent) {
-        _refreshing = true;
-      } else {
-        _loading = true;
+      _loading = !silent;
+      _refreshing = silent;
+      if (!silent) {
         _jobs = [];
         _completeRows = [];
       }
       _error = null;
     });
     try {
-      if (_usesCompleteSnapshot) {
+      if (complete) {
         final all = <Map<String, dynamic>>[];
         final ids = <Object?>{};
         var cursor = 0;
         while (true) {
           final rows = await _gateway.list(
-            status: _moderationStatus,
+            status: status,
             limit: _snapshotBatchSize,
             offset: cursor,
           );
-          if (!mounted || generation != _requestGeneration) return;
+          if (!current()) return;
           if (rows.any((row) => !ids.add(row['job_id']))) {
             throw const FormatException(
               'Job Moderation changed while filters were loading.',
@@ -157,11 +185,11 @@ class _JobModerationPageState extends State<JobModerationPage>
         _applyCompleteSnapshot(generation);
       } else {
         final rows = await _gateway.list(
-          status: _moderationStatus,
+          status: status,
           limit: _pageSize + 1,
-          offset: _offset,
+          offset: offset,
         );
-        if (!mounted || generation != _requestGeneration) return;
+        if (!current()) return;
         setState(() {
           _completeRows = [];
           _jobs = rows.take(_pageSize).toList();
@@ -170,7 +198,7 @@ class _JobModerationPageState extends State<JobModerationPage>
         });
       }
     } catch (error) {
-      if (mounted && generation == _requestGeneration) {
+      if (current()) {
         setState(() {
           _error = 'We could not load job reviews. Please try again.';
           if (!silent || workspaceAccessDenied(error) || error is StateError) {
@@ -183,9 +211,17 @@ class _JobModerationPageState extends State<JobModerationPage>
       }
     } finally {
       if (mounted && generation == _requestGeneration) {
+        _pendingGeneration = null;
+        _pendingQuery = null;
         setState(() {
           _loading = false;
           _refreshing = false;
+          if (!currentScope()) {
+            _jobs = [];
+            _completeRows = [];
+            _hasMore = false;
+            _totalResults = null;
+          }
         });
       }
     }
@@ -359,7 +395,7 @@ class _JobModerationPageState extends State<JobModerationPage>
         },
       );
       if (changed == true && mounted) {
-        await _load(silent: _jobs.isNotEmpty);
+        await _load(silent: _jobs.isNotEmpty, replace: true);
       }
     } finally {
       _reviewDialogOpen = false;
@@ -579,8 +615,11 @@ class _JobModerationPageState extends State<JobModerationPage>
             ),
           )
         else if (constraints.maxWidth >=
-            960 * (MediaQuery.textScalerOf(context).scale(14) / 14)
-                .clamp(1.0, double.infinity))
+            960 *
+                (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+                  1.0,
+                  double.infinity,
+                ))
           _desktopTable()
         else
           for (final row in _jobs) _mobileCard(row),
@@ -664,9 +703,6 @@ class _JobModerationPageState extends State<JobModerationPage>
     title: 'Job Moderation',
     path: AppRoutes.adminJobModeration,
     role: 'administrator',
-    loadingLabel: widget.jobId == null && _loading && _requestGeneration == 1
-        ? 'Loading job moderation'
-        : null,
     child: widget.jobId == null
         ? _directory()
         : Padding(
@@ -682,7 +718,6 @@ class _JobModerationPageState extends State<JobModerationPage>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _searchDebounce?.cancel();
     _pollTimer?.cancel();
     _searchController.dispose();
@@ -706,8 +741,10 @@ class _ModerationTableRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = header ? Theme.of(context).textTheme.labelLarge : null;
-    final textScale = (MediaQuery.textScalerOf(context).scale(14) / 14)
-        .clamp(1.0, double.infinity);
+    final textScale = (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+      1.0,
+      double.infinity,
+    );
     final actionWidth = 104.0 * textScale;
     Widget cell(String value, int flex) => Expanded(
       flex: flex,
@@ -790,11 +827,7 @@ class _ModerationTableRow extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                     onPressed: onReview,
-                    child: const Text(
-                      'Review',
-                      maxLines: 1,
-                      softWrap: false,
-                    ),
+                    child: const Text('Review', maxLines: 1, softWrap: false),
                   ),
                 ),
               ],

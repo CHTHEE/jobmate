@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../applications/module2_widgets.dart';
@@ -18,6 +20,8 @@ import 'chat_attachment_models.dart';
 import 'chat_attachments.dart';
 import 'chat_attachment_card.dart';
 import 'chat_download.dart';
+import 'chat_source.dart';
+import 'mediation_messages.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -31,12 +35,15 @@ class ChatPage extends StatefulWidget {
     this.controller,
     this.pickAttachment,
     this.attachments,
+    this.administrator = false,
+    this.embedded = false,
   });
   final bool employer;
   final String? conversationId;
   final ChatUiController? controller;
   final Future<XFile?> Function()? pickAttachment;
   final ChatAttachmentsController? attachments;
+  final bool administrator, embedded;
   @override
   State<ChatPage> createState() => ChatPageState();
 }
@@ -58,6 +65,13 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _displayedImages = <String>{};
   bool _readScheduled = false;
   String? _attemptedRead;
+  Timer? _mediationRepair;
+  bool _archiving = false;
+  bool _embeddedSessionEnded = false;
+  bool get _textOnly =>
+      widget.administrator ||
+      widget.embedded ||
+      _chat.selected?.isMediation == true;
 
   void _scheduleDisplayedRead() {
     if (_readScheduled || !mounted) return;
@@ -67,7 +81,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!mounted ||
           !_foreground ||
           !chatDocumentVisible() ||
-          !(ModalRoute.of(context)?.isCurrent ?? true) ||
+          !WorkspaceBranch.isVisible(context) ||
           _chat.loadingThread ||
           _chat.reading ||
           _chat.threadError != null ||
@@ -118,20 +132,30 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     });
   }
 
-  String get _root =>
-      widget.employer ? AppRoutes.employerMessages : AppRoutes.messages;
+  String get _root => widget.administrator
+      ? AppRoutes.adminMessages
+      : widget.employer
+      ? AppRoutes.employerMessages
+      : AppRoutes.messages;
   @override
   void initState() {
     super.initState();
     _foreground =
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    _chat = widget.controller ?? authenticatedChatUi();
+    _chat =
+        widget.controller ??
+        authenticatedChatUi(
+          mediationOnly: widget.administrator || widget.embedded,
+        );
     _files =
         widget.attachments ??
         // Injected Chat controllers must also inject their attachment gateway;
         // never attach the global authenticated client to another data source.
-        (chatAttachmentsEnabled && widget.controller == null
+        (chatAttachmentsEnabled &&
+                widget.controller == null &&
+                !widget.administrator &&
+                !widget.embedded
             ? ChatAttachmentsController(
                 SupabaseChatAttachmentGateway(
                   Supabase.instance.client,
@@ -143,6 +167,18 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _actor = _chat.actorId;
     _chat.addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
+    if (mediationMessagesEnabled && widget.controller == null) {
+      _mediationRepair = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted &&
+            _foreground &&
+            WorkspaceBranch.isVisible(context) &&
+            !_chat.loadingList &&
+            !_chat.loadingThread &&
+            !_chat.sending) {
+          unawaited(_chat.refresh());
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_start());
     });
@@ -159,7 +195,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _loadPendingFiles() async {
     final id = _chat.selectedId, actor = _chat.actorId;
-    if (_files == null || id == null) return;
+    if (_files == null || id == null || _textOnly) return;
     try {
       final rows = await _files!.gateway.pending(id);
       if (mounted && actor == _chat.actorId && id == _chat.selectedId) {
@@ -178,6 +214,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _changed() {
     if (!mounted) return;
     if (_actor != _chat.actorId) {
+      if (widget.embedded) _embeddedSessionEnded = true;
       _messageKeys.clear();
       _displayedImages.clear();
       _attemptedRead = null;
@@ -191,9 +228,11 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _actor = _chat.actorId;
       _search.clear();
       // Do not reuse a role-gated route after its authenticated owner changes.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) GoRouter.maybeOf(context)?.go(AppRoutes.home);
-      });
+      if (!widget.embedded) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) GoRouter.maybeOf(context)?.go(AppRoutes.home);
+        });
+      }
     }
     if (_text.text != _chat.draft) {
       _text.value = TextEditingValue(
@@ -228,9 +267,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    _chat.setVisible(
-      _foreground && (ModalRoute.of(context)?.isCurrent ?? true),
-    );
+    _chat.setVisible(_foreground && WorkspaceBranch.isVisible(context));
     if (_foreground) {
       _attemptedRead = null;
       _scheduleDisplayedRead();
@@ -277,6 +314,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _mediationRepair?.cancel();
     ++_selectionGeneration;
     _attachment = null;
     _files?.removeListener(_filesChanged);
@@ -299,6 +337,10 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _sendText() {
+    if (_archiving ||
+        _textOnly && (_attachment != null || _files?.hasIdentity == true)) {
+      return;
+    }
     if (_files != null && (_attachment != null || _files!.hasIdentity)) {
       unawaited(_sendAttachment());
       return;
@@ -309,8 +351,14 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _sendAttachment() async {
+    if (_textOnly) return;
     final files = _files, id = _chat.selectedId, actor = _chat.actorId;
-    if (files == null || id == null || _chat.sending || _chat.pending != null) {
+    if (files == null ||
+        id == null ||
+        _chat.sending ||
+        _chat.recovering ||
+        _chat.recoveryFailed ||
+        _chat.pending != null) {
       return;
     }
     try {
@@ -320,7 +368,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         setState(() => _attachment = null);
         files.clear();
         _chat.setDraft('');
-        await _chat.refresh();
+        await _chat.refresh(reconcile: true);
         await _loadPendingFiles();
       }
     } on FormatException {
@@ -334,8 +382,11 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _chooseAttachment() async {
+    if (_textOnly) return;
     if (_picking ||
         _chat.sending ||
+        _chat.recovering ||
+        _chat.recoveryFailed ||
         _chat.pending != null ||
         _chat.selected?.canSend != true) {
       return;
@@ -424,8 +475,69 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ),
   );
 
-  String _participant(ChatConversation row) =>
-      widget.employer ? row.workerName : row.companyName;
+  String _participant(ChatConversation row) {
+    if (!row.isMediation) {
+      return widget.employer ? row.workerName : row.companyName;
+    }
+    final parties = row.participants
+        .where((person) => person.role != 'mediator')
+        .map((person) => person.name)
+        .take(2)
+        .join(' · ');
+    return parties.isEmpty ? 'Dispute mediation' : parties;
+  }
+
+  Future<void> _archiveMediation(ChatConversation row) async {
+    final source = _chat.repository.source;
+    if (_archiving || !row.canArchive || source is! SupabaseChatSource) return;
+    final actor = _chat.actorId;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Archive mediation?'),
+        content: const Text(
+          'Participants can still read the existing messages.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Archive'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        proceed != true ||
+        _archiving ||
+        actor == null ||
+        actor != _chat.actorId ||
+        source.userId != actor ||
+        _chat.selectedId != row.id) {
+      return;
+    }
+    setState(() => _archiving = true);
+    try {
+      await source.archiveMediation(row.id);
+      if (mounted && actor == _chat.actorId) {
+        await _chat.refresh(reconcile: true);
+      }
+    } catch (failure) {
+      if (mounted && actor == _chat.actorId) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Could not archive this mediation.')),
+        );
+        if (_chat.selectedId == row.id && workspaceAccessDenied(failure)) {
+          await _chat.revalidateAfterAccessDenial(failure);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _archiving = false);
+    }
+  }
 
   Widget _avatar(String name) {
     final words = name
@@ -680,6 +792,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         !_chat.loadingThread &&
         _chat.threadError == null &&
         !_chat.sending &&
+        !_archiving &&
+        !_chat.recovering &&
         _chat.pending == null &&
         !_chat.recoveryFailed &&
         !_picking &&
@@ -724,7 +838,11 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           borderRadius: BorderRadius.circular(5),
                         ),
                         child: Text(
-                          row.status.label,
+                          row.isMediation
+                              ? (row.archived
+                                    ? 'Archived'
+                                    : 'Text-only mediation')
+                              : row.status.label,
                           style: Theme.of(context).textTheme.labelSmall
                               ?.copyWith(color: JobMateTheme.darkTeal),
                         ),
@@ -733,7 +851,13 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ],
                 ),
               ),
-              if (MediaQuery.sizeOf(context).width < 840)
+              if (row?.canArchive == true)
+                IconButton(
+                  tooltip: 'Archive mediation',
+                  onPressed: _archiving ? null : () => _archiveMediation(row!),
+                  icon: const Icon(Icons.archive_outlined),
+                ),
+              if (!widget.embedded && MediaQuery.sizeOf(context).width < 840)
                 IconButton(
                   tooltip: 'Conversations',
                   onPressed: () => context.go(_root),
@@ -743,6 +867,22 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         ),
         const Divider(height: 1, color: JobMateTheme.divider),
+        if (row?.isMediation == true)
+          ExpansionTile(
+            title: const Text('Participants'),
+            children: [
+              for (final participant in row!.participants)
+                ListTile(
+                  dense: true,
+                  title: Text(participant.name),
+                  subtitle: Text(switch (participant.role) {
+                    'mediator' => 'Mediator',
+                    'worker' => 'Job Seeker',
+                    _ => 'Employer representative',
+                  }),
+                ),
+            ],
+          ),
         if (_chat.loadingThread && _chat.messages.isNotEmpty)
           const LoadingProgress(label: 'Updating messages'),
         if (_chat.threadError != null)
@@ -1060,7 +1200,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (kDebugMode || _files != null)
+              if (!_textOnly && (kDebugMode || _files != null))
                 IconButton(
                   tooltip: _files == null
                       ? 'Preview attachment (upload unavailable)'
@@ -1080,14 +1220,15 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         )
                       : const Icon(Icons.attach_file),
                 ),
-              const Tooltip(
-                message: 'JPG, PNG, PDF, DOCX and XLSX up to 5 MB. Type/content validation is not antivirus scanning. Share trusted files only.',
-                triggerMode: TooltipTriggerMode.tap,
-                child: Padding(
-                  padding: EdgeInsets.all(8),
-                  child: Icon(Icons.info_outline, size: 18),
+              if (!_textOnly)
+                const Tooltip(
+                  message: 'JPG, PNG, PDF, DOCX and XLSX up to 5 MB. Type/content validation is not antivirus scanning. Share trusted files only.',
+                  triggerMode: TooltipTriggerMode.tap,
+                  child: Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(Icons.info_outline, size: 18),
+                  ),
                 ),
-              ),
               Expanded(
                 child: CallbackShortcuts(
                   bindings: {
@@ -1166,17 +1307,25 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    if (_embeddedSessionEnded) {
+      return const Center(child: Text('This chat session ended.'));
+    }
     _scheduleDisplayedRead();
-    final visible = _foreground && (ModalRoute.of(context)?.isCurrent ?? true);
+    final visible = _foreground && WorkspaceBranch.isVisible(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _chat.setVisible(visible);
     });
+    if (widget.embedded) return _thread();
     return AppWorkspace(
       title: 'Messages',
       path: widget.conversationId == null
           ? _root
           : '$_root/${widget.conversationId}',
-      role: widget.employer ? 'employer' : 'job_seeker',
+      role: widget.administrator
+          ? 'administrator'
+          : widget.employer
+          ? 'employer'
+          : 'job_seeker',
       focused: widget.conversationId != null,
       backFallback: _root,
       leading: !kIsWeb && widget.conversationId != null
@@ -1265,5 +1414,6 @@ String _readOnlyReason(String? reason) => switch (reason) {
   'recruitment_restricted' =>
     'Messaging is currently restricted for this application.',
   'company_unverified' => 'Company verification is required to send.',
+  'mediation_archived' => 'This mediation has been archived.',
   _ => 'Sending is currently unavailable. Your existing messages remain here.',
 };

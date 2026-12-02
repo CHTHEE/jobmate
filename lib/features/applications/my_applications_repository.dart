@@ -353,6 +353,7 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
   String? error, historyError;
   MyJobApplication? _application;
   List<ApplicationHistoryEvent> _history = [];
+  Future<void>? _pendingDetailsLoad;
   MyJobApplication? get application =>
       source.userId == _actor ? _application : null;
   List<ApplicationHistoryEvent> get events =>
@@ -366,6 +367,7 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     responseError = null;
     ++_generation;
     ++_historyRequest;
+    _pendingDetailsLoad = null;
     _actor = source.userId;
     _application = null;
     _history = [];
@@ -381,14 +383,33 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
 
   Future<void> load({bool quietly = false}) async {
     if (responding) return;
-    await _load(quietly: quietly);
+    return _load(quietly: quietly);
   }
 
   Future<void> _load({bool quietly = false}) async {
     if (_disposed) return;
     if (source.userId != _actor) _clear();
+    final pending = _pendingDetailsLoad;
+    if (pending != null) return pending;
     final generation = ++_generation;
     final actor = _actor;
+    final background = quietly && _application != null;
+    final completion = Completer<void>();
+    final request = completion.future;
+    _pendingDetailsLoad = request;
+    completion.complete(
+      _loadDetails(generation, actor, quietly: background).whenComplete(() {
+        if (identical(_pendingDetailsLoad, request)) _pendingDetailsLoad = null;
+      }),
+    );
+    return request;
+  }
+
+  Future<void> _loadDetails(
+    int generation,
+    String? actor, {
+    required bool quietly,
+  }) async {
     if (!quietly) {
       _application = null;
       _history = [];
@@ -410,14 +431,16 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
           .firstOrNull;
       _application = row == null ? null : MyJobApplication(row);
       loading = false;
-      await loadCompensationOffer();
-      if (_application != null) await loadHistory();
+      if (_application == null) _history = [];
+      await Future.wait<void>([
+        loadCompensationOffer(),
+        if (_application != null) loadHistory(retainExisting: quietly),
+      ]);
     } catch (failure) {
       if (!_current(generation, actor)) return;
       loading = false;
       final accessLost =
-          failure is StateError ||
-          failure is PostgrestException && failure.code == '42501';
+          failure is StateError || workspaceAccessDenied(failure);
       if (accessLost) {
         _application = null;
         _history = [];
@@ -520,6 +543,7 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     if (!currentSession(version)) return;
     // Reconcile success and conflicts with authoritative status and history.
     // Keep the mutation locked throughout this refresh.
+    _pendingDetailsLoad = null;
     await _load();
     if (!currentSession(version)) return;
     responding = false;
@@ -531,13 +555,13 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadHistory() async {
+  Future<void> loadHistory({bool retainExisting = false}) async {
     if (_disposed || application == null || loading) return;
     final generation = _generation, request = ++_historyRequest;
     final actor = _actor;
     historyLoading = true;
     historyError = null;
-    _history = [];
+    if (!retainExisting) _history = [];
     notifyListeners();
     try {
       final rows = await source.history(applicationId);
@@ -545,8 +569,11 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
       final events = rows.map(ApplicationHistoryEvent.new).toList();
       // The RPC supplies oldest-first ordering; retain it without inferred events.
       _history = events;
-    } catch (_) {
+    } catch (failure) {
       if (!_current(generation, actor) || request != _historyRequest) return;
+      if (workspaceAccessDenied(failure)) {
+        _history = [];
+      }
       historyError = 'Unable to load status history. Please retry.';
     } finally {
       if (_current(generation, actor) && request == _historyRequest) {

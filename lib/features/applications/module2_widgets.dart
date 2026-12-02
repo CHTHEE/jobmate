@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -34,12 +35,14 @@ class Module2Gate extends StatefulWidget {
 class _Module2GateState extends State<Module2Gate>
     with RefreshOnWorkspaceReturn<Module2Gate> {
   late Future<bool> access = load();
+  bool _checkingAccessInFlight = false;
 
   @override
   bool get refreshBeforeBuild => true;
 
   @override
   void refreshOnReturn() {
+    if (_checkingAccessInFlight) return;
     if (widget.checkAccess == null && WorkspaceSidebarHost.isHosted(context)) {
       final recent = recentWorkspaceAccount(Supabase.instance.client);
       if (recent?.role == widget.role && recent?.status == 'active') return;
@@ -49,13 +52,27 @@ class _Module2GateState extends State<Module2Gate>
     });
   }
 
-  Future<bool> load() async {
-    if (widget.checkAccess != null) return widget.checkAccess!();
-    return verifyWorkspaceRole(
-      Supabase.instance.client,
-      widget.role,
-      reuseFresh: WorkspaceSidebarHost.isHosted(context),
-    );
+  Future<bool> load() {
+    _checkingAccessInFlight = true;
+    return Future<bool>.sync(_readAccess).whenComplete(() {
+      _checkingAccessInFlight = false;
+    });
+  }
+
+  Future<bool> _readAccess() {
+    final checkAccess = widget.checkAccess;
+    if (checkAccess != null) return checkAccess();
+    final client = Supabase.instance.client;
+    final hosted = WorkspaceSidebarHost.isHosted(context);
+    if (hosted) {
+      final recent = recentWorkspaceAccount(client);
+      if (recent != null) {
+        return SynchronousFuture(
+          recent.role == widget.role && recent.status == 'active',
+        );
+      }
+    }
+    return verifyWorkspaceRole(client, widget.role, reuseFresh: hosted);
   }
 
   Widget _checkingAccess(BuildContext context) {

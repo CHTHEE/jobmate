@@ -62,6 +62,7 @@ class EmployerDashboard extends StatefulWidget {
     required this.email,
     required this.company,
     required this.companyError,
+    this.checkingCompanyContext = false,
     required this.memberRole,
     required this.onProfile,
     required this.onCompany,
@@ -78,6 +79,7 @@ class EmployerDashboard extends StatefulWidget {
   final String email, memberRole;
   final Map<String, dynamic>? company;
   final String? companyError;
+  final bool checkingCompanyContext;
   final VoidCallback onProfile, onCompany, onVerification;
   final VoidCallback? onRefresh;
   final SupabaseClient? client;
@@ -109,6 +111,7 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
       !_accountChanged &&
       (_data == null || (_actor != null && _data.work.source.userId == _actor));
   bool get _mayCheck =>
+      !widget.checkingCompanyContext &&
       widget.companyError == null &&
       _companyId?.trim().isNotEmpty == true &&
       widget.profile['status'] == 'active' &&
@@ -154,6 +157,7 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
             widget.company?['verification_status'] ||
         oldWidget.memberRole != widget.memberRole ||
         oldWidget.profile['status'] != widget.profile['status'] ||
+        oldWidget.checkingCompanyContext != widget.checkingCompanyContext ||
         oldWidget.companyError != widget.companyError) {
       _clearScope();
       unawaited(_authorize());
@@ -365,44 +369,50 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
                 ),
             ],
           ),
-          if (notice != null) ...[
-            _DashboardCard(
-              child: _EmployerState(
-                message: notice,
-                retry: _accessError != null && _mayCheck ? _authorize : null,
-              ),
-            ),
+          if (widget.checkingCompanyContext) ...[
+            const LoadingProgress(label: 'Checking company access'),
             const SizedBox(height: 16),
-          ],
-          _postingStats(context),
-          if (_authorized) ...[
-            const SizedBox(height: JobMateTheme.space24),
-            _sectionHeading(context, 'Hiring shortcuts'),
-            _quickActions(context),
-            const SizedBox(height: JobMateTheme.space24),
-            ListenableBuilder(
-              listenable: _data!.work,
-              builder: (context, _) => _authorized
-                  ? _workSections(context)
-                  : const SizedBox.shrink(),
+            _accountCard(context),
+          ] else ...[
+            if (notice != null) ...[
+              _DashboardCard(
+                child: _EmployerState(
+                  message: notice,
+                  retry: _accessError != null && _mayCheck ? _authorize : null,
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            _postingStats(context),
+            if (_authorized) ...[
+              const SizedBox(height: JobMateTheme.space24),
+              _sectionHeading(context, 'Hiring shortcuts'),
+              _quickActions(context),
+              const SizedBox(height: JobMateTheme.space24),
+              ListenableBuilder(
+                listenable: _data!.work,
+                builder: (context, _) => _authorized
+                    ? _workSections(context)
+                    : const SizedBox.shrink(),
+              ),
+            ],
+            const SizedBox(height: 20),
+            _sectionHeading(
+              context,
+              'Active job posts',
+              action: _authorized ? 'View all' : null,
+              onPressed: () => _open(AppRoutes.jobPostings),
+            ),
+            _activePosts(context),
+            const SizedBox(height: 20),
+            ResponsiveGrid(
+              minItemWidth: 350,
+              maxColumns: 2,
+              spacing: 20,
+              equalRowHeight: true,
+              children: [_companyCard(context), _accountCard(context)],
             ),
           ],
-          const SizedBox(height: 20),
-          _sectionHeading(
-            context,
-            'Active job posts',
-            action: _authorized ? 'View all' : null,
-            onPressed: () => _open(AppRoutes.jobPostings),
-          ),
-          _activePosts(context),
-          const SizedBox(height: 20),
-          ResponsiveGrid(
-            minItemWidth: 350,
-            maxColumns: 2,
-            spacing: 20,
-            equalRowHeight: true,
-            children: [_companyCard(context), _accountCard(context)],
-          ),
         ],
       ),
     );

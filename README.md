@@ -39,6 +39,10 @@ Unread dots use existing RPC/Realtime results; cross-tab read-state clearing has
 a 30-second repair refresh without publication changes. See
 [Chat UI polish and acceptance](docs/chat_ui_polish.md).
 
+Structured finalization and text-only dispute mediation are enabled by default.
+The existing VS Code Chrome Debug profile uses these application defaults.
+See [Dispute Resolution deployment and acceptance](#dispute-resolution-phase-2c-deployed-and-accepted).
+
 Option B defers automatic hourly attachment cleanup for the university demo.
 No cleanup Cron job is registered according to CH's checks. pg_net queue access
 and unconfirmed safe http 1.6 redirects remain blockers; the existing authorized
@@ -122,20 +126,52 @@ Payment, appeal and dispute access for unresolved
 obligations is not yet implemented. Do not treat the prepared feature as a
 complete platform-wide suspension control.
 
-### Dispute Resolution Phase 2C (prepared, not deployed)
+### Dispute Resolution Phase 2C (deployed and accepted)
 
-Separate real-data dispute pages use the RPCs in the prepared
-`20261105000500_dispute_resolution.sql` and
-`20261105000600_dispute_integration.sql` migrations. They show an unavailable
-state until the migration is reviewed and applied in an isolated test project.
-The existing preview dispute pages remain explicitly labelled demos. The new
-module selects authorized applications/assignments, supports private case-scoped
-PDF/image evidence and does not change work, application or payment state.
-The dispute design and integration dependencies reference
-`supabase/diagnostics/phase2c_dispute_design.md`, which is unavailable in this checkout.
-Phase 2C.2 end-to-end integration testing is paused while Job Posting/Application,
-Recommendation, and Attendance/Work Verification modules are still in development.
-The Dispute module is not considered complete or production-ready.
+The Dispute integration migration is deployed to Shared Supabase. The owner
+reported **120 PASS, 0 FAIL, 9 REVIEW** in the
+[final catalog postflight](supabase/diagnostics/dispute_integration_postflight.sql).
+All **10 manual end-to-end acceptance steps passed** across Administrator,
+Employer and Job Seeker. The main Dispute workflow is accepted as feature complete.
+
+Dispute Details opens over the Admin queue and uses the existing case RPCs.
+Contextual submissions confirm success in a dialog. From My Work Shifts, a
+successful submission refreshes the linked engagement's closure status.
+The workflow supports private case-scoped PDF and image evidence. A successful
+`respond_information` action returns a pending case to review.
+
+Messages includes participant-scoped, text-only mediation for linked incidents.
+Creation requires an eligible Administrator and a current Employer
+representative. Scoped Realtime signals prompt authorized reloads, and the
+queue also reconciles periodically and offers manual refresh.
+
+Structured finalization and dispute mediation are enabled by default in Debug,
+Profile and Release. Start a normal Chrome run with:
+
+```sh
+flutter run -d chrome
+```
+
+To disable either feature independently, start a fresh run with its flag set to
+`false`.
+
+```sh
+flutter run -d chrome --dart-define=ENABLE_STRUCTURED_DISPUTE_FINALIZATION=false
+flutter run -d chrome --dart-define=JOBMATE_DISPUTE_MEDIATION_MESSAGES=false
+```
+
+**Remaining security verification.** The nine catalog REVIEW items remain open.
+Coverage beyond manual acceptance includes exhaustive real-JWT authorization
+across role and account states, revocation during disconnect or reconnect, and
+concurrent creation and message retry. These are unverified security and
+concurrency edge cases.
+
+For server-side ID search and filters, verify
+`supabase/diagnostics/dispute_grouped_list_postflight.sql` and add
+`--dart-define=ENABLE_GROUPED_DISPUTE_LIST=true`. Without that define,
+search and filters cover the loaded page. Sort operates within the current
+page in both modes. Simply reloading a running build does not supply a new
+compile-time define.
 
 ### Company Management Phase 2D (prepared, not deployed)
 
@@ -799,16 +835,21 @@ option for existing pushed detail flows; root menu/tab links use `go`.
 This keeps pushed route URLs visible without replacing the router/history API.
 Browse Jobs, My Applications, My Job Postings and the Admin Users and Companies
 directories restore their list preferences and scroll state from session memory.
-The dashboard and these lists, plus Job Moderation, stay mounted in separate
-GoRouter branches. One shared Web header and sidebar host the ordinary
-destinations for each role. Permission management, verification, reports and
+The dashboard and these lists, plus Company Workers and Job Moderation, stay
+mounted in separate GoRouter branches. Company Workers rechecks company access
+before showing a retained roster. For You reuses recent jobs and applications
+while its matching profile loads. One shared Web header and sidebar host the
+ordinary destinations for each role. Permission management, verification, reports and
 disputes continue to reload on entry inside that shell. Focused detail and
 form routes keep their contextual navigation and exit guards.
 Eligible dashboard and directory reads reuse recent data for up to 30 seconds
 and deduplicate identical requests. The memory belongs to the signed-in account,
-and employer posting snapshots also use the company ID. Route entry can reuse a
-recent verified account snapshot. App resume and expired access checks refresh
-that snapshot while existing protected actions use their own live authorization.
+and employer posting snapshots also use the company ID. Hovering over Admin
+Users or Companies can warm one authorized first page after the current workspace
+has opened. The dashboard stays free of speculative directory reads. Route entry
+can reuse a recent verified account snapshot. App resume and expired access
+checks refresh that snapshot while existing protected actions use their own live
+authorization.
 Job Moderation uses the live queue RPC on return so it sees current permissions
 and conflicts. Account, company and access changes discard affected snapshots
 and pending responses. Successful posting and application mutations invalidate
@@ -949,6 +990,13 @@ available during reads. Display authorized cached content as soon as it is
 available, and keep protected records hidden during any required access check.
 Reserve blocking overlays for operations that must keep their existing
 interaction and exit guards.
+
+Recruitment coalesces equivalent in-flight access and applicant reads. Optional
+company logos load after the authorized posting or applicant data. Application,
+dispute and report details can show their primary record while supporting reads
+are pending. Actions that depend on those reads remain gated until verification
+completes. Background refreshes can retain authorized rows, with the existing
+session and access checks controlling when those rows must be cleared.
 
 ### Back navigation rule
 

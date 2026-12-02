@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import 'app_routes.dart';
+import '../../features/chat/mediation_messages.dart';
 
 typedef WorkspaceDestination = (String path, String label, IconData icon);
 Map<String, List<WorkspaceDestination>> workspaceDestinations(String role) =>
@@ -113,6 +114,8 @@ Map<String, List<WorkspaceDestination>> adminWorkspaceDestinations(
           (AppRoutes.adminReports, 'User Reports', Icons.flag_outlined),
         if (has('can_manage_disputes'))
           (AppRoutes.adminDisputes, 'Disputes', Icons.gavel_outlined),
+        if (mediationMessagesEnabled && has('can_manage_disputes'))
+          (AppRoutes.adminMessages, 'Messages', Icons.chat_bubble_outline),
       ],
     if (permissions != null)
       'Administration': [

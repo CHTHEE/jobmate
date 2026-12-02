@@ -69,10 +69,31 @@ class JobPostingsRepository {
       }
     }
 
+    final access = await memory.read(
+      ('employer', 'posting-access', companyContext),
+      () => _readAccess(user.id, checkSession),
+      storeResult: false,
+    );
+    checkSession();
+    if (!includeLogo || !access.allowed) return access;
+    Uint8List? logo;
+    try {
+      logo = await loadAccessLogo(access);
+    } catch (_) {
+      // A missing/inaccessible logo must not block job management.
+    }
+    checkSession();
+    return JobAccess(access.company, null, logo: logo);
+  }
+
+  Future<JobAccess> _readAccess(
+    String userId,
+    void Function() checkSession,
+  ) async {
     final profile = await client
         .from('users')
         .select('role, status')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .single();
     checkSession();
     if (profile['role'] != 'employer' || profile['status'] != 'active') {
@@ -84,7 +105,7 @@ class JobPostingsRepository {
     var membershipQuery = client
         .from('company_memberships')
         .select()
-        .eq('user_id', user.id);
+        .eq('user_id', userId);
     if (companyContext != null) {
       membershipQuery = membershipQuery.eq('company_id', companyContext!);
     }
@@ -126,16 +147,7 @@ class JobPostingsRepository {
         'Company verification: ${company['verification_status'] ?? 'not submitted'}. Open Company profile to review your verification status. Job creation is available after approval.',
       );
     }
-    final access = JobAccess(company, null);
-    if (!includeLogo) return access;
-    Uint8List? logo;
-    try {
-      logo = await loadAccessLogo(access);
-    } catch (_) {
-      // A missing/inaccessible logo must not block job management.
-    }
-    checkSession();
-    return JobAccess(company, null, logo: logo);
+    return JobAccess(company, null);
   }
 
   Future<Uint8List?> loadAccessLogo(JobAccess access) async {

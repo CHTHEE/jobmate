@@ -83,6 +83,7 @@ abstract final class AppRoutes {
   static const adminDemoDisputes = '/admin-preview/disputes';
   static const disputes = '/disputes';
   static const adminDisputes = '/admin-disputes';
+  static const adminMessages = '/admin-messages';
   static const adminDemoReports = '/admin-preview/reports';
   static const adminReports = '/admin-reports';
   static const userReports = '/my-reports';

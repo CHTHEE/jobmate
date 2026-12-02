@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -11,6 +12,7 @@ import 'package:mime/mime.dart';
 
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/loading_overlay.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import 'company_logo.dart';
@@ -63,6 +65,8 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
   String? _reviewComment;
   List<Map<String, dynamic>> _history = [];
   String? _historyError;
+  bool _historyLoading = false;
+  int _companyLoadRequest = 0;
   List<Map<String, dynamic>> _companyMemberships = [];
   String? _selectedCompanyId;
 
@@ -151,8 +155,12 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
     return user;
   }
 
-  // C. Load membership, company and rejection comment.
+  // C. Load membership and company before optional presentation data.
   Future<void> _loadCompany({String? selectedCompanyId}) async {
+    final request = ++_companyLoadRequest;
+    final memory = workspaceSession(_supabase);
+    final revision = memory.revision;
+    bool current() => mounted && request == _companyLoadRequest;
     setState(() {
       _isLoading = true;
       _loadError = null;
@@ -191,7 +199,9 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
                     const ['owner', 'employer'].contains(row['member_role']),
               )
               .toList();
-      if (eligibleMemberships.isNotEmpty) {
+      if (!current()) return;
+      _requireUser();
+      if (eligibleMemberships.length > 1) {
         try {
           final companies = await _supabase
               .from('companies')
@@ -210,6 +220,8 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
           // The selected membership remains usable even if labels are unavailable.
         }
       }
+      if (!current()) return;
+      _requireUser();
       final remembered = selectedCompanyId ?? _selectedCompanyId;
       Map<String, dynamic>? membership;
       if (remembered != null) {
@@ -230,12 +242,6 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
       }
 
       Map<String, dynamic>? company;
-      String? reviewComment;
-      List<Map<String, dynamic>> history = [];
-      String? historyError;
-
-      Uint8List? savedLogoBytes;
-      bool logoLoadFailed = false;
 
       if (membership != null) {
         company = await _supabase
@@ -248,63 +254,28 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
             )
             .eq('company_id', membership['company_id'])
             .single();
-
-        final logoPath = company['logo_storage_path'] as String?;
-
-        if (logoPath != null && logoPath.isNotEmpty) {
-          try {
-            savedLogoBytes = await loadCompanyLogo(_supabase, logoPath);
-          } catch (error) {
-            debugPrint('Company logo download failed: $error');
-            logoLoadFailed = true;
-          }
-        }
-
-        if (membership['member_role'] == 'owner' &&
-            company['verification_status'] == 'rejected') {
-          final review = await _supabase
-              .from('company_verification_requests')
-              .select('review_comment')
-              .eq('company_id', company['company_id'])
-              .eq('submitted_by', user.id)
-              .order('submitted_at', ascending: false)
-              .limit(1)
-              .maybeSingle();
-
-          reviewComment = review?['review_comment'] as String?;
-        }
-
-        // Optional read-only history, restricted to this owner's submissions.
-        // A denied history read must not prevent the existing company workflow.
-        if (membership['member_role'] == 'owner') {
-          try {
-            final rows = await _supabase
-                .from('company_verification_requests')
-                .select('submitted_at, review_comment')
-                .eq('company_id', company['company_id'])
-                .eq('submitted_by', user.id)
-                .order('submitted_at', ascending: false)
-                .limit(10);
-            history = List<Map<String, dynamic>>.from(rows);
-          } catch (_) {
-            historyError = 'History could not be loaded.';
-          }
-        }
       }
 
       _requireUser();
-      if (!mounted) return;
+      if (!current()) return;
+      if (revision != memory.revision) {
+        throw const FormatException(
+          'Your workspace changed. Reopen this page.',
+        );
+      }
+      final isOwner = membership?['member_role'] == 'owner';
 
       setState(() {
         _companyMemberships = eligibleMemberships;
         _selectedCompanyId = membership?['company_id'] as String?;
         _company = company;
         _memberRole = (membership?['member_role'] as String?) ?? '';
-        _reviewComment = reviewComment;
-        _history = history;
-        _historyError = historyError;
-        _savedLogoBytes = savedLogoBytes;
-        _logoLoadFailed = logoLoadFailed;
+        _reviewComment = null;
+        _history = [];
+        _historyError = null;
+        _historyLoading = company != null && isOwner;
+        _savedLogoBytes = null;
+        _logoLoadFailed = false;
 
         // Keep retry parameters and displayed inputs unchanged.
         if (_attempt == null && company != null) {
@@ -330,10 +301,24 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
           _savedInput = _input;
         }
       });
+      final loadedCompany = company;
+      if (loadedCompany != null) {
+        bool currentCompany() =>
+            current() &&
+            revision == memory.revision &&
+            identical(_company, loadedCompany) &&
+            _supabase.auth.currentUser?.id == user.id;
+        unawaited(_loadProfileLogo(loadedCompany, currentCompany));
+        if (isOwner) {
+          unawaited(
+            _loadSubmissionHistory(loadedCompany, user.id, currentCompany),
+          );
+        }
+      }
     } catch (error) {
       debugPrint('Company load failed: $error');
 
-      if (!mounted) return;
+      if (!current()) return;
 
       setState(() {
         _loadError = error is FormatException
@@ -341,11 +326,54 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
             : 'Unable to load company details. Please try again.';
       });
     } finally {
-      if (mounted) {
+      if (current()) {
         setState(() {
           _isLoading = false;
         });
       }
+    }
+  }
+
+  Future<void> _loadProfileLogo(
+    Map<String, dynamic> company,
+    bool Function() current,
+  ) async {
+    final path = company['logo_storage_path'] as String?;
+    if (path == null || path.isEmpty) return;
+    try {
+      final bytes = await loadCompanyLogo(_supabase, path);
+      if (current()) setState(() => _savedLogoBytes = bytes);
+    } catch (_) {
+      if (current()) setState(() => _logoLoadFailed = true);
+    }
+  }
+
+  Future<void> _loadSubmissionHistory(
+    Map<String, dynamic> company,
+    String actor,
+    bool Function() current,
+  ) async {
+    try {
+      final rows = await _supabase
+          .from('company_verification_requests')
+          .select('submitted_at, review_comment')
+          .eq('company_id', company['company_id'])
+          .eq('submitted_by', actor)
+          .order('submitted_at', ascending: false)
+          .limit(10);
+      if (!current()) return;
+      setState(() {
+        _history = List<Map<String, dynamic>>.from(rows);
+        if (company['verification_status'] == 'rejected') {
+          _reviewComment = rows.firstOrNull?['review_comment'] as String?;
+        }
+      });
+    } catch (_) {
+      if (current()) {
+        setState(() => _historyError = 'History could not be loaded.');
+      }
+    } finally {
+      if (current()) setState(() => _historyLoading = false);
     }
   }
 
@@ -765,7 +793,12 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
           ),
           const SizedBox(height: 16),
           _formPair(
-            _field(_nameController, 'Company name', limit: 255, isRequired: true),
+            _field(
+              _nameController,
+              'Company name',
+              limit: 255,
+              isRequired: true,
+            ),
             _field(
               _registrationController,
               'Registration number',
@@ -1004,7 +1037,8 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-        if (!constraints.hasBoundedWidth || constraints.maxWidth < 360 * scale) {
+        if (!constraints.hasBoundedWidth ||
+            constraints.maxWidth < 360 * scale) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [photo, const SizedBox(height: 12), info],
@@ -1012,7 +1046,11 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
         }
         return Row(
           crossAxisAlignment: CrossAxisAlignment.center,
-          children: [photo, const SizedBox(width: 20), Expanded(child: info)],
+          children: [
+            photo,
+            const SizedBox(width: 20),
+            Expanded(child: info),
+          ],
         );
       },
     );
@@ -1055,7 +1093,9 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
           ),
         ] else ...[
           const SizedBox(height: 4),
-          const Text('Add your company details and a supporting PDF for review.'),
+          const Text(
+            'Add your company details and a supporting PDF for review.',
+          ),
         ],
       ],
     );
@@ -1064,8 +1104,8 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
   Widget _infoGrid(List<(String, String)> fields) => LayoutBuilder(
     builder: (context, constraints) {
       final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-      final twoColumns = constraints.hasBoundedWidth &&
-          constraints.maxWidth >= 560 * scale;
+      final twoColumns =
+          constraints.hasBoundedWidth && constraints.maxWidth >= 560 * scale;
       if (!twoColumns) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1108,7 +1148,10 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
           ('Contact phone', 'contact_phone'),
         ]),
         const Divider(height: 24),
-        WorkspaceInfo('Description', _company!['company_description']?.toString() ?? ''),
+        WorkspaceInfo(
+          'Description',
+          _company!['company_description']?.toString() ?? '',
+        ),
       ],
     ),
   );
@@ -1144,7 +1187,8 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
               children: [
                 const PageHeading(
                   title: 'Company profile',
-                  description: 'Manage your company information and verification.',
+                  description:
+                      'Manage your company information and verification.',
                 ),
                 if (_loadError != null)
                   WorkspaceCard(
@@ -1297,7 +1341,9 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (_historyError != null)
+                            if (_historyLoading)
+                              const Text('Loading submission history…')
+                            else if (_historyError != null)
                               Text(_historyError!)
                             else if (_history.isEmpty)
                               const Text('No submissions available.')

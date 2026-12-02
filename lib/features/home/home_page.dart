@@ -29,6 +29,7 @@ class _HomePageState extends State<HomePage> {
   Map<String, dynamic>? _company;
   String _memberRole = '';
   bool _loading = true;
+  bool _loaded = false;
   String? _loadError;
   String? _companyError;
   int _accountLoad = 0;
@@ -64,7 +65,7 @@ class _HomePageState extends State<HomePage> {
         onSignOut: _handleLogout,
         onNavigate: _openSection,
         navigationLocked: _isLoadingOut,
-        child: _loading
+        child: _loading && !_loaded
             ? const PageLoading(label: 'Loading dashboard')
             : WorkspaceContent(
                 scrollKey: const PageStorageKey('home-dashboard-scroll'),
@@ -75,6 +76,8 @@ class _HomePageState extends State<HomePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_loading && _account.role == 'job_seeker')
+                      const LoadingProgress(label: 'Refreshing dashboard'),
                     if (_loadError != null)
                       WorkspaceCard(
                         title: 'Workspace unavailable',
@@ -108,12 +111,13 @@ class _HomePageState extends State<HomePage> {
                         email: widget.email,
                         company: _company,
                         companyError: _companyError,
+                        refreshingAccount: _loading,
                         memberRole: _memberRole,
                         onProfile: () => _openSection(AppRoutes.profile),
                         onCompany: _openCompanyPage,
                         onVerification: () =>
                             _openSection(AppRoutes.documentSubmission),
-                        onRetry: _loadAccountRole,
+                        onRetry: _loading ? null : _loadAccountRole,
                       ),
                     const SizedBox(height: 20),
                   ],
@@ -182,6 +186,7 @@ class _HomePageState extends State<HomePage> {
       }
       setState(() {
         _account = account;
+        _loaded = true;
         _company = company;
         _memberRole = memberRole;
         _companyError = companyError;
