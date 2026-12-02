@@ -24,6 +24,7 @@ class PendingCreateAccess extends TestJobs {
   var check = Completer<JobAccess>();
   final logo = Completer<Uint8List?>();
   final accessCalls = <bool>[];
+  final postingCompanies = <String>[];
   int logoCalls = 0;
   final postings = Completer<List<Map<String, dynamic>>>();
 
@@ -40,7 +41,10 @@ class PendingCreateAccess extends TestJobs {
   }
 
   @override
-  Future<List<Map<String, dynamic>>> list(String companyId) => postings.future;
+  Future<List<Map<String, dynamic>>> list(String companyId) {
+    postingCompanies.add(companyId);
+    return postings.future;
+  }
 }
 
 void main() {
@@ -619,18 +623,28 @@ void main() {
         home: JobFormPage(repository: repo, jobId: 'existing'),
       ),
     );
-    expect(repo.accessCalls, [true]);
+    expect(repo.accessCalls, [false]);
+    expect(repo.postingCompanies, isEmpty);
+    expect(repo.logoCalls, 0);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(input('Job title'), findsNothing);
     repo.check.complete(repo.access);
     await tester.pump();
+    expect(repo.postingCompanies, ['company']);
+    expect(repo.logoCalls, 0);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(input('Job title'), findsNothing);
     repo.postings.complete([
       {...completeJob(), 'job_id': 'existing', 'status': 'draft'},
     ]);
     await tester.pumpAndSettle();
     expect(field(tester, 'Job title').text, completeJob()['title']);
-    expect(repo.logoCalls, 0);
+    expect(repo.logoCalls, 1);
+    expect(repo.logo.isCompleted, isFalse);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    repo.logo.complete(null);
+    await tester.pumpAndSettle();
+    expect(field(tester, 'Job title').text, completeJob()['title']);
   });
 
   testWidgets(

@@ -26,6 +26,9 @@ class _CompanyGateway implements CompanyManagementGateway {
   bool fail = false;
   bool empty = false;
   bool detailsLoaded = false;
+  bool managementDetailsLoaded = false;
+  int permissionReads = 0;
+  String description = 'A synthetic company profile.';
   bool historyLoaded = false;
   bool canManage = true;
   Completer<bool>? permissionCompleter;
@@ -33,8 +36,10 @@ class _CompanyGateway implements CompanyManagementGateway {
   bool failHistory = false;
 
   @override
-  Future<bool> canManageRestrictions() =>
-      permissionCompleter?.future ?? Future.value(canManage);
+  Future<bool> canManageRestrictions() {
+    permissionReads++;
+    return permissionCompleter?.future ?? Future.value(canManage);
+  }
 
   @override
   Future<List<Map<String, dynamic>>> list({
@@ -90,8 +95,13 @@ class _CompanyGateway implements CompanyManagementGateway {
   }
 
   @override
-  Future<Map<String, dynamic>> details(String companyId) async {
+  Future<Map<String, dynamic>> details(String companyId) {
     detailsLoaded = true;
+    return _details(companyId);
+  }
+
+  Future<Map<String, dynamic>> _details(String companyId) async {
+    final requestedDescription = description;
     await detailsCompleter?.future;
     return {
       'company_id': companyId,
@@ -99,7 +109,7 @@ class _CompanyGateway implements CompanyManagementGateway {
       'verification_status': 'verified',
       'restriction_status': status,
       'restriction_reason': reason,
-      'company_description': 'A synthetic company profile.',
+      'company_description': requestedDescription,
       'industry': 'Services',
       'location': 'Kuala Lumpur',
       'created_at': '2026-11-06T00:00:00Z',
@@ -111,8 +121,10 @@ class _CompanyGateway implements CompanyManagementGateway {
   }
 
   @override
-  Future<Map<String, dynamic>> managementDetails(String companyId) =>
-      details(companyId);
+  Future<Map<String, dynamic>> managementDetails(String companyId) {
+    managementDetailsLoaded = true;
+    return _details(companyId);
+  }
 
   @override
   Future<List<Map<String, dynamic>>> history(String companyId) async {
@@ -146,41 +158,45 @@ void main() {
   testWidgets('starts details and history together after permission resolves', (
     tester,
   ) async {
-    final gateway = _CompanyGateway()
-      ..permissionCompleter = Completer<bool>()
-      ..detailsCompleter = Completer<void>();
+    final gateway = _CompanyGateway()..permissionCompleter = Completer<bool>();
     await tester.pumpWidget(
       MaterialApp(home: CompanyManagementPage(gateway: gateway)),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(gateway.directoryCalls, hasLength(1));
-    expect(gateway.detailsLoaded, isFalse);
+    expect(gateway.detailsLoaded, isTrue);
+    expect(gateway.permissionReads, 0);
+    expect(gateway.managementDetailsLoaded, isFalse);
     expect(gateway.historyLoaded, isFalse);
-    expect(find.text('View company details'), findsNothing);
+    expect(find.text('company-1'), findsOneWidget);
+
+    final details = find.widgetWithText(FilledButton, 'View company details');
+    gateway.detailsCompleter = Completer<void>();
+    await tester.ensureVisible(details);
+    await tester.tap(details);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    final dialog = find.byType(AlertDialog);
+    final loading = find.descendant(
+      of: dialog,
+      matching: find.byType(CircularProgressIndicator),
+    );
+    expect(dialog, findsOneWidget);
+    expect(loading, findsOneWidget);
+    expect(gateway.permissionReads, 1);
+    expect(gateway.managementDetailsLoaded, isFalse);
+    expect(gateway.historyLoaded, isFalse);
 
     gateway.permissionCompleter!.complete(true);
     await tester.pump();
-    expect(gateway.detailsLoaded, isTrue);
+    expect(gateway.managementDetailsLoaded, isTrue);
     expect(gateway.historyLoaded, isTrue);
+    expect(loading, findsOneWidget);
     expect(find.text('A synthetic company profile.'), findsNothing);
-    expect(find.text('View company details'), findsNothing);
 
     gateway.detailsCompleter!.complete();
     await tester.pumpAndSettle();
-
-    final detailsButton = find.widgetWithText(
-      FilledButton,
-      'View company details',
-    );
-    expect(detailsButton, findsOneWidget);
-    expect(tester.widget<FilledButton>(detailsButton).onPressed, isNotNull);
-    expect(find.text('company-1'), findsOneWidget);
-
-    await tester.ensureVisible(detailsButton);
-    await tester.tap(detailsButton);
-    await tester.pumpAndSettle();
-
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(loading, findsNothing);
     expect(find.text('A synthetic company profile.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -188,55 +204,43 @@ void main() {
   testWidgets(
     'history failure allows retry while the earlier detail read finishes',
     (tester) async {
-      tester.view.physicalSize = const Size(1440, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
       final pending = Completer<void>();
       final gateway = _CompanyGateway()
         ..detailsCompleter = pending
         ..failHistory = true;
       await tester.pumpWidget(
-        MaterialApp(home: CompanyManagementPage(gateway: gateway)),
+        MaterialApp(
+          home: CompanyManagementPage(
+            companyId: 'company-1',
+            dialogMode: true,
+            gateway: gateway,
+          ),
+        ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.text('We could not load company details. Please retry.'),
-        findsOneWidget,
+      expect(gateway.managementDetailsLoaded, isTrue);
+      expect(gateway.historyLoaded, isTrue);
+      final error = find.text(
+        'We could not load company details. Please retry.',
       );
-      expect(find.text('View company details'), findsNothing);
+      expect(error, findsOneWidget);
+      expect(find.text('A synthetic company profile.'), findsNothing);
 
       gateway
         ..detailsCompleter = null
-        ..failHistory = false;
+        ..failHistory = false
+        ..description = 'Updated company profile';
       await tester.tap(find.text('Retry').hitTestable());
       await tester.pumpAndSettle();
-
-      final detailsButton = find.widgetWithText(
-        FilledButton,
-        'View company details',
-      );
-      expect(detailsButton, findsOneWidget);
-      expect(tester.widget<FilledButton>(detailsButton).onPressed, isNotNull);
-      expect(find.text('company-1'), findsOneWidget);
+      expect(find.text('Updated company profile'), findsOneWidget);
+      expect(error, findsNothing);
       expect(pending.isCompleted, isFalse);
 
       pending.complete();
       await tester.pumpAndSettle();
-      expect(detailsButton, findsOneWidget);
-      expect(tester.widget<FilledButton>(detailsButton).onPressed, isNotNull);
-      expect(find.text('company-1'), findsOneWidget);
-      expect(
-        find.text('We could not load company details. Please retry.'),
-        findsNothing,
-      );
-
-      await tester.ensureVisible(detailsButton);
-      await tester.tap(detailsButton);
-      await tester.pumpAndSettle();
-
-      expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.text('A synthetic company profile.'), findsOneWidget);
+      expect(find.text('Updated company profile'), findsOneWidget);
+      expect(find.text('A synthetic company profile.'), findsNothing);
+      expect(error, findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -333,12 +337,34 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: CompanyManagementPage(gateway: gateway)),
     );
+    await tester.pumpAndSettle();
+    expect(gateway.directoryCalls, hasLength(1));
+    expect(gateway.detailsLoaded, isTrue);
+    expect(gateway.permissionReads, 0);
+    final details = find.widgetWithText(FilledButton, 'View company details');
+    expect(details, findsOneWidget);
+    expect(tester.widget<FilledButton>(details).onPressed, isNotNull);
+    await tester.ensureVisible(details);
+    await tester.tap(details);
     await tester.pump();
-    await tester.pump();
-    expect(find.text('Example Works'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(gateway.permissionReads, 1);
+    expect(gateway.managementDetailsLoaded, isFalse);
+    expect(gateway.historyLoaded, isFalse);
+    final dialog = find.byType(AlertDialog);
+    expect(
+      find.descendant(
+        of: dialog,
+        matching: find.byType(CircularProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+
     gateway.permissionCompleter!.complete(false);
     await tester.pumpAndSettle();
+    expect(gateway.managementDetailsLoaded, isFalse);
+    expect(gateway.historyLoaded, isFalse);
+    expect(find.text('A synthetic company profile.'), findsOneWidget);
   });
 
   testWidgets('directory empty and failure states are explicit', (
@@ -421,7 +447,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(gateway.detailsLoaded, isTrue);
+      expect(gateway.managementDetailsLoaded, isTrue);
+      expect(gateway.detailsLoaded, isFalse);
       expect(gateway.historyLoaded, isTrue);
       final detailsList = find
           .descendant(

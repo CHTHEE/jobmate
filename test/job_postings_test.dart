@@ -1172,7 +1172,11 @@ void main() {
       );
       final repo = TestJobs()
         ..access = JobAccess(
-          {'company_id': 'company', 'company_name': 'Hiring Co'},
+          {
+            'company_id': 'company',
+            'company_name': 'Hiring Co',
+            'logo_storage_path': 'company/approved.png',
+          },
           null,
           logo: bytes,
         )
@@ -1210,6 +1214,7 @@ void main() {
       repo.access = const JobAccess({
         'company_id': 'company',
         'company_name': 'New company name',
+        'logo_storage_path': 'company/approved.png',
       }, null);
       final refresh = find.widgetWithText(OutlinedButton, 'Check for updates');
       await tester.ensureVisible(refresh);

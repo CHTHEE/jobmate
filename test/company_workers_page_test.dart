@@ -10,6 +10,7 @@ import 'package:jobmate/features/work_attendance/company_workers_repository.dart
 import 'package:jobmate/features/work_attendance/work_assignment_creation_repository.dart';
 import 'package:jobmate/shared/navigation/app_routes.dart';
 import 'package:jobmate/shared/navigation/workspace_destinations.dart';
+import 'package:jobmate/shared/widgets/design_primitives.dart';
 
 import 'company_workers_repository_test.dart' show hired, workerShift;
 import 'work_assignment_creation_repository_test.dart'
@@ -116,11 +117,15 @@ void main() {
       MaterialApp(home: CompanyWorkersPage(repository: repository)),
     );
     await tester.pump();
-    expect(find.text('Loading company workers...'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(WorkspaceLoadingRows), findsOneWidget);
+    expect(find.text('Loading company workers'), findsOneWidget);
+    expect(find.text('No hired workers yet'), findsNothing);
+    expect(find.text('Company workers unavailable'), findsNothing);
     pending.completeError(Exception('offline'));
     await tester.pumpAndSettle();
     expect(find.text('Company workers unavailable'), findsOneWidget);
+    expect(find.byType(WorkspaceLoadingRows), findsNothing);
+    expect(find.text('No hired workers yet'), findsNothing);
     expect(find.text('Alex Worker'), findsNothing);
     source.jobs = (_) async => complete([]);
     await tester.tap(find.text('Retry'));

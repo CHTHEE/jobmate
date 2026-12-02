@@ -9,6 +9,7 @@ import 'package:jobmate/features/jobs/job_form_page.dart';
 import 'package:jobmate/features/jobs/job_preview.dart';
 import 'package:jobmate/features/jobs/job_postings_page.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
+import 'package:jobmate/shared/widgets/design_primitives.dart';
 
 import 'job_postings_test.dart'
     show TestJobs, completeJob, field, openPostingFilters, tapPostingMenuAction;
@@ -242,12 +243,14 @@ void main() {
         MaterialApp(home: JobPostingsPage(repository: repo)),
       );
       await tester.pump();
-      expect(find.bySemanticsLabel('Loading job postings'), findsOneWidget);
+      expect(find.byType(WorkspaceLoadingRows), findsOneWidget);
+      expect(find.bySemanticsLabel('Loading job postings...'), findsOneWidget);
       expect(find.byType(PostingSummary), findsNothing);
       expect(find.text('No job postings yet'), findsNothing);
       pending.completeError(StateError('Fetch failed'));
       await tester.pumpAndSettle();
       expect(find.text('Fetch failed'), findsOneWidget);
+      expect(find.byType(WorkspaceLoadingRows), findsNothing);
       expect(find.text('No job postings yet'), findsNothing);
       repo.response = Future.value([]);
       await tester.tap(find.text('Retry'));

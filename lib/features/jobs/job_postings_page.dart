@@ -144,7 +144,10 @@ class _JobPostingsPageState extends State<JobPostingsPage>
         final previous = access;
         final logo =
             result.logo ??
-            (previous?.company?['company_id'] == companyId &&
+            (memory != null &&
+                    logoPath is String &&
+                    logoPath.isNotEmpty &&
+                    previous?.company?['company_id'] == companyId &&
                     previous?.company?['logo_storage_path'] == logoPath
                 ? previous?.logo
                 : null);
