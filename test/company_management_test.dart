@@ -156,16 +156,33 @@ void main() {
     expect(gateway.directoryCalls, hasLength(1));
     expect(gateway.detailsLoaded, isFalse);
     expect(gateway.historyLoaded, isFalse);
+    expect(find.text('View company details'), findsNothing);
 
     gateway.permissionCompleter!.complete(true);
     await tester.pump();
     expect(gateway.detailsLoaded, isTrue);
     expect(gateway.historyLoaded, isTrue);
     expect(find.text('A synthetic company profile.'), findsNothing);
+    expect(find.text('View company details'), findsNothing);
 
     gateway.detailsCompleter!.complete();
     await tester.pumpAndSettle();
+
+    final detailsButton = find.widgetWithText(
+      FilledButton,
+      'View company details',
+    );
+    expect(detailsButton, findsOneWidget);
+    expect(tester.widget<FilledButton>(detailsButton).onPressed, isNotNull);
+    expect(find.text('company-1'), findsOneWidget);
+
+    await tester.ensureVisible(detailsButton);
+    await tester.tap(detailsButton);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('A synthetic company profile.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -187,16 +204,40 @@ void main() {
         find.text('We could not load company details. Please retry.'),
         findsOneWidget,
       );
+      expect(find.text('View company details'), findsNothing);
 
       gateway
         ..detailsCompleter = null
         ..failHistory = false;
       await tester.tap(find.text('Retry').hitTestable());
       await tester.pumpAndSettle();
-      expect(find.text('A synthetic company profile.'), findsOneWidget);
+
+      final detailsButton = find.widgetWithText(
+        FilledButton,
+        'View company details',
+      );
+      expect(detailsButton, findsOneWidget);
+      expect(tester.widget<FilledButton>(detailsButton).onPressed, isNotNull);
+      expect(find.text('company-1'), findsOneWidget);
+      expect(pending.isCompleted, isFalse);
+
       pending.complete();
       await tester.pumpAndSettle();
+      expect(detailsButton, findsOneWidget);
+      expect(tester.widget<FilledButton>(detailsButton).onPressed, isNotNull);
+      expect(find.text('company-1'), findsOneWidget);
+      expect(
+        find.text('We could not load company details. Please retry.'),
+        findsNothing,
+      );
+
+      await tester.ensureVisible(detailsButton);
+      await tester.tap(detailsButton);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AlertDialog), findsOneWidget);
       expect(find.text('A synthetic company profile.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 

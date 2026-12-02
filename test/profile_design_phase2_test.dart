@@ -281,8 +281,8 @@ void main() {
         find.byKey(const ValueKey('radar-chart-3-regular')),
         findsOneWidget,
       );
-      expect(find.text('2. Responsibility · Not Observed'), findsOneWidget);
-      expect(find.text('3. Professionalism · Not rated'), findsOneWidget);
+      expect(find.text('Responsibility · Not Observed'), findsOneWidget);
+      expect(find.text('Professionalism · Not rated'), findsOneWidget);
       expect(find.bySemanticsLabel('Soft skill radar chart'), findsOneWidget);
       expect(radarObservedEdges(criteria), isEmpty);
       expect(criteria.map((criterion) => criterion.score), [4, null, null]);

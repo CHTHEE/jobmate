@@ -418,7 +418,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Change company photo'));
+      await tester.tap(find.byTooltip('Edit company photo'));
       await tester.pumpAndSettle();
       expect(submittedStatus, isNull);
       expect(find.text('Retry same photo'), findsNothing);
@@ -442,7 +442,7 @@ void main() {
         ),
         isTrue,
       );
-      await tester.tap(find.byTooltip('Change company photo'));
+      await tester.tap(find.byTooltip('Company photo'));
       await tester.pumpAndSettle();
       expect(picks, 2, reason: 'Only one pending request is allowed');
       expect(tester.takeException(), isNull);
@@ -475,7 +475,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Choose photo'));
+      await tester.tap(find.text('Edit photo'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Photo upload was denied.'), findsOneWidget);
       expect(find.text('Retry same photo'), findsNothing);
@@ -522,14 +522,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Choose photo'));
+      await tester.tap(find.text('Edit photo'));
       await tester.pumpAndSettle();
       expect(
         find.text('Pending approval. Your current photo remains unchanged.'),
         findsOneWidget,
       );
       expect(find.text('Retry same photo'), findsNothing);
-      await tester.tap(find.text('Choose photo'));
+      await tester.tap(find.text('Edit photo'));
       await tester.pumpAndSettle();
       expect(picks, 1);
       expect(gateway.uploads, 1);
@@ -565,7 +565,7 @@ void main() {
         find.textContaining('Use a clearer company logo.'),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Change company photo'));
+      await tester.tap(find.byTooltip('Edit company photo'));
       await tester.pumpAndSettle();
       expect(picks, 1);
       expect(find.text('Refresh logo review status'), findsNothing);
@@ -576,7 +576,7 @@ void main() {
       expect(
         tester
             .widget<OutlinedButton>(
-              find.widgetWithText(OutlinedButton, 'Choose photo'),
+              find.widgetWithText(OutlinedButton, 'Edit photo'),
             )
             .onPressed,
         isNull,
@@ -612,7 +612,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Choose photo'));
+      await tester.tap(find.text('Edit photo'));
       await tester.pump();
       gateway.statusUnavailable = true;
       gateway.pending!.complete();
