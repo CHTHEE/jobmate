@@ -64,6 +64,7 @@ class EvaluationRadarChart extends StatelessWidget {
     this.emptyMessage = 'Not enough comparable ratings for a radar chart.',
     this.height,
     this.showLegend = true,
+    this.numberedLabels = false,
   });
 
   final List<RadarChartCriterion> criteria;
@@ -71,8 +72,12 @@ class EvaluationRadarChart extends StatelessWidget {
   final String emptyMessage;
   final double? height;
 
-  /// Disable only when the caller supplies the numbered numeric breakdown.
+  /// Whether to display the additional numeric breakdown in compact layouts.
   final bool showLegend;
+
+  /// Full skill names are the default for every axis. Set this explicitly
+  /// only for a caller that intentionally uses an external numbered legend.
+  final bool numberedLabels;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +110,7 @@ class EvaluationRadarChart extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, box) {
           final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
-          final legend = compact || box.maxWidth < 420 * scale;
+          final legend = numberedLabels || compact || box.maxWidth < 420 * scale;
           return RepaintBoundary(
             key: ValueKey(
               'radar-chart-${criteria.length}-${presentation.name}',
@@ -122,7 +127,7 @@ class EvaluationRadarChart extends StatelessWidget {
                       painter: _RadarChartPainter(
                         criteria: criteria,
                         compact: compact,
-                        numberedLabels: legend,
+                        numberedLabels: numberedLabels,
                         textStyle: Theme.of(context).textTheme.bodySmall,
                         textScale: scale,
                       ),
@@ -139,7 +144,7 @@ class EvaluationRadarChart extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 2),
                             child: Text(
-                              '${index + 1}. ${criterion.label} · ${criterion.notObserved
+                              '${numberedLabels ? '${index + 1}. ' : ''}${criterion.label} · ${criterion.notObserved
                                   ? 'Not Observed'
                                   : criterion.score == null
                                   ? 'Not rated'
@@ -177,25 +182,57 @@ class _RadarChartPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
+    // Measure the actual axis names before choosing the radius. Compact
+    // charts need more horizontal space for names than for numbered labels.
     final effectiveTextScale = textScale;
     final labelWidth = math.min(
-      numberedLabels ? 32.0 * effectiveTextScale : 132.0 * effectiveTextScale,
-      size.width * (compact ? .42 : .44),
+      (numberedLabels ? 32.0 : (compact ? 108.0 : 132.0)) * effectiveTextScale,
+      size.width * (numberedLabels ? .25 : .34),
     );
-    final horizontalReserve = math.min(
-      labelWidth * (compact ? .68 : .7),
-      size.width * .3,
+    final labelStyle = (textStyle ?? const TextStyle(fontSize: 12)).copyWith(
+      color: JobMateTheme.heading,
+      fontSize: (compact ? 11 : 12) * effectiveTextScale,
+      height: 1.1,
     );
-    final verticalReserve = numberedLabels
-        ? 12 + 14 * effectiveTextScale
-        : 24 + 18 * effectiveTextScale;
-    final radius = math.max(
-      22.0,
-      math.min(
-        (size.width - horizontalReserve * 2) / 2,
-        (size.height - verticalReserve * 2) / 2,
-      ),
-    );
+    final directions = radarVertices(criteria.length, Offset.zero, 1.0);
+    final labels = <TextPainter>[];
+    for (var index = 0; index < criteria.length; index++) {
+      final direction = directions[index];
+      labels.add(TextPainter(
+        text: TextSpan(
+          style: labelStyle,
+          text: numberedLabels ? '${index + 1}' : criteria[index].label.trim(),
+        ),
+        textAlign: direction.dx.abs() < .2
+            ? TextAlign.center
+            : direction.dx > 0 ? TextAlign.left : TextAlign.right,
+        textDirection: TextDirection.ltr,
+        textScaler: TextScaler.noScaling,
+        maxLines: 3,
+        ellipsis: '…',
+      )..layout(maxWidth: labelWidth));
+    }
+    final gap = (compact ? 7.0 : 10.0) * effectiveTextScale;
+    const inset = 3.0;
+    var availableRadius = math.min(size.width, size.height) / 2 - inset;
+    for (var index = 0; index < directions.length; index++) {
+      final direction = directions[index];
+      final label = labels[index];
+      final vertical = direction.dx.abs() < .2;
+      final horizontalSpace = size.width / 2 - inset -
+          (vertical ? label.width / 2 : label.width + gap);
+      final verticalSpace = size.height / 2 - inset -
+          (vertical ? label.height + gap : label.height / 2);
+      if (direction.dx.abs() > .0001) {
+        availableRadius = math.min(availableRadius,
+            horizontalSpace / direction.dx.abs());
+      }
+      if (direction.dy.abs() > .0001) {
+        availableRadius = math.min(availableRadius,
+            verticalSpace / direction.dy.abs());
+      }
+    }
+    final radius = math.max(0.0, availableRadius);
     final vertices = radarVertices(criteria.length, center, radius);
     final gridPaint = Paint()
       ..color = JobMateTheme.divider
@@ -298,43 +335,25 @@ class _RadarChartPainter extends CustomPainter {
       );
     }
 
-    final labelRadius = radius + (compact ? 18 : 26);
-    final labelStyle = (textStyle ?? const TextStyle(fontSize: 12)).copyWith(
-      color: JobMateTheme.heading,
-      fontSize: 12 * effectiveTextScale,
-      height: 1.1,
-    );
     for (var index = 0; index < criteria.length; index++) {
-      final angle = -math.pi / 2 + (2 * math.pi * index / criteria.length);
-      final direction = Offset(math.cos(angle), math.sin(angle));
-      final anchor = center + direction * labelRadius;
-      final label = numberedLabels
-          ? '${index + 1}'
-          : criteria[index].label.trim();
-      final fittedStyle = labelStyle;
-      final painter = TextPainter(
-        text: TextSpan(
-          style: fittedStyle,
-          children: [TextSpan(text: label)],
-        ),
-        textAlign: direction.dx.abs() < .2
-            ? TextAlign.center
-            : direction.dx > 0
-            ? TextAlign.left
-            : TextAlign.right,
-        textDirection: TextDirection.ltr,
-        textScaler: TextScaler.noScaling,
-        maxLines: 3,
-      )..layout(maxWidth: labelWidth);
-      var left = direction.dx.abs() < .2
+      final direction = directions[index];
+      final anchor = vertices[index];
+      final painter = labels[index];
+      final vertical = direction.dx.abs() < .2;
+      var left = vertical
           ? anchor.dx - painter.width / 2
           : direction.dx > 0
-          ? anchor.dx
-          : anchor.dx - painter.width;
-      var top = anchor.dy - painter.height / 2;
-      left = left.clamp(0, math.max(0, size.width - painter.width));
-      top = top.clamp(0, math.max(0, size.height - painter.height));
+              ? anchor.dx + gap
+              : anchor.dx - gap - painter.width;
+      var top = vertical
+          ? direction.dy < 0
+              ? anchor.dy - gap - painter.height
+              : anchor.dy + gap
+          : anchor.dy - painter.height / 2;
+      left = left.clamp(0.0, math.max(0.0, size.width - painter.width));
+      top = top.clamp(0.0, math.max(0.0, size.height - painter.height));
       painter.paint(canvas, Offset(left, top));
+      painter.dispose();
     }
   }
 

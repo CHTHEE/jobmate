@@ -130,6 +130,7 @@ class CompanyLogoEditor extends StatefulWidget {
     this.onSubmitted,
     this.onBusyChanged,
     this.pickImage,
+    this.headerContent,
   });
   final CompanyLogoGateway gateway;
   final bool canEdit;
@@ -139,6 +140,7 @@ class CompanyLogoEditor extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
   final ValueChanged<bool>? onBusyChanged;
   final Future<XFile?> Function()? pickImage;
+  final Widget? headerContent;
   @override
   State<CompanyLogoEditor> createState() => _CompanyLogoEditorState();
 }
@@ -329,91 +331,168 @@ class _CompanyLogoEditorState extends State<CompanyLogoEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: Tooltip(
-            message: widget.canEdit ? 'Change company photo' : 'Company photo',
-            child: Material(
-              color: colors.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
-              child: InkWell(
-                onTap: _canChoose ? _pick : null,
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 120,
-                  height: 120,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: _savedBytes == null
-                              ? const Icon(Icons.business_outlined, size: 56)
-                              : Image.memory(
-                                  _savedBytes!,
-                                  fit: BoxFit.contain,
-                                  errorBuilder: (_, _, _) => const Icon(
-                                    Icons.broken_image_outlined,
-                                    size: 48,
-                                  ),
-                                ),
-                        ),
-                      ),
-                      if (widget.canEdit)
-                        Positioned(
-                          left: 0,
-                          bottom: 0,
-                          child: CircleAvatar(
-                            radius: 16,
-                            backgroundColor: colors.primary,
-                            child: Icon(
-                              Icons.camera_alt_outlined,
-                              size: 18,
-                              color: colors.onPrimary,
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final photo = Tooltip(
+      message: _canChoose ? 'Edit company photo' : 'Company photo',
+      child: Material(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _canChoose ? _pick : null,
+          child: SizedBox(
+            width: 96,
+            height: 96,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: _savedBytes == null
+                        ? Icon(Icons.business_outlined,
+                            size: 44, color: colors.onSurfaceVariant)
+                        : Image.memory(
+                            _savedBytes!,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.broken_image_outlined,
+                              size: 40,
                             ),
                           ),
-                        ),
-                    ],
                   ),
                 ),
-              ),
+                if (_canChoose)
+                  Positioned(
+                    right: 4,
+                    bottom: 4,
+                    child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: colors.primary,
+                      child: Icon(
+                        Icons.edit_outlined,
+                        size: 15,
+                        color: colors.onPrimary,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
-        const SizedBox(height: 12),
+      ),
+    );
+    final photoInfo = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.headerContent != null) ...[
+          widget.headerContent!,
+          const SizedBox(height: 10),
+        ] else ...[
+          Text('Company photo', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+        ],
         Text(
           widget.canEdit
-              ? 'Click the photo to submit a new logo for Admin approval.'
+              ? 'Changes require Admin approval.'
               : 'Only the Company Owner can change this photo.',
-          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
         ),
-        const Text(
-          'JPG, PNG or WebP, maximum 2 MiB.',
-          textAlign: TextAlign.center,
+        if (widget.canEdit) ...[
+          const SizedBox(height: 4),
+          Text(
+            'JPG, PNG or WebP · Max 2 MiB',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _canChoose ? _pick : null,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: Text(_error == null ? 'Edit photo' : 'Choose photo again'),
+          ),
+        ],
+      ],
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            if (!constraints.hasBoundedWidth ||
+                constraints.maxWidth < 360 * scale) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [photo, const SizedBox(height: 12), photoInfo],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                photo,
+                const SizedBox(width: 20),
+                Expanded(child: photoInfo),
+              ],
+            );
+          },
         ),
         if (widget.showRequestStatus) ...[
           const SizedBox(height: 12),
           if (_loadingStatus)
             const LoadingProgress(label: 'Checking logo status'),
           if (_request != null)
-            Text(switch (_request!['status']) {
-              'pending' =>
-                'Pending approval. Your current photo remains unchanged.',
-              'verified' => 'Logo approved. Reopen Company profile to load the latest photo.',
-              'rejected' =>
-                'Logo rejected. ${_request!['review_comment'] ?? 'Reopen the Company profile to reload its status.'} You may submit another photo.',
-              _ => 'Unknown review status. Reopen the Company profile before continuing.',
-            }, textAlign: TextAlign.center),
-          if (_statusError != null)
-            Text(_statusError!, style: TextStyle(color: colors.error)),
-          if (_statusError != null)
-            TextButton(
-              onPressed: _working || _loadingStatus ? null : _loadStatus,
-              child: const Text('Try again'),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    switch (_request!['status']) {
+                      'pending' => Icons.schedule_outlined,
+                      'verified' => Icons.check_circle_outline,
+                      'rejected' => Icons.error_outline,
+                      _ => Icons.info_outline,
+                    },
+                    size: 18,
+                    color: _request!['status'] == 'rejected'
+                        ? colors.error
+                        : colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      switch (_request!['status']) {
+                        'pending' =>
+                          'Pending approval. Your current photo remains unchanged.',
+                        'verified' =>
+                          'Logo approved. Reopen Company profile to load the latest photo.',
+                        'rejected' =>
+                          'Logo rejected. ${_request!['review_comment'] ?? 'Reopen the Company profile to reload its status.'} You may submit another photo.',
+                        _ =>
+                          'Unknown review status. Reopen the Company profile before continuing.',
+                      },
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
             ),
+          if (_statusError != null) ...[
+            Text(_statusError!, style: TextStyle(color: colors.error)),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: _working || _loadingStatus ? null : _loadStatus,
+                child: const Text('Try again'),
+              ),
+            ),
+          ],
         ],
         if (_working)
           const Padding(
@@ -424,12 +503,6 @@ class _CompanyLogoEditorState extends State<CompanyLogoEditor> {
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Text(_error!, style: TextStyle(color: colors.error)),
-          ),
-        if (widget.canEdit)
-          OutlinedButton.icon(
-            onPressed: _canChoose ? _pick : null,
-            icon: const Icon(Icons.photo_library_outlined),
-            label: Text(_error == null ? 'Choose photo' : 'Choose photo again'),
           ),
       ],
     );

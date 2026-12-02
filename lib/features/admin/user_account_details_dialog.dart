@@ -26,7 +26,7 @@ typedef _TrustRead = ({
   bool targetUnavailable,
 });
 
-enum _AccountSection { overview, work, reputation, safety, management }
+enum _AccountSection { overview, reputationSafety, management }
 
 class UserAccountDetailsDialog extends StatefulWidget {
   const UserAccountDetailsDialog({
@@ -103,6 +103,16 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
   var _accountGeneration = 0;
   _AccountSection _section = _AccountSection.overview;
 
+  // Scroll offsets (double) and expansion state (bool) must not share a
+  // PageStorage identifier. Keep separate storage boundaries for each.
+  PageStorageBucket _sectionScrollStorage = PageStorageBucket();
+  final Map<_AccountSection, PageStorageBucket> _sectionContentStorage = {};
+
+  void _resetSectionStorage() {
+    _sectionScrollStorage = PageStorageBucket();
+    _sectionContentStorage.clear();
+  }
+
   bool get _scoringEnabled =>
       widget.scoringEnabledForTesting ?? adminScoringEnabled;
 
@@ -148,6 +158,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     if (!mounted || _scoringSessionInvalid) return;
     setState(() {
       _scoringSessionInvalid = true;
+      _resetSectionStorage();
       _accountGeneration++;
       _loading = false;
       _account = null;
@@ -581,6 +592,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                 ),
               if (_reputationExclusions.isNotEmpty)
                 ExpansionTile(
+                  key: widget.sectioned
+                      ? const PageStorageKey<String>('account-excluded-evaluations')
+                      : null,
                   tilePadding: EdgeInsets.zero,
                   title: Text(
                     'Excluded evaluations (${_reputationExclusions.length})',
@@ -645,6 +659,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                 }),
               ],
               ExpansionTile(
+                key: widget.sectioned
+                    ? const PageStorageKey<String>('account-legacy-score-breakdown')
+                    : null,
                 tilePadding: EdgeInsets.zero,
                 title: const Text('Score Breakdown'),
                 subtitle: const Text(
@@ -807,6 +824,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
         ),
         if (score != null)
           ExpansionTile(
+            key: widget.sectioned
+                ? const PageStorageKey<String>('account-event-score-breakdown')
+                : null,
             tilePadding: EdgeInsets.zero,
             title: const Text('Score Breakdown'),
             children: [
@@ -883,15 +903,13 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     if (_account == null || !_scoringEnabled) return;
     if (widget.canManage &&
         !_activityRequested &&
-        (_section == _AccountSection.work ||
-            _section == _AccountSection.reputation ||
-            _section == _AccountSection.safety)) {
+        (_section == _AccountSection.overview ||
+            _section == _AccountSection.reputationSafety)) {
       unawaited(_loadActivity(widget.userId));
     }
     if (_account?['role'] == 'job_seeker' &&
         !_scoringRequested &&
-        (_section == _AccountSection.reputation ||
-            _section == _AccountSection.safety)) {
+        _section == _AccountSection.reputationSafety) {
       unawaited(_loadScoring(widget.userId));
     }
   }
@@ -925,6 +943,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     if (oldWidget.userId != widget.userId ||
         oldWidget.canManage != widget.canManage) {
       _section = _AccountSection.overview;
+      _resetSectionStorage();
       _offset = 0;
       _load();
     }
@@ -935,9 +954,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     if (state == AppLifecycleState.resumed &&
         _scoringEnabled &&
         !_scoringLoading &&
-        (!widget.sectioned ||
-            _section == _AccountSection.safety ||
-            _section == _AccountSection.reputation) &&
+        (!widget.sectioned || _section == _AccountSection.reputationSafety) &&
         _account?['role'] == 'job_seeker' &&
         (ModalRoute.of(context)?.isCurrent ?? true)) {
       if (_trustScore?.isEventBased == true) {
@@ -1083,14 +1100,71 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     ],
   ];
 
+  Widget _sectionedOverview(Map<String, dynamic> account) {
+    final theme = Theme.of(context);
+    return Card.outlined(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(JobMateTheme.space16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Wrap(
+              spacing: JobMateTheme.space16,
+              runSpacing: JobMateTheme.space8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Account overview', style: theme.textTheme.titleMedium),
+                OperationalStatus(
+                  workspaceLabel(_value(account['account_status'])),
+                  account['account_status'],
+                ),
+              ],
+            ),
+            const SizedBox(height: JobMateTheme.space16),
+            Wrap(
+              spacing: JobMateTheme.space16,
+              runSpacing: JobMateTheme.space12,
+              children: [
+                for (final field in <(String, Object?)>[
+                  ('Role', adminRecordLabel(account['role'])),
+                  (
+                    'Verification',
+                    adminRecordLabel(account['verification_status']),
+                  ),
+                  (
+                    'Joined',
+                    adminRecordDate(context, account['created_at'], time: false),
+                  ),
+                ])
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 140),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(field.$1, style: theme.textTheme.bodySmall),
+                        const SizedBox(height: JobMateTheme.space4),
+                        Text(_value(field.$2), style: theme.textTheme.titleSmall),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _sectionedDetails(Map<String, dynamic> account) {
     final hasScore = _scoringEnabled && account['role'] == 'job_seeker';
     final hasActivity = _scoringEnabled && widget.canManage;
     final sections = <_AccountSection, String>{
       _AccountSection.overview: 'Overview',
-      if (hasActivity) _AccountSection.work: 'Work & Profile',
-      if (hasScore || hasActivity) _AccountSection.reputation: 'Reputation',
-      if (hasScore || hasActivity) _AccountSection.safety: 'Trust & Safety',
+      if (hasScore || hasActivity)
+        _AccountSection.reputationSafety: 'Reputation & Safety',
       if (widget.canManage) _AccountSection.management: 'Account',
     };
     final section = sections.containsKey(_section)
@@ -1099,32 +1173,41 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     final items = sections.keys.toList();
     final fields = switch (section) {
       _AccountSection.overview => [
-        ..._overviewFields(account),
+        _sectionedOverview(account),
+        ..._contactFields(account),
         ..._companyFields(account),
+        if (hasActivity) ...[
+          const SizedBox(height: JobMateTheme.space16),
+          _activitySection(area: AdminUserActivityArea.workAndProfile),
+        ],
       ],
-      _AccountSection.work => [
-        _activitySection(area: AdminUserActivityArea.workAndProfile),
-      ],
-      _AccountSection.reputation => [
-        if (hasScore) _scoringSection(showTrust: false),
-        if (hasActivity)
+      _AccountSection.reputationSafety => [
+        if (hasScore) _scoringSection(),
+        if (hasActivity) ...[
+          const SizedBox(height: JobMateTheme.space16),
           _activitySection(area: AdminUserActivityArea.evaluations),
-      ],
-      _AccountSection.safety => [
-        if (hasScore) _scoringSection(showReputation: false),
-        if (hasActivity) _activitySection(area: AdminUserActivityArea.safety),
+          // Show a shared loading/error state only once; both areas use
+          // the same activity response.
+          if (!_activityLoading && _activity != null)
+            _activitySection(area: AdminUserActivityArea.safety),
+        ],
       ],
       _AccountSection.management => [
-        ..._contactFields(account),
         ..._managementFields(account),
       ],
     };
+    // Keep all tabs at the same viewport-relative height. Only the tab
+    // content scrolls; the dialog, tab bar and Close action remain stable.
     return SizedBox(
-      height: (MediaQuery.sizeOf(context).height * .68).clamp(160.0, 620.0),
+      height: (MediaQuery.sizeOf(context).height * .60)
+          .clamp(160.0, 520.0)
+          .toDouble(),
       child: DefaultTabController(
+        key: ValueKey(items.join(',')),
         length: items.length,
         initialIndex: items.indexOf(section),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (items.length > 1)
@@ -1142,12 +1225,24 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                 ),
               ),
             Expanded(
-              child: SingleChildScrollView(
-                key: PageStorageKey(section),
-                padding: const EdgeInsets.only(top: JobMateTheme.space16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: fields,
+              child: PageStorage(
+                bucket: _sectionScrollStorage,
+                child: SingleChildScrollView(
+                  key: PageStorageKey<_AccountSection>(section),
+                  primary: false,
+                  padding: const EdgeInsets.only(top: JobMateTheme.space16),
+                  // Descendants must not inherit the scroll view's storage key.
+                  child: PageStorage(
+                    bucket: _sectionContentStorage.putIfAbsent(
+                      section,
+                      () => PageStorageBucket(),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: fields,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1176,7 +1271,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                 ],
               ),
         content: SizedBox(
-          width: widget.sectioned ? 760 : 600,
+          width: widget.sectioned ? 700 : 600,
           child: _loading
               ? const LoadingStatus(label: 'Loading account activity')
               : widget.sectioned &&

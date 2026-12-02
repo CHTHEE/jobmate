@@ -731,6 +731,26 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
     );
   }
 
+  Widget _formPair(Widget first, Widget second) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      if (!constraints.hasBoundedWidth || constraints.maxWidth < 600 * scale) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [first, second],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: first),
+          const SizedBox(width: 16),
+          Expanded(child: second),
+        ],
+      );
+    },
+  );
+
   Widget _buildForm() {
     return Form(
       key: _formKey,
@@ -744,50 +764,56 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 16),
-          _field(_nameController, 'Company name', limit: 255, isRequired: true),
+          _formPair(
+            _field(_nameController, 'Company name', limit: 255, isRequired: true),
+            _field(
+              _registrationController,
+              'Registration number',
+              limit: 100,
+              isRequired: true,
+            ),
+          ),
+          _formPair(
+            _field(_industryController, 'Industry', limit: 100),
+            _field(_locationController, 'Location', limit: 255),
+          ),
+          _formPair(
+            _field(
+              _yearController,
+              'Established year',
+              limit: 4,
+              keyboardType: TextInputType.number,
+              hint: '2018',
+              extraValidator: _validateYear,
+            ),
+            _field(
+              _websiteController,
+              'Website',
+              keyboardType: TextInputType.url,
+              hint: 'https://example.com',
+              extraValidator: _validateWebsite,
+            ),
+          ),
           _field(
             _descriptionController,
             'Company description',
             multiline: true,
           ),
-          _field(
-            _registrationController,
-            'Registration number',
-            limit: 100,
-            isRequired: true,
-          ),
-          _field(_industryController, 'Industry', limit: 100),
-          _field(_locationController, 'Location', limit: 255),
-          _field(
-            _yearController,
-            'Established year',
-            limit: 4,
-            keyboardType: TextInputType.number,
-            hint: '2018',
-            extraValidator: _validateYear,
-          ),
 
-          _field(
-            _websiteController,
-            'Website',
-            keyboardType: TextInputType.url,
-            hint: 'https://example.com',
-            extraValidator: _validateWebsite,
-          ),
-
-          _field(
-            _contactEmailController,
-            'Company contact email',
-            limit: 254,
-            keyboardType: TextInputType.emailAddress,
-            extraValidator: _validateContactEmail,
-          ),
-
-          _field(
-            _contactPhoneController,
-            'Company contact phone',
-            limit: 30,
-            keyboardType: TextInputType.phone,
+          _formPair(
+            _field(
+              _contactEmailController,
+              'Company contact email',
+              limit: 254,
+              keyboardType: TextInputType.emailAddress,
+              extraValidator: _validateContactEmail,
+            ),
+            _field(
+              _contactPhoneController,
+              'Company contact phone',
+              limit: 30,
+              keyboardType: TextInputType.phone,
+            ),
           ),
           const Divider(height: 32),
           const Text(
@@ -869,6 +895,7 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
     if (company != null && _user != null) {
       return CompanyLogoEditor(
         key: ValueKey(company['company_id']),
+        headerContent: _profileIdentity(),
         gateway: SupabaseCompanyLogoGateway(
           _supabase,
           companyId: company['company_id'] as String,
@@ -894,111 +921,194 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
     final bytes = _selectedLogoBytes ?? _savedLogoBytes;
     final colors = Theme.of(context).colorScheme;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Center(
-          child: Tooltip(
-            message: _canEdit ? 'Choose company logo' : 'Company logo',
-            child: InkWell(
-              onTap: _canEdit ? _pickLogo : null,
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                children: [
-                  Container(
-                    width: 120,
-                    height: 120,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
+    final photo = Tooltip(
+      message: _canEdit ? 'Choose company logo' : 'Company logo',
+      child: Material(
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _canEdit ? _pickLogo : null,
+          child: SizedBox.square(
+            dimension: 96,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
                     child: bytes == null
-                        ? const Icon(Icons.business_outlined, size: 56)
+                        ? const Icon(Icons.business_outlined, size: 44)
                         : Image.memory(
                             bytes,
                             fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) {
-                              return const Icon(
-                                Icons.broken_image_outlined,
-                                size: 48,
-                              );
-                            },
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.broken_image_outlined,
+                              size: 40,
+                            ),
                           ),
                   ),
-                  if (_canEdit)
-                    Positioned(
-                      left: 0,
-                      bottom: 0,
-                      child: CircleAvatar(
-                        radius: 16,
-                        backgroundColor: colors.primary,
-                        foregroundColor: colors.onPrimary,
-                        child: const Icon(Icons.camera_alt_outlined, size: 18),
-                      ),
+                ),
+                if (_canEdit)
+                  Positioned(
+                    right: 4,
+                    bottom: 4,
+                    child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.onPrimary,
+                      child: const Icon(Icons.edit_outlined, size: 15),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        const Text('Company logo — optional'),
-        const Text(
-          'JPG, PNG or WebP, maximum 2 MiB.',
-          textAlign: TextAlign.center,
-        ),
-        if (bytes == null && _logoLoadFailed) ...[
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text('Logo unavailable.'),
+      ),
+    );
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _profileIdentity(),
+        const SizedBox(height: 8),
+        const Text('Company logo (optional). JPG, PNG or WebP · Max 2 MiB.'),
+        if (bytes == null && _logoLoadFailed) const Text('Logo unavailable.'),
+        if (_canEdit) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _pickLogo,
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: Text(bytes == null ? 'Choose photo' : 'Edit photo'),
+              ),
+              if (_selectedLogoBytes != null)
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _selectedLogoBytes = null;
+                      _logoMimeType = null;
+                      _logoExtension = null;
+                      _logoUploaded = false;
+                    });
+                  },
+                  child: const Text('Clear new selection'),
+                ),
+            ],
           ),
         ],
-        if (_selectedLogoBytes != null && _canEdit)
-          TextButton(
-            onPressed: () {
-              setState(() {
-                _selectedLogoBytes = null;
-                _logoMimeType = null;
-                _logoExtension = null;
-                _logoUploaded = false;
-              });
-            },
-            child: const Text('Clear new selection'),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        if (!constraints.hasBoundedWidth || constraints.maxWidth < 360 * scale) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [photo, const SizedBox(height: 12), info],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [photo, const SizedBox(width: 20), Expanded(child: info)],
+        );
+      },
+    );
+  }
+
+  Widget _profileIdentity() {
+    final company = _company;
+    final theme = Theme.of(context);
+    final name = company?['company_name']?.toString().trim() ?? '';
+    final metadata = [
+      for (final key in ['industry', 'location'])
+        if ((company?[key]?.toString().trim() ?? '').isNotEmpty)
+          company![key].toString().trim(),
+    ].join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          name.isNotEmpty ? name : 'Set up your company',
+          style: theme.textTheme.headlineSmall,
+        ),
+        if (metadata.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(metadata, style: theme.textTheme.bodyMedium),
+        ],
+        if (company != null) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              WorkspaceStatus(_status),
+              Text(
+                'Your membership: ${workspaceLabel(_memberRole)}',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
           ),
-        const SizedBox(height: 24),
+        ] else ...[
+          const SizedBox(height: 4),
+          const Text('Add your company details and a supporting PDF for review.'),
+        ],
       ],
     );
   }
+
+  Widget _infoGrid(List<(String, String)> fields) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      final twoColumns = constraints.hasBoundedWidth &&
+          constraints.maxWidth >= 560 * scale;
+      if (!twoColumns) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final item in fields)
+              WorkspaceInfo(item.$1, _company![item.$2]?.toString() ?? ''),
+          ],
+        );
+      }
+      return Wrap(
+        spacing: 24,
+        runSpacing: 4,
+        children: [
+          for (final item in fields)
+            SizedBox(
+              width: (constraints.maxWidth - 24) / 2,
+              child: WorkspaceInfo(
+                item.$1,
+                _company![item.$2]?.toString() ?? '',
+              ),
+            ),
+        ],
+      );
+    },
+  );
 
   Widget _companyDetails() => WorkspaceCard(
     title: 'Company information',
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            WorkspaceStatus(_status),
-            Chip(
-              label: Text('Your membership: ${workspaceLabel(_memberRole)}'),
-            ),
-          ],
-        ),
-        for (final item in <(String, String)>[
+        _infoGrid(const [
           ('Company name', 'company_name'),
-          ('Description', 'company_description'),
+          ('Registration number', 'registration_number'),
           ('Industry', 'industry'),
           ('Location', 'location'),
-          ('Registration number', 'registration_number'),
           ('Established year', 'established_year'),
           ('Website', 'website_url'),
           ('Contact email', 'contact_email'),
           ('Contact phone', 'contact_phone'),
-        ])
-          WorkspaceInfo(item.$1, _company![item.$2]?.toString() ?? ''),
+        ]),
+        const Divider(height: 24),
+        WorkspaceInfo('Description', _company!['company_description']?.toString() ?? ''),
       ],
     ),
   );
@@ -1008,40 +1118,6 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
     if (parsed == null) return 'Not available';
     final format = MaterialLocalizations.of(context);
     return '${format.formatMediumDate(parsed)}, ${format.formatTimeOfDay(TimeOfDay.fromDateTime(parsed), alwaysUse24HourFormat: true)}';
-  }
-
-  Widget _companyLogoHero() {
-    final logo = _savedLogoBytes;
-    final name = _company?['company_name'] as String?;
-    return ProfileHeading(
-      title: name?.trim().isNotEmpty == true ? name! : 'Company profile',
-      description: _company == null
-          ? 'Add your company details and logo.'
-          : [
-              if ((_company?['industry'] as String? ?? '').isNotEmpty)
-                _company!['industry'],
-              if ((_company?['location'] as String? ?? '').isNotEmpty)
-                _company!['location'],
-            ].join(' · '),
-      icon: Icons.business_outlined,
-      avatar: SizedBox.square(
-        dimension: 64,
-        child: logo == null
-            ? const Icon(Icons.business_outlined, size: 40)
-            : Image.memory(
-                logo,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) =>
-                    const Icon(Icons.business_outlined, size: 40),
-              ),
-      ),
-      trailing: _company == null
-          ? null
-          : Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: WorkspaceStatus(_status),
-            ),
-    );
   }
 
   @override
@@ -1120,6 +1196,16 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
                     ),
                   if (_companyMemberships.length > 1)
                     const SizedBox(height: 20),
+                  if (_company != null || _companyMemberships.length <= 1) ...[
+                    Card.outlined(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: _buildLogo(),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
                   if (_company == null) ...[
                     if (_companyMemberships.length > 1)
                       const WorkspaceCard(
@@ -1140,15 +1226,6 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
                     ],
                   ] else ...[
                     _companyDetails(),
-                    const SizedBox(height: 20),
-                    CompanyProfileSections(
-                      key: ValueKey(
-                        'company-profile-${_company!['company_id']}',
-                      ),
-                      companyId: _company!['company_id'] as String,
-                      canEdit:
-                          _memberRole == 'owner' || _memberRole == 'employer',
-                    ),
                     const SizedBox(height: 20),
                     WorkspaceCard(
                       title: 'Company verification',
@@ -1180,8 +1257,6 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
                     const SizedBox(height: 20),
                   ],
                   if (_company != null || _companyMemberships.length <= 1) ...[
-                    WorkspaceCard(title: 'Company logo', child: _buildLogo()),
-                    const SizedBox(height: 20),
                     if (_eligible || _attempt != null)
                       WorkspaceCard(
                         title: _company == null
@@ -1200,6 +1275,17 @@ class _CreateCompanyPageState extends State<CreateCompanyPage> {
                               : 'This workflow supports registration and resubmission after rejection.',
                         ),
                       ),
+                    if (_company != null) ...[
+                      const SizedBox(height: 20),
+                      CompanyProfileSections(
+                        key: ValueKey(
+                          'company-profile-${_company!['company_id']}',
+                        ),
+                        companyId: _company!['company_id'] as String,
+                        canEdit:
+                            _memberRole == 'owner' || _memberRole == 'employer',
+                      ),
+                    ],
                     if (_company != null && _memberRole == 'owner') ...[
                       const SizedBox(height: 20),
                       WorkspaceCard(

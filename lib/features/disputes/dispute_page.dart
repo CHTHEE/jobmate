@@ -1503,83 +1503,159 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     if (mounted) await _load(quietly: true);
   }
 
-  Widget _disputeCard(Map<String, dynamic> row) => Card.outlined(
+  Widget _disputeList() => Card.outlined(
     margin: EdgeInsets.zero,
     clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: () => _openDispute(row),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final actionWidth = 156.0 * scale.clamp(1.0, double.infinity).toDouble();
+        final wide = constraints.maxWidth >= 780 * scale &&
+            constraints.maxWidth >= 780;
+        final theme = Theme.of(context);
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final identity = Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.gavel_outlined),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        disputeCategoryLabel(row['category']),
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
-                );
-                final badge = DisputeStatusBadge(row['status'] as String?);
-                if (constraints.maxWidth <
-                    430 * MediaQuery.textScalerOf(context).scale(14) / 14) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [identity, const SizedBox(height: 8), badge],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: identity),
-                    const SizedBox(width: 12),
-                    badge,
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                const Icon(Icons.schedule_outlined, size: 18),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Submitted ${disputeDateTime(row['created_at'])}',
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton.icon(
-                onPressed: () => _openDispute(row),
-                icon: const Icon(Icons.open_in_new, size: 18),
-                label: const Text('View dispute'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Text(
+                'Disputes on this page (${rows.length})',
+                style: theme.textTheme.titleSmall,
               ),
             ),
+            const Divider(height: 1),
+            if (wide) ...[
+              ColoredBox(
+                color: theme.colorScheme.surfaceContainerLow,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: _disputeTableColumns(
+                    actionWidth: actionWidth,
+                    category: Text(
+                      'Dispute type',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    submitted: Text(
+                      'Submitted',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    status: Text('Status', style: theme.textTheme.labelLarge),
+                    action: Text('Action', style: theme.textTheme.labelLarge),
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+            ],
+            for (final (index, row) in rows.indexed) ...[
+              _disputeRow(row, wide: wide, actionWidth: actionWidth),
+              if (index < rows.length - 1) const Divider(height: 1),
+            ],
           ],
-        ),
-      ),
+        );
+      },
     ),
   );
+
+  Widget _disputeTableColumns({
+    required double actionWidth,
+    required Widget category,
+    required Widget submitted,
+    required Widget status,
+    required Widget action,
+  }) => Row(
+    children: [
+      Expanded(flex: 4, child: category),
+      const SizedBox(width: 16),
+      Expanded(flex: 4, child: submitted),
+      const SizedBox(width: 16),
+      Expanded(
+        flex: 3,
+        child: Align(alignment: AlignmentDirectional.centerStart, child: status),
+      ),
+      const SizedBox(width: 12),
+      SizedBox(
+        width: actionWidth,
+        child: Align(alignment: AlignmentDirectional.centerEnd, child: action),
+      ),
+    ],
+  );
+
+  Widget _disputeRow(
+    Map<String, dynamic> row, {
+    required bool wide,
+    required double actionWidth,
+  }) {
+    final theme = Theme.of(context);
+    final category = disputeCategoryLabel(row['category']);
+    final submitted = disputeDateTime(row['created_at']);
+    final badge = DisputeStatusBadge(row['status'] as String?);
+    final action = TextButton.icon(
+      onPressed: () => _openDispute(row),
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      ),
+      icon: const Icon(Icons.open_in_new, size: 16),
+      label: const Text('View dispute', maxLines: 1, softWrap: false),
+    );
+    final identity = Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.secondaryContainer,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(
+            Icons.gavel_outlined,
+            size: 21,
+            color: theme.colorScheme.onSecondaryContainer,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(category, style: theme.textTheme.titleSmall),
+        ),
+      ],
+    );
+    return InkWell(
+      onTap: () => _openDispute(row),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: wide
+            ? _disputeTableColumns(
+                actionWidth: actionWidth,
+                category: identity,
+                submitted: Text(submitted, style: theme.textTheme.bodyMedium),
+                status: badge,
+                action: action,
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  identity,
+                  const SizedBox(height: 8),
+                  Text(
+                    'Submitted $submitted',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [badge, action],
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1651,35 +1727,26 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                             'Submitted disputes and their progress will appear here.',
                           ),
                         ),
-                      ResponsiveGrid(
-                        minItemWidth: 420,
-                        maxColumns: 2,
-                        children: [for (final row in rows) _disputeCard(row)],
-                      ),
-
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: offset == 0
+                      if (rows.isNotEmpty) _disputeList(),
+                      if (offset > 0 || hasMore)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: ResponsivePagination(
+                            page: offset ~/ pageSize + 1,
+                            onPrevious: offset == 0 || _loadInFlight
                                 ? null
                                 : () {
                                     offset -= pageSize;
-                                    _load();
+                                    unawaited(_load());
                                   },
-                            child: const Text('Previous'),
-                          ),
-                          TextButton(
-                            onPressed: !hasMore
+                            onNext: !hasMore || _loadInFlight
                                 ? null
                                 : () {
                                     offset += pageSize;
-                                    _load();
+                                    unawaited(_load());
                                   },
-                            child: const Text('Next'),
                           ),
-                        ],
-                      ),
+                        ),
                     ] else ...[
                       PageHeading(
                         title: disputeCategoryLabel(detail?['category']),

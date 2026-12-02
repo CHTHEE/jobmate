@@ -61,6 +61,7 @@ class _JobModerationPageState extends State<JobModerationPage>
   bool _loading = false;
   bool _refreshing = false;
   bool _hasMore = false;
+  bool _reviewDialogOpen = false;
 
   bool get _usesCompleteSnapshot =>
       _search.isNotEmpty ||
@@ -108,7 +109,7 @@ class _JobModerationPageState extends State<JobModerationPage>
   }
 
   void _refreshVisible() {
-    if (widget.jobId != null) return;
+    if (!mounted || widget.jobId != null) return;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
         WorkspaceBranch.isVisible(context) &&
@@ -324,27 +325,45 @@ class _JobModerationPageState extends State<JobModerationPage>
 
   Future<void> _openReview(Map<String, dynamic> row) async {
     final jobId = row['job_id'];
-    if (jobId is! String || jobId.isEmpty) return;
-    final changed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => Dialog(
-        insetPadding: const EdgeInsets.all(16),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 960,
-            maxHeight: MediaQuery.sizeOf(context).height * 0.92,
-          ),
-          child: _JobModerationReviewPanel(
-            jobId: jobId,
-            gateway: _gateway,
-            onClose: (didChange) => Navigator.of(context).pop(didChange),
-          ),
-        ),
-      ),
-    );
-    if (changed == true && mounted) await _load(silent: _jobs.isNotEmpty);
+    if (!mounted || _reviewDialogOpen || jobId is! String || jobId.isEmpty) {
+      return;
+    }
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.92;
+    _reviewDialogOpen = true;
+    try {
+      final changed = await showDialog<bool>(
+        context: context,
+        useRootNavigator: true,
+        barrierDismissible: false,
+        builder: (dialogContext) {
+          // The directory may live in a nested workspace Navigator.
+          // Close the root dialog, not the underlying workspace route.
+          final navigator = Navigator.of(dialogContext, rootNavigator: true);
+          final route = ModalRoute.of(dialogContext);
+          return Dialog(
+            insetPadding: const EdgeInsets.all(16),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 960, maxHeight: maxHeight),
+              child: _JobModerationReviewPanel(
+                jobId: jobId,
+                gateway: _gateway,
+                onClose: (didChange) {
+                  if (navigator.mounted && route?.isCurrent == true) {
+                    navigator.pop<bool>(didChange);
+                  }
+                },
+              ),
+            ),
+          );
+        },
+      );
+      if (changed == true && mounted) {
+        await _load(silent: _jobs.isNotEmpty);
+      }
+    } finally {
+      _reviewDialogOpen = false;
+    }
   }
 
   int get _activeFilterCount => [
@@ -559,7 +578,9 @@ class _JobModerationPageState extends State<JobModerationPage>
               child: Text('No job postings match the selected criteria.'),
             ),
           )
-        else if (constraints.maxWidth >= 900)
+        else if (constraints.maxWidth >=
+            960 * (MediaQuery.textScalerOf(context).scale(14) / 14)
+                .clamp(1.0, double.infinity))
           _desktopTable()
         else
           for (final row in _jobs) _mobileCard(row),
@@ -685,6 +706,9 @@ class _ModerationTableRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = header ? Theme.of(context).textTheme.labelLarge : null;
+    final textScale = (MediaQuery.textScalerOf(context).scale(14) / 14)
+        .clamp(1.0, double.infinity);
+    final actionWidth = 104.0 * textScale;
     Widget cell(String value, int flex) => Expanded(
       flex: flex,
       child: Padding(
@@ -703,7 +727,16 @@ class _ModerationTableRow extends StatelessWidget {
                 cell('Posted', 2),
                 cell('Posting', 2),
                 cell('Moderation', 2),
-                const SizedBox(width: 72),
+                SizedBox(
+                  width: actionWidth,
+                  child: Text(
+                    'Action',
+                    style: style,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    softWrap: false,
+                  ),
+                ),
               ]
             : [
                 Expanded(
@@ -742,16 +775,26 @@ class _ModerationTableRow extends StatelessWidget {
                 cell(adminRecordLabel(row['job_status']), 2),
                 Expanded(
                   flex: 2,
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: _ModerationStatus(value: row['moderation_status']),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: _ModerationStatus(value: row['moderation_status']),
+                    ),
                   ),
                 ),
                 SizedBox(
-                  width: 72,
+                  width: actionWidth,
                   child: TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
                     onPressed: onReview,
-                    child: const Text('Review'),
+                    child: const Text(
+                      'Review',
+                      maxLines: 1,
+                      softWrap: false,
+                    ),
                   ),
                 ),
               ],
@@ -816,6 +859,7 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
   bool _refreshing = false;
   bool _busy = false;
   bool _changed = false;
+  bool _closing = false;
   String? _error;
   Timer? _pollTimer;
 
@@ -836,6 +880,7 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
   }
 
   void _refreshVisible() {
+    if (!mounted || _closing) return;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
         (ModalRoute.of(context)?.isCurrent ?? true) &&
@@ -847,7 +892,7 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
   }
 
   Future<void> _load({bool silent = false}) async {
-    if ((_loading && !silent) || _refreshing) return;
+    if (!mounted || _closing || (_loading && !silent) || _refreshing) return;
     setState(() {
       if (silent) {
         _refreshing = true;
@@ -882,14 +927,20 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
     }
   }
 
+  void _closeReview() {
+    if (!mounted || _busy || _closing) return;
+    _closing = true;
+    widget.onClose(_changed);
+  }
+
   Future<void> _act(String action) async {
-    if (_busy) return;
+    if (!mounted || _busy || _closing) return;
     final reason = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _ModerationReasonDialog(action: action),
     );
-    if (reason == null || !mounted) return;
+    if (reason == null || !mounted || _closing) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -1023,7 +1074,7 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
                 const SizedBox(width: 4),
                 IconButton(
                   tooltip: 'Close review',
-                  onPressed: _busy ? null : () => widget.onClose(_changed),
+                  onPressed: _busy || _closing ? null : _closeReview,
                   icon: const Icon(Icons.close),
                 ),
               ],
@@ -1152,7 +1203,7 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
                   ),
                 ),
                 TextButton(
-                  onPressed: _busy ? null : () => widget.onClose(_changed),
+                  onPressed: _busy || _closing ? null : _closeReview,
                   child: const Text('Close'),
                 ),
               ],

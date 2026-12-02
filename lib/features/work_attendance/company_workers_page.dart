@@ -130,7 +130,7 @@ class _CompanyWorkersPageState extends State<CompanyWorkersPage> {
                   TextButton.icon(
                     onPressed: () => context.go(AppRoutes.employerPayments),
                     icon: const Icon(Icons.receipt_long_outlined),
-                    label: const Text('Payment Handling (sandbox)'),
+                    label: const Text('Payment Handling'),
                   ),
                 ],
               ),

@@ -15,6 +15,11 @@ import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/responsive_layout.dart';
+import '../evaluations/radar_chart.dart';
+import '../phase4/reputation_gateway.dart'
+    show companyTrustReputationEligibilityEnabled;
+import 'admin_scoring_gateway.dart' show adminScoringEnabled;
+import 'admin_trust_eligibility_gateway.dart';
 import 'user_account_details_dialog.dart';
 import 'admin_accounts_repository.dart';
 import 'admin_profile_image_gateway.dart';
@@ -27,11 +32,13 @@ class AdminUsersPage extends StatefulWidget {
     this.directoryRepository,
     this.accountGateway,
     this.profileImageGateway,
+    this.trustEligibilityGateway,
   });
 
   final AdminAccountsRepository? directoryRepository;
   final UserManagementGateway? accountGateway;
   final AdminProfileImageGateway? profileImageGateway;
+  final AdminTrustEligibilityGateway? trustEligibilityGateway;
 
   @override
   State<AdminUsersPage> createState() => _AdminUsersPageState();
@@ -53,6 +60,15 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       (widget.directoryRepository == null
           ? SupabaseAdminProfileImageGateway(_supabase)
           : null);
+
+  // Reuse the same eligible breakdown as the account details dialog. Do not
+  // bypass injected repositories by issuing production RPCs in widget tests.
+  late final AdminTrustEligibilityGateway? _trustEligibilityGateway =
+      widget.trustEligibilityGateway ??
+      (widget.directoryRepository == null
+          ? SupabaseAdminTrustEligibilityGateway(_supabase)
+          : null);
+  int _radarRevision = 0;
 
   List<Map<String, dynamic>> _users = [];
   final _profileImages = ValueNotifier<Map<String, String?>>(const {});
@@ -247,6 +263,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         _hasLoadedDirectory = true;
         _users = [if (loadMore) ..._users, ...added];
         if (!loadMore) {
+          _radarRevision++;
           if (!keepPhotos) _profileImages.value = const {};
           if (!_users.any(
             (user) => user['user_id']?.toString() == _selectedUserId,
@@ -437,6 +454,40 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     );
   }
 
+  bool get _canReadRadar =>
+      adminScoringEnabled &&
+      companyTrustReputationEligibilityEnabled &&
+      _permissionLoaded &&
+      _canManageAccounts &&
+      _actorId != null &&
+      _supabase.auth.currentUser?.id == _actorId &&
+      _trustEligibilityGateway != null;
+
+  Future<List<RadarChartCriterion>> _loadRadarCriteria(String userId) async {
+    if (!_canReadRadar) throw StateError('Reputation access is unavailable.');
+    final breakdown = await _trustEligibilityGateway!.jobSeekerBreakdown(userId);
+    if (!mounted || !_canReadRadar) {
+      throw StateError('Administrator access changed.');
+    }
+    return [
+      for (final criterion in breakdown.criteria)
+        _radarCriterion(criterion['skill_id'], criterion['label'],
+            criterion['average']),
+    ];
+  }
+
+  RadarChartCriterion _radarCriterion(Object? id, Object? label, Object? value) {
+    if (id is! String || label is! String ||
+        (value != null && (value is! num || !value.isFinite || value < 0 || value > 5))) {
+      throw const FormatException('Invalid reputation criterion.');
+    }
+    return RadarChartCriterion(
+      id: id,
+      label: label,
+      score: (value as num?)?.toDouble(),
+    );
+  }
+
   Widget _buildUserDetails({bool scroll = true}) {
     Map<String, dynamic>? selected;
     for (final user in _users) {
@@ -450,36 +501,75 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     }
     final name = user['name']?.toString() ?? 'Unnamed user';
     final imageUrl = _photoFor(user, _profileImages.value);
-    final details = [
-      if (scroll)
-        Row(
-          children: [
-            AdminRecordAvatar(name: name, imageUrl: imageUrl, radius: 34),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name, style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 4),
-                  Text(adminRecordLabel(user['role'])),
-                ],
+    final userId = user['user_id'];
+    final showRadar = user['role'] == 'job_seeker' &&
+        userId is String && _canReadRadar;
+    final summary = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (scroll) ...[
+          Row(
+            children: [
+              AdminRecordAvatar(name: name, imageUrl: imageUrl, radius: 34),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: Theme.of(context).textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text(adminRecordLabel(user['role'])),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
+          const SizedBox(height: JobMateTheme.space12),
+        ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            onPressed: userId is String ? () => _showUserDetails(user) : null,
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('View account details'),
+          ),
         ),
-      if (scroll) const SizedBox(height: 12),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: FilledButton.icon(
-          onPressed: user['user_id'] is String
-              ? () => _showUserDetails(user)
-              : null,
-          icon: const Icon(Icons.open_in_new),
-          label: const Text('View account details'),
-        ),
+      ],
+    );
+    final details = [
+      LayoutBuilder(
+        builder: (context, constraints) {
+          if (!showRadar) return summary;
+          final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+          final sideBySide = scroll && constraints.maxWidth >= 500 * scale;
+          final radar = _UserRadarPreview(
+            key: ValueKey((_actorId, userId, _radarRevision)),
+            load: () => _loadRadarCriteria(userId as String),
+          );
+          if (!sideBySide) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                summary,
+                const SizedBox(height: JobMateTheme.space16),
+                radar,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 5, child: summary),
+              const SizedBox(width: JobMateTheme.space12),
+              Expanded(flex: 6, child: radar),
+            ],
+          );
+        },
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: JobMateTheme.space12),
+      if (showRadar) const Divider(height: 1),
+      if (showRadar) const SizedBox(height: JobMateTheme.space12),
       _detailRow('User ID', user['user_id']),
       _detailRow(
         'Account status',
@@ -774,4 +864,100 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       },
     ),
   );
+}
+
+
+/// A selected-user preview owns its request so photo updates, scrolling, and
+/// unrelated rebuilds do not issue another RPC. A new user/session/revision
+/// creates a new preview; an old request cannot update its replacement.
+class _UserRadarPreview extends StatefulWidget {
+  const _UserRadarPreview({super.key, required this.load});
+
+  final Future<List<RadarChartCriterion>> Function() load;
+
+  @override
+  State<_UserRadarPreview> createState() => _UserRadarPreviewState();
+}
+
+class _UserRadarPreviewState extends State<_UserRadarPreview> {
+  late Future<List<RadarChartCriterion>> _request;
+
+  @override
+  void initState() {
+    super.initState();
+    _request = widget.load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Soft skill profile', style: theme.textTheme.titleSmall),
+        const SizedBox(height: JobMateTheme.space4),
+        Text('Eligible reputation ratings · out of 5',
+            style: theme.textTheme.bodySmall),
+        FutureBuilder<List<RadarChartCriterion>>(
+          future: _request,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const SizedBox(
+                height: 196,
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              );
+            }
+            if (snapshot.hasError) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Soft skill ratings are unavailable.'),
+                    TextButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          _request = widget.load();
+                        });
+                      },
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              );
+            }
+            final criteria = snapshot.data ?? const <RadarChartCriterion>[];
+            final hasRatings = criteria.any(
+              (item) => item.score != null && !item.notObserved,
+            );
+            if (criteria.length < 3 || !hasRatings) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Text(
+                  !hasRatings
+                      ? 'No eligible soft skill ratings yet.'
+                      : 'Not enough comparable ratings for a radar chart.',
+                  style: theme.textTheme.bodySmall,
+                  textAlign: TextAlign.center,
+                ),
+              );
+            }
+            return EvaluationRadarChart(
+              criteria: criteria,
+              presentation: RadarChartPresentation.compact,
+              height: 220,
+              showLegend: false,
+            );
+          },
+        ),
+      ],
+    );
+  }
 }
