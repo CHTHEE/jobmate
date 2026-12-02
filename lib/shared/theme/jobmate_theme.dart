@@ -108,6 +108,14 @@ abstract final class JobMateTheme {
         foregroundColor: Theme.of(context).colorScheme.error,
       );
 
+  static ButtonStyle destructiveFilledActionStyle(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return FilledButton.styleFrom(
+      backgroundColor: colors.error,
+      foregroundColor: colors.onError,
+    );
+  }
+
   static ThemeData light() => apply(ThemeData(useMaterial3: true));
 
   /// Preserve inherited platform, typography and accessibility configuration.

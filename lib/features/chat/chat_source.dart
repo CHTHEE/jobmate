@@ -43,7 +43,7 @@ class SupabaseChatSource implements ChatSource {
   Stream<String?> get accountChanges =>
       client.auth.onAuthStateChange.map((event) => event.session?.user.id);
 
-  Future<Object?> _rpc(String name, Map<String, Object?> params) async {
+  Future<Object?> chatRpc(String name, Map<String, Object?> params) async {
     if (mediationOnly && !mediationEnabled) {
       throw const AuthException(
         'Mediation Messages is unavailable in this build.',
@@ -63,7 +63,7 @@ class SupabaseChatSource implements ChatSource {
     if (mediationOnly) {
       throw const AuthException('Application chat unavailable.');
     }
-    return _rpc('get_or_create_chat_conversation', {
+    return chatRpc('get_or_create_chat_conversation', {
       'p_application_id': chatUuid(applicationId),
     });
   }
@@ -72,7 +72,7 @@ class SupabaseChatSource implements ChatSource {
     if (!mediationEnabled || !_isMediation(groupId)) {
       throw const AuthException('Mediation unavailable.');
     }
-    await _rpc('archive_dispute_mediation_v1', {
+    await chatRpc('archive_dispute_mediation_v1', {
       'p_group_id': chatUuid(groupId),
     });
   }
@@ -88,7 +88,7 @@ class SupabaseChatSource implements ChatSource {
       _conversationActor = actor;
       _mediationIds.clear();
     }
-    final result = await _rpc(
+    final result = await chatRpc(
       mediationEnabled
           ? 'list_jobmate_messages_v1'
           : 'list_my_chat_conversations',
@@ -126,7 +126,7 @@ class SupabaseChatSource implements ChatSource {
     String conversationId, {
     required int limit,
     int? beforeSequence,
-  }) => _rpc(
+  }) => chatRpc(
     _isMediation(conversationId)
         ? 'list_jobmate_mediation_thread_v1'
         : attachmentsEnabled
@@ -145,7 +145,7 @@ class SupabaseChatSource implements ChatSource {
       throw const AuthException('Chat account changed.');
     }
     final mediation = _isMediation(pending.conversationId);
-    return _rpc(
+    return chatRpc(
       mediation ? 'send_jobmate_mediation_text_v1' : 'send_chat_message',
       {
         (mediation ? 'p_group_id' : 'p_conversation_id'):
@@ -159,7 +159,7 @@ class SupabaseChatSource implements ChatSource {
   @override
   Future<Object?> markRead(String conversationId, String messageId) {
     final mediation = _isMediation(conversationId);
-    return _rpc(
+    return chatRpc(
       mediation
           ? 'mark_jobmate_mediation_read_v1'
           : 'mark_chat_conversation_read',

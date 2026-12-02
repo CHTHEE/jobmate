@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import 'chat_models.dart';
 import 'chat_pending_store.dart';
 import 'chat_source.dart';
+import 'workforce_chat_source.dart';
 
 class ChatSessionChanged implements Exception {
   const ChatSessionChanged();
@@ -47,6 +48,7 @@ class ChatRepository extends ChangeNotifier {
   ChatRepository({
     required this.source,
     required this.pendingStore,
+    this.workforce = false,
     String Function()? requestId,
     Future<void> Function(Duration)? delay,
   }) : _requestId = requestId ?? const Uuid().v4,
@@ -68,6 +70,7 @@ class ChatRepository extends ChangeNotifier {
 
   final ChatSource source;
   final ChatPendingStore pendingStore;
+  final bool workforce;
   final String Function() _requestId;
   final Future<void> Function(Duration) _delay;
   late final StreamSubscription<String?> _subscription;
@@ -142,22 +145,32 @@ class ChatRepository extends ChangeNotifier {
     int limit = 50,
     ChatConversationCursor? before,
     String? conversationId,
+    bool? archived,
   }) async {
     _limit(limit);
     final session = _session();
     final filter = conversationId == null ? null : chatUuid(conversationId);
     if (before != null) chatUuid(before.conversationId);
-    final rows = chatRows(
-      await _call(
-        session,
-        () => source.conversations(
-          limit: limit,
-          before: before,
-          conversationId: filter,
-        ),
-      ),
-      limit,
-    ).map(ChatConversation.fromRow).toList();
+    final rows =
+        chatRows(
+              await _call(
+                session,
+                () => archived != null && source is WorkforceChatInbox
+                    ? (source as WorkforceChatInbox).groupInbox(
+                        limit: limit,
+                        before: before,
+                        archived: archived,
+                      )
+                    : source.conversations(
+                        limit: limit,
+                        before: before,
+                        conversationId: filter,
+                      ),
+              ),
+              limit,
+            )
+            .map((row) => ChatConversation.fromRow(row, workforce: workforce))
+            .toList();
     final ids = <String>{};
     ChatConversationCursor? previous = before;
     for (final row in rows) {
@@ -182,6 +195,7 @@ class ChatRepository extends ChangeNotifier {
     String conversationId, {
     int limit = 50,
     int? beforeSequence,
+    String? periodId,
   }) async {
     _limit(limit);
     final session = _session();
@@ -190,7 +204,14 @@ class ChatRepository extends ChangeNotifier {
     final rows = chatRows(
       await _call(
         session,
-        () => source.messages(id, limit: limit, beforeSequence: beforeSequence),
+        () => workforce
+            ? (source as WorkforceChatTransport).messagesForPeriod(
+                id,
+                chatUuid(periodId),
+                limit,
+                beforeSequence,
+              )
+            : source.messages(id, limit: limit, beforeSequence: beforeSequence),
       ),
       limit,
     ).map((row) => ChatMessage.fromRow(row)).toList();
@@ -198,6 +219,7 @@ class ChatRepository extends ChangeNotifier {
     int? previous = beforeSequence;
     for (final row in rows) {
       if (row.conversationId != id ||
+          !workforce && row.event != null ||
           !ids.add(row.id) ||
           previous != null && row.sequence >= previous) {
         throw const FormatException('Invalid Chat history order.');
@@ -220,14 +242,16 @@ class ChatRepository extends ChangeNotifier {
 
   Future<PendingChatSend> prepareSend(
     String conversationId,
-    String body,
-  ) async {
+    String body, {
+    String? periodId,
+  }) async {
     final session = _session();
     final saved = await pendingStore.prepare(
       PendingChatSend(
         actorId: session.actor,
         conversationId: conversationId,
         requestId: _requestId(),
+        periodId: periodId,
         body: body,
       ),
     );
@@ -253,6 +277,7 @@ class ChatRepository extends ChangeNotifier {
         (row) =>
             row.requestId == pending.requestId &&
             row.conversationId == pending.conversationId &&
+            row.periodId == pending.periodId &&
             row.body == pending.body,
       )) {
         throw StateError('Save the exact message before sending.');
@@ -289,14 +314,38 @@ class ChatRepository extends ChangeNotifier {
     }
   }
 
-  Future<int> markRead(String conversationId, String messageId) async {
+  Future<int> markRead(
+    String conversationId,
+    String messageId, {
+    String? periodId,
+  }) async {
     final session = _session();
     final conversation = chatUuid(conversationId),
         message = chatUuid(messageId);
     return chatInteger(
-      await _call(session, () => source.markRead(conversation, message)),
+      await _call(
+        session,
+        () => workforce
+            ? (source as WorkforceChatTransport).markReadForPeriod(
+                conversation,
+                chatUuid(periodId),
+                message,
+              )
+            : source.markRead(conversation, message),
+      ),
       minimum: 1,
     );
+  }
+
+  Future<void> discardGroupPending(List<PendingChatSend> discarded) async {
+    final session = _session();
+    for (final row in discarded) {
+      _check(session);
+      if (row.actorId == session.actor && row.periodId != null) {
+        await pendingStore.remove(row);
+      }
+    }
+    await restorePending();
   }
 
   @override

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/chat/chat_attachment_draft.dart';
 import 'package:jobmate/features/chat/chat_page.dart';
+import 'package:jobmate/shared/navigation/app_routes.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
 
 import 'fixtures/chat_ui.dart';
@@ -241,9 +242,14 @@ void main() {
       final picked = Completer<XFile?>();
       final key = GlobalKey<ChatPageState>();
       final router = GoRouter(
+        initialLocation: AppRoutes.messages,
         routes: [
           GoRoute(
-            path: '/',
+            path: AppRoutes.home,
+            builder: (_, _) => const Scaffold(body: Text('Signed-in home')),
+          ),
+          GoRoute(
+            path: AppRoutes.messages,
             builder: (_, _) => ChatPage(
               key: key,
               controller: ui,
@@ -276,6 +282,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Signed-in home'), findsOneWidget);
       expect(find.textContaining('private.pdf'), findsNothing);
       expect(source.sends, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());

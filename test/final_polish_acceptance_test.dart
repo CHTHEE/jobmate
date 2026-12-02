@@ -42,6 +42,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'company_review_page_test.dart' as verification;
 import 'company_workers_repository_test.dart' show hired, workerShift;
 import 'fixtures/employer_applicants_source.dart';
+import 'fixtures/offline_realtime.dart';
 import 'work_assignment_creation_repository_test.dart'
     show CandidateSource, complete, uid;
 import 'work_attendance_repository_test.dart' show FakeSource;
@@ -464,6 +465,7 @@ void main() {
         detectSessionInUri: false,
         localStorage: EmptyLocalStorage(),
       ),
+      realtimeClientOptions: offlineRealtimeOptions,
       httpClient: MockClient((req) async {
         final data = switch (req.url.path) {
           '/rest/v1/administrator_profiles' => {
@@ -662,6 +664,7 @@ void main() {
           image.dispose();
         });
         await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 300));
       });
     }
   }

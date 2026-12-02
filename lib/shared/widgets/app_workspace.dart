@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/notifications/notifications_page.dart';
+import '../../features/notifications/notifications_feed.dart';
 import '../../features/chat/chat_unread.dart';
+import '../../features/chat/workforce_chat_source.dart';
 import '../../features/applications/applicant_unseen_controller.dart';
 import '../../features/search/universal_search_page.dart';
 import '../navigation/app_routes.dart';
@@ -179,7 +181,7 @@ class AppWorkspace extends StatelessWidget {
                 : () => kIsWeb
                       ? showNotificationsPanel(context)
                       : context.push<void>(AppRoutes.notifications),
-            icon: const Icon(Icons.notifications_none_outlined),
+            icon: const NotificationsBell(),
           ),
           ...actions,
         ];
@@ -400,8 +402,14 @@ class AppWorkspace extends StatelessWidget {
                         label: tabSpace < 46 ? 'Me' : 'Account',
                         tooltip: 'Account',
                       ),
-                    const NavigationDestination(
-                      icon: Icon(Icons.more_horiz),
+                    NavigationDestination(
+                      icon: role == 'job_seeker' || role == 'employer'
+                          ? ChatUnreadIcon(
+                              icon: Icons.more_horiz,
+                              idleLabel: 'More',
+                              showGroupDiscovery: role == 'job_seeker',
+                            )
+                          : const Icon(Icons.more_horiz),
                       label: 'More',
                     ),
                   ],
@@ -548,6 +556,7 @@ class WorkspaceSidebarHost extends StatefulWidget {
 class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
   final _scaffold = GlobalKey<ScaffoldState>();
   WorkspaceAccount? _account;
+  ChatUnreadCounts? _workerChatCounts;
   AppWorkspace? _page;
   String? _pagePath;
   bool _homeReady = false;
@@ -608,7 +617,26 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
         _accountCheckedAt = null;
       }
     });
+    _syncWorkerChatCounts();
     _loadAccount();
+  }
+
+  void _syncWorkerChatCounts() {
+    // A closed drawer or hidden bottom bar may have no Messages icon mounted.
+    // Keep the already shared controller alive for the authorized workspace.
+    if (!workforceGroupChatEnabled ||
+        _account?.id != widget.memory.actorId ||
+        _account?.role != 'job_seeker' ||
+        _account?.status != 'active') {
+      _workerChatCounts?.release();
+      _workerChatCounts = null;
+    } else if (_workerChatCounts == null) {
+      try {
+        _workerChatCounts = ChatUnreadCounts.acquire(Supabase.instance.client);
+      } on AssertionError {
+        // Workspace previews may inject account data without Supabase.
+      }
+    }
   }
 
   Future<void> _loadAccount({bool force = false}) async {
@@ -635,6 +663,7 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
     if (account != null && account.id == actor) {
       _accountCheckedAt = DateTime.now();
       if (account != _account) setState(() => _account = account);
+      _syncWorkerChatCounts();
     }
   }
 
@@ -692,6 +721,7 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
   @override
   void dispose() {
     widget.memory.removeListener(_memoryChanged);
+    _workerChatCounts?.release();
     _lifecycle.dispose();
     super.dispose();
   }
@@ -846,9 +876,7 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
                             ),
                             IconButton(
                               tooltip: 'Notifications',
-                              icon: const Icon(
-                                Icons.notifications_none_outlined,
-                              ),
+                              icon: const NotificationsBell(),
                               onPressed: locked
                                   ? null
                                   : () => showNotificationsPanel(context),
@@ -1327,6 +1355,7 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
           ? ChatUnreadIcon(
               icon: item.$3,
               mediationOnly: item.$1 == AppRoutes.adminMessages,
+              showGroupDiscovery: item.$1 == AppRoutes.messages,
             )
           : Icon(item.$3, size: 20),
       title: Text(
@@ -1417,6 +1446,7 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
           ? ChatUnreadIcon(
               icon: item.$3,
               mediationOnly: item.$1 == AppRoutes.adminMessages,
+              showGroupDiscovery: item.$1 == AppRoutes.messages,
             )
           : Icon(item.$3),
     );

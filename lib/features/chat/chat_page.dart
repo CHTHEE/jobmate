@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_session.dart';
+import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../applications/module2_widgets.dart';
@@ -16,12 +17,19 @@ import 'chat_dependencies.dart';
 import 'chat_attachment_draft.dart';
 import 'chat_models.dart';
 import 'chat_ui_controller.dart';
+import 'chat_unread.dart';
 import 'chat_attachment_models.dart';
 import 'chat_attachments.dart';
 import 'chat_attachment_card.dart';
+import 'chat_avatar.dart';
 import 'chat_download.dart';
 import 'chat_source.dart';
 import 'mediation_messages.dart';
+import 'workforce_chat_members_dialog.dart';
+import 'workforce_chat_source.dart';
+import 'workforce_group_info_dialog.dart';
+import 'workforce_group_avatar.dart';
+import 'workforce_group_settings.dart';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -31,19 +39,23 @@ class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
     this.employer = false,
+    this.workforce = false,
     this.conversationId,
     this.controller,
     this.pickAttachment,
     this.attachments,
     this.administrator = false,
     this.embedded = false,
+    this.unreadCounts,
   });
   final bool employer;
+  final bool workforce;
   final String? conversationId;
   final ChatUiController? controller;
   final Future<XFile?> Function()? pickAttachment;
   final ChatAttachmentsController? attachments;
   final bool administrator, embedded;
+  final ChatUnreadCounts? unreadCounts;
   @override
   State<ChatPage> createState() => ChatPageState();
 }
@@ -54,6 +66,9 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   List<ChatAttachment> _recoverable = [];
   String? _fileRecoveryError;
   final _text = TextEditingController(), _search = TextEditingController();
+  WorkspaceView? _inboxView;
+  final _composerFocus = FocusNode(debugLabel: 'Chat message');
+  ChatUnreadCounts? _sharedUnread;
   bool _foreground = true;
   bool _picking = false;
   int _selectionGeneration = 0;
@@ -63,6 +78,10 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _historyViewport = GlobalKey();
   final _messageKeys = <String, GlobalKey>{};
   final _displayedImages = <String>{};
+  final _fileAccess = ValueNotifier<int>(0);
+  String? _groupAccessKey;
+  final _groupPhotoEdits = <String, int>{};
+  bool _groupArchived = false, _canManageGroup = false;
   bool _readScheduled = false;
   String? _attemptedRead;
   Timer? _mediationRepair;
@@ -83,9 +102,26 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           !chatDocumentVisible() ||
           !WorkspaceBranch.isVisible(context) ||
           _chat.loadingThread ||
-          _chat.reading ||
-          _chat.threadError != null ||
-          (_chat.selected?.unreadCount ?? 0) == 0) {
+          _chat.threadError != null) {
+        return;
+      }
+      final group = _chat.selected;
+      if (widget.workforce &&
+          !widget.employer &&
+          group != null &&
+          _chat.hasLoadedThread &&
+          group.id == widget.conversationId) {
+        final actor = _chat.actorId;
+        final period = group.periodId;
+        if (actor != null && period != null) {
+          (widget.unreadCounts ?? _sharedUnread)?.groups?.groupOpened(
+            actor,
+            group.id,
+            period,
+          );
+        }
+      }
+      if (_chat.reading || (group?.unreadCount ?? 0) == 0) {
         return;
       }
       final viewport = _historyViewport.currentContext?.findRenderObject();
@@ -104,7 +140,9 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           );
       ChatMessage? latest;
       for (final message in _chat.messages) {
-        if (message.senderId == _chat.actorId) continue;
+        if (message.event != null || message.senderId == _chat.actorId) {
+          continue;
+        }
         if (message.attachment?.isImage == true &&
             _files != null &&
             !_displayedImages.contains(message.attachment!.id)) {
@@ -132,11 +170,15 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     });
   }
 
-  String get _root => widget.administrator
+  String get _privateRoot => widget.administrator
       ? AppRoutes.adminMessages
       : widget.employer
       ? AppRoutes.employerMessages
       : AppRoutes.messages;
+  String get _workforceRoot => widget.employer
+      ? AppRoutes.employerWorkforceMessages
+      : AppRoutes.workforceMessages;
+  String get _root => widget.workforce ? _workforceRoot : _privateRoot;
   @override
   void initState() {
     super.initState();
@@ -146,13 +188,24 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _chat =
         widget.controller ??
         authenticatedChatUi(
+          workforce: widget.workforce,
           mediationOnly: widget.administrator || widget.embedded,
         );
+    if (widget.controller == null &&
+        widget.unreadCounts == null &&
+        workforceGroupChatEnabled &&
+        !widget.administrator &&
+        !widget.embedded) {
+      _sharedUnread = ChatUnreadCounts.acquire(Supabase.instance.client);
+    }
     _files =
         widget.attachments ??
         // Injected Chat controllers must also inject their attachment gateway;
         // never attach the global authenticated client to another data source.
-        (chatAttachmentsEnabled &&
+        ((widget.workforce
+                    ? workforceGroupChatEnabled &&
+                          workforceChatAttachmentsEnabled
+                    : chatAttachmentsEnabled) &&
                 widget.controller == null &&
                 !widget.administrator &&
                 !widget.embedded
@@ -160,6 +213,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 SupabaseChatAttachmentGateway(
                   Supabase.instance.client,
                   enabled: true,
+                  workforce: widget.workforce,
                 ),
               )
             : null);
@@ -167,7 +221,9 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _actor = _chat.actorId;
     _chat.addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
-    if (mediationMessagesEnabled && widget.controller == null) {
+    if (mediationMessagesEnabled &&
+        !widget.workforce &&
+        widget.controller == null) {
       _mediationRepair = Timer.periodic(const Duration(seconds: 30), (_) {
         if (mounted &&
             _foreground &&
@@ -175,7 +231,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             !_chat.loadingList &&
             !_chat.loadingThread &&
             !_chat.sending) {
-          unawaited(_chat.refresh());
+          unawaited(_chat.refresh(background: true));
         }
       });
     }
@@ -188,21 +244,55 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final view = WorkspaceViewScope.of(context);
+    if (view != _inboxView) {
+      _inboxView = view;
+      if (view?.fields case (final String query, final bool archived)) {
+        _search.text = query;
+        _chat.setArchiveFilter(archived, load: false);
+      } else {
+        _search.clear();
+      }
+    }
+  }
+
   Future<void> _start() async {
-    await _chat.start(widget.conversationId);
-    await _loadPendingFiles();
+    final id = widget.conversationId;
+    final actor = _chat.actorId;
+    await _chat.start(id);
+    if (mounted &&
+        actor == _chat.actorId &&
+        id == _chat.selectedId &&
+        id == widget.conversationId) {
+      await _loadPendingFiles();
+    }
   }
 
   Future<void> _loadPendingFiles() async {
     final id = _chat.selectedId, actor = _chat.actorId;
-    if (_files == null || id == null || _textOnly) return;
+    final generation = _selectionGeneration;
+    if (_files == null ||
+        id == null ||
+        _textOnly ||
+        widget.workforce && _chat.selected?.canSend != true) {
+      return;
+    }
+    bool current() =>
+        mounted &&
+        actor == _chat.actorId &&
+        id == _chat.selectedId &&
+        generation == _selectionGeneration &&
+        !_textOnly;
     try {
       final rows = await _files!.gateway.pending(id);
-      if (mounted && actor == _chat.actorId && id == _chat.selectedId) {
+      if (current()) {
         setState(() => _recoverable = rows);
       }
     } catch (_) {
-      if (mounted && actor == _chat.actorId && id == _chat.selectedId) {
+      if (current()) {
         setState(
           () => _fileRecoveryError =
               'Saved attachment requests could not be loaded.',
@@ -213,8 +303,10 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _changed() {
     if (!mounted) return;
+    if (widget.workforce) _syncGroupAccess();
     if (_actor != _chat.actorId) {
       if (widget.embedded) _embeddedSessionEnded = true;
+      _groupPhotoEdits.clear();
       _messageKeys.clear();
       _displayedImages.clear();
       _attemptedRead = null;
@@ -243,11 +335,61 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  void _syncGroupAccess() {
+    final row = _chat.selected;
+    final key = row == null
+        ? null
+        : '${_chat.actorId}/${row.id}/${row.periodId}';
+    final changedPeriod = _groupAccessKey != key;
+    if (changedPeriod || !_groupArchived && row?.archived == true) {
+      ++_selectionGeneration;
+      _attachment = null;
+      _attachmentError = _fileRecoveryError = null;
+      _picking = false;
+      _recoverable = [];
+      _files?.clear();
+    }
+    final restored = _groupArchived && row?.archived == false;
+    _groupArchived = row?.archived ?? false;
+    if (changedPeriod) {
+      _fileAccess.value++;
+      _displayedImages.clear();
+      _groupAccessKey = key;
+      _canManageGroup = false;
+      final source = _chat.repository.source;
+      if (key != null &&
+          row != null &&
+          widget.employer &&
+          source is WorkforceGroupSettings) {
+        unawaited(
+          _readGroupManagement(source as WorkforceGroupSettings, row.id, key),
+        );
+      }
+    }
+    if (restored) unawaited(_loadPendingFiles());
+  }
+
+  Future<void> _readGroupManagement(
+    WorkforceGroupSettings source,
+    String id,
+    String key,
+  ) async {
+    try {
+      final info = await source.groupInfo(id);
+      if (mounted && _groupAccessKey == key && info.id == id) {
+        setState(() => _canManageGroup = info.canManage);
+      }
+    } catch (_) {
+      // Keep the information action available. The dialog performs its own check.
+    }
+  }
+
   @override
   void didUpdateWidget(covariant ChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.conversationId != oldWidget.conversationId &&
-        widget.conversationId != null) {
+    final id = widget.conversationId;
+    if (id != oldWidget.conversationId && id != null) {
+      _chat.discardUnsentDraft();
       _messageKeys.clear();
       _displayedImages.clear();
       _attemptedRead = null;
@@ -258,8 +400,16 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _files?.clear();
       _attachmentError = null;
       _picking = false;
+      final actor = _chat.actorId;
       unawaited(
-        _chat.open(widget.conversationId!).then((_) => _loadPendingFiles()),
+        _chat.open(id).then((_) {
+          if (mounted &&
+              widget.conversationId == id &&
+              _chat.selectedId == id &&
+              _chat.actorId == actor) {
+            return _loadPendingFiles();
+          }
+        }),
       );
     }
   }
@@ -285,9 +435,11 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Leave this conversation?'),
-            content: const Text(
-              'Unsent text and selected files will be discarded. Any saved send awaiting confirmation '
-              'will remain available for recovery; it will not be sent automatically.',
+            content: Text(
+              widget.workforce
+                  ? 'Unsent text will be discarded. A saved send can be retried while your membership is current.'
+                  : 'Unsent text and selected files will be discarded. Any saved send awaiting confirmation '
+                        'will remain available for recovery; it will not be sent automatically.',
             ),
             actions: [
               TextButton(
@@ -312,9 +464,20 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  void _openFromInbox(String id) {
+    final destination = '$_root/$id';
+    // GoRouter runs the existing detail exit guard before replacing the match.
+    if (kIsWeb && widget.conversationId != null) {
+      context.replace(destination);
+    } else {
+      unawaited(context.push<void>(destination));
+    }
+  }
+
   @override
   void dispose() {
     _mediationRepair?.cancel();
+    _fileAccess.dispose();
     ++_selectionGeneration;
     _attachment = null;
     _files?.removeListener(_filesChanged);
@@ -322,6 +485,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _chat.removeListener(_changed);
     _chat.dispose();
+    _sharedUnread?.release();
+    _composerFocus.dispose();
     _text.dispose();
     _search.dispose();
     super.dispose();
@@ -336,17 +501,74 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  void _sendText() {
-    if (_archiving ||
-        _textOnly && (_attachment != null || _files?.hasIdentity == true)) {
-      return;
+  bool get _canCompose =>
+      _chat.selected?.canSend == true &&
+      !_chat.loadingThread &&
+      _chat.threadError == null &&
+      !_chat.sending &&
+      _chat.pending == null &&
+      !_chat.recoveryFailed &&
+      !_chat.recovering &&
+      !_archiving &&
+      !_picking &&
+      _files?.busy != true &&
+      _files?.hasIdentity != true;
+
+  bool get _canSend =>
+      _canCompose &&
+      (_attachment == null
+          ? _validText
+          : _files != null && (_text.text.isEmpty || _validText));
+
+  bool get _compositionInProgress =>
+      _text.value.isComposingRangeValid && !_text.value.composing.isCollapsed;
+
+  bool get _desktopComposer => switch (defaultTargetPlatform) {
+    TargetPlatform.android ||
+    TargetPlatform.iOS ||
+    TargetPlatform.fuchsia => false,
+    _ => true,
+  };
+
+  KeyEventResult _composerKey(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (!_desktopComposer ||
+        (event.logicalKey != LogicalKeyboardKey.enter &&
+            event.logicalKey != LogicalKeyboardKey.numpadEnter) ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        event is KeyUpEvent) {
+      return KeyEventResult.ignored;
     }
+    // Let the platform IME commit its candidate without invoking a shortcut.
+    if (_compositionInProgress) return KeyEventResult.skipRemainingHandlers;
+    if (event is! KeyDownEvent) return KeyEventResult.handled;
+    if (keyboard.isShiftPressed) {
+      if (_canCompose) {
+        final value = _text.value;
+        final selection = value.selection;
+        final inRange = selection.isValid && selection.end <= value.text.length;
+        final start = inRange ? selection.start : value.text.length;
+        final end = inRange ? selection.end : value.text.length;
+        final text = value.text.replaceRange(start, end, '\n');
+        _text.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: start + 1),
+        );
+        _chat.setDraft(text);
+      }
+    } else {
+      _sendText();
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _sendText() {
+    if (!_canSend || _compositionInProgress) return;
     if (_files != null && (_attachment != null || _files!.hasIdentity)) {
       unawaited(_sendAttachment());
       return;
     }
-    // Never silently send just the caption when a file is selected.
-    if (_attachment != null || _picking || !_validText) return;
     unawaited(_chat.send());
   }
 
@@ -358,7 +580,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _chat.sending ||
         _chat.recovering ||
         _chat.recoveryFailed ||
-        _chat.pending != null) {
+        _chat.pending != null ||
+        _chat.selected?.canSend != true) {
       return;
     }
     try {
@@ -368,7 +591,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         setState(() => _attachment = null);
         files.clear();
         _chat.setDraft('');
-        await _chat.refresh(reconcile: true);
+        await _chat.refresh(background: true);
         await _loadPendingFiles();
       }
     } on FormatException {
@@ -399,7 +622,8 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         generation == _selectionGeneration &&
         actor == _chat.actorId &&
         actor == _chat.repository.source.userId &&
-        conversation == _chat.selectedId;
+        conversation == _chat.selectedId &&
+        _chat.selected?.canSend == true;
     setState(() {
       _picking = true;
       _attachmentError = null;
@@ -476,6 +700,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   );
 
   String _participant(ChatConversation row) {
+    if (row.groupName case final name?) return name;
     if (!row.isMediation) {
       return widget.employer ? row.workerName : row.companyName;
     }
@@ -523,7 +748,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       await source.archiveMediation(row.id);
       if (mounted && actor == _chat.actorId) {
-        await _chat.refresh(reconcile: true);
+        await _chat.refresh(background: true);
       }
     } catch (failure) {
       if (mounted && actor == _chat.actorId) {
@@ -539,26 +764,206 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  Widget _avatar(String name) {
-    final words = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((word) => word.isNotEmpty)
-        .toList();
-    final initials = words.isEmpty
-        ? '?'
-        : (words.length == 1
-                  ? words.first.characters.take(2).toString()
-                  : '${words.first.characters.first}${words.last.characters.first}')
-              .toUpperCase();
-    return CircleAvatar(
-      radius: 20,
-      backgroundColor: JobMateTheme.teal100,
-      foregroundColor: JobMateTheme.darkTeal,
-      child: Text(
-        initials,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+  WorkforceChatManagement? get _groupManagement {
+    final source = _chat.repository.source;
+    return widget.workforce &&
+            widget.employer &&
+            source is WorkforceChatManagement
+        ? source as WorkforceChatManagement
+        : null;
+  }
+
+  Future<void> _groupInfo(
+    ChatConversation group,
+    WorkforceGroupSettings settings,
+  ) async {
+    final actor = _chat.actorId;
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => WorkforceGroupInfoDialog(
+        id: group.id,
+        source: settings,
+        onAccessDenied: () => _chat.clearWorkforceAccess(group.id),
       ),
+    );
+    if (result == null ||
+        !mounted ||
+        _chat.actorId != actor ||
+        _chat.selectedId != group.id) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(result)));
+    setState(
+      () => _groupPhotoEdits.update(
+        group.id,
+        (value) => value + 1,
+        ifAbsent: () => 1,
+      ),
+    );
+    unawaited(_chat.refreshGroupSettings());
+  }
+
+  Future<void> _manageGroup([String? id]) async {
+    final source = _groupManagement;
+    if (source == null) return;
+    final actor = _chat.actorId;
+    final result = await showDialog<WorkforceChatDialogResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => WorkforceChatMembersDialog(
+        source: source,
+        groupId: id,
+        onAccessDenied: id == null
+            ? null
+            : () => _chat.clearWorkforceAccess(id),
+      ),
+    );
+    if (!mounted || actor != _chat.actorId) return;
+    if (result?.conversationId case final created?) {
+      context.push<void>('$_root/$created');
+    } else if (result?.feedback case final feedback?) {
+      ScaffoldMessenger.maybeOf(context)
+          ?.showSnackBar(SnackBar(content: Text(feedback)));
+      if (id == _chat.selectedId) {
+        unawaited(_chat.refreshThread(background: true));
+      }
+    }
+  }
+
+  Widget _avatar(ChatConversation? row) {
+    final name = row == null ? 'Conversation' : _participant(row);
+    final source = _chat.repository.source;
+    final period = row?.periodId;
+    if (!widget.workforce ||
+        row == null ||
+        period == null ||
+        source is! WorkforceGroupSettings) {
+      return ChatAvatar(name, group: widget.workforce);
+    }
+    final changingEvent = _chat.selectedId == row.id
+        ? _chat.messages
+              .where(
+                (message) =>
+                    message.event == ChatMembershipEvent.photoUpdated ||
+                    message.event == ChatMembershipEvent.photoRemoved,
+              )
+              .firstOrNull
+              ?.id
+        : null;
+    return WorkforceGroupAvatar(
+      key: ValueKey((_chat.actorId, row.id, row.periodId)),
+      source: source as WorkforceGroupSettings,
+      id: row.id,
+      name: name,
+      period: period,
+      memory: _chat.workspace?.actorId == _chat.actorId
+          ? _chat.workspace
+          : null,
+      onAccessDenied: () {
+        final current = _chat.selectedId == row.id
+            ? _chat.selected
+            : _chat.conversations
+                  .where((group) => group.id == row.id)
+                  .firstOrNull;
+        if (current?.periodId == period) _chat.clearWorkforceAccess(row.id);
+      },
+      revision: (_groupPhotoEdits[row.id], changingEvent),
+    );
+  }
+
+  String _preview(ChatConversation row) {
+    final preview = row.lastMessagePreview;
+    if (preview == null) return 'No messages yet';
+    final latest = _chat.messages.firstOrNull;
+    if (widget.workforce &&
+        _chat.selected?.periodId == row.periodId &&
+        latest?.conversationId == row.id &&
+        latest?.sequence == row.lastSequence) {
+      final name = latest?.senderId == _chat.actorId
+          ? 'You'
+          : latest?.senderName;
+      if (name != null) return '$name: $preview';
+    }
+    return preview;
+  }
+
+  Widget _tabs() {
+    final counts = widget.unreadCounts ?? _sharedUnread;
+    Widget tab(bool groups, int count) => ChoiceChip(
+      showCheckmark: false,
+      selected: widget.workforce == groups,
+      selectedColor: JobMateTheme.teal100,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      label: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
+          children: [
+            Text(groups ? 'Groups' : 'Private'),
+            if (groups &&
+                !widget.employer &&
+                counts?.groups?.hasGroupDiscovery == true)
+              const _GroupDiscoveryDot(key: ValueKey('groups-discovery')),
+            if (count > 0)
+              Semantics(
+                label: count > 99
+                    ? '99 or more unread messages'
+                    : '$count unread messages',
+                excludeSemantics: true,
+                child: Badge(
+                  key: ValueKey(groups ? 'groups-unread' : 'private-unread'),
+                  label: Text(chatUnreadLabel(count)),
+                  backgroundColor: JobMateTheme.darkTeal,
+                ),
+              ),
+          ],
+        ),
+      ),
+      onSelected: (selected) {
+        if (selected && groups != widget.workforce) {
+          context.go(groups ? _workforceRoot : _privateRoot);
+        }
+      },
+    );
+    Widget segments() => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        color: JobMateTheme.background,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(child: tab(false, counts?.privateChat.unreadCount ?? 0)),
+          const SizedBox(width: 6),
+          Expanded(child: tab(true, counts?.groups?.unreadCount ?? 0)),
+        ],
+      ),
+    );
+    return counts == null
+        ? segments()
+        : ListenableBuilder(listenable: counts, builder: (_, _) => segments());
+  }
+
+  Widget _groupDiscovery(ChatConversation row) {
+    final groups = (widget.unreadCounts ?? _sharedUnread)?.groups;
+    if (!widget.workforce || widget.employer || groups == null) {
+      return const SizedBox.shrink();
+    }
+    return ListenableBuilder(
+      listenable: groups,
+      builder: (_, _) => groups.isGroupDiscovered(row.id, row.periodId)
+          ? Padding(
+              padding: const EdgeInsetsDirectional.only(start: 6),
+              child: _GroupDiscoveryDot(
+                key: ValueKey(('group-discovery', row.id)),
+                showLabel: true,
+              ),
+            )
+          : const SizedBox.shrink(),
     );
   }
 
@@ -615,15 +1020,6 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 style: Theme.of(context).textTheme.titleLarge
                     ?.copyWith(fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: const Text(
-                  'Use messaging for job arrangements, attendance queries, payment questions, and professional communication.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: JobMateTheme.body),
-                ),
-              ),
             ],
           ),
         ),
@@ -634,34 +1030,90 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final query = _search.text.trim().toLowerCase();
     final rows = _chat.conversations
         .where(
-          (row) => '${row.jobTitle} ${row.companyName} ${row.workerName}'
-              .toLowerCase()
-              .contains(query),
+          (row) =>
+              (!widget.workforce || row.archived == _chat.showArchived) &&
+              (widget.workforce
+                      ? '${row.groupName} ${row.companyName}'
+                      : '${row.jobTitle} ${row.companyName} ${row.workerName}')
+                  .toLowerCase()
+                  .contains(query),
         )
         .toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Text(
-            'Conversations',
-            style: Theme.of(context).textTheme.titleLarge,
+          padding: const EdgeInsets.fromLTRB(4, 4, 0, 8),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text(
+                  'Conversations',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              if (widget.employer &&
+                  (workforceGroupChatEnabled || widget.workforce)) ...[
+                const SizedBox(width: 4),
+                Flexible(
+                  flex: 2,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Visibility(
+                      visible: _groupManagement != null,
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: true,
+                      child: FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                        ),
+                        onPressed: () => _manageGroup(),
+                        icon: const Icon(Icons.group_add_outlined, size: 16),
+                        label: const Text('New group'),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
+        if (!widget.administrator &&
+            (workforceGroupChatEnabled || widget.workforce))
+          Padding(padding: const EdgeInsets.only(bottom: 8), child: _tabs()),
         TextField(
           controller: _search,
-          onChanged: (_) => setState(() {}),
+          onChanged: (query) =>
+              setState(() => _inboxView?.fields = (query, _chat.showArchived)),
           decoration: const InputDecoration(
             labelText: 'Search conversations',
             prefixIcon: Icon(Icons.search),
+            isDense: true,
           ),
         ),
-        if (_chat.pendingCount > 0)
+        if (widget.workforce)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilterChip(
+              label: const Text('Archived groups'),
+              selected: _chat.showArchived,
+              onSelected: (archived) {
+                _inboxView?.fields = (_search.text, archived);
+                _chat.setArchiveFilter(archived);
+              },
+            ),
+          ),
+        if (_chat.recoveryCount > 0)
           Padding(
             padding: const EdgeInsets.all(8),
             child: Text(
-              '${_chat.pendingCount} saved send(s) awaiting confirmation. Open the conversation to recover.',
+              '${_chat.recoveryCount} saved send(s) awaiting confirmation. Open the conversation to recover.',
             ),
           ),
         if (_chat.loadingList && rows.isNotEmpty)
@@ -673,36 +1125,68 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             () => _chat.loadConversations(),
           ),
         Expanded(
-          child: rows.isEmpty && _chat.loadingList
+          child: !_chat.hasLoadedInbox && _chat.listError == null
               ? const LoadingStatus(label: 'Loading conversations')
               : rows.isEmpty && _chat.listError == null
               ? Center(
-                  child: Text(
-                    query.isEmpty
-                        ? 'No conversations yet. Open an application and choose Message.'
-                        : 'No matching conversations.',
+                  child: SingleChildScrollView(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            query.isNotEmpty
+                                ? Icons.search_off
+                                : widget.workforce
+                                ? Icons.group_outlined
+                                : Icons.forum_outlined,
+                            color: JobMateTheme.darkTeal,
+                            size: 28,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            query.isEmpty
+                                ? widget.workforce
+                                      ? (_chat.showArchived
+                                            ? 'No archived groups.'
+                                            : 'No workforce groups yet.')
+                                      : 'No conversations yet. Open an application and choose Message.'
+                                : 'No matching conversations.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(color: JobMateTheme.body),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 )
               : ListView(
                   children: [
                     for (final row in rows) ...[
                       Material(
+                        key: ValueKey(row.id),
+                        borderRadius: BorderRadius.circular(10),
                         color: row.id == _chat.selectedId
                             ? JobMateTheme.teal100
+                            : row.unreadCount > 0
+                            ? JobMateTheme.teal50
                             : JobMateTheme.surface,
                         child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
                           onTap: row.id == widget.conversationId
                               ? null
-                              : () => context.push<void>('$_root/${row.id}'),
+                              : () => _openFromInbox(row.id),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
-                              vertical: 12,
+                              vertical: 9,
                             ),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                _avatar(_participant(row)),
+                                _avatar(row),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
@@ -712,34 +1196,46 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                       Row(
                                         children: [
                                           Expanded(
+                                            flex: 2,
                                             child: Text(
                                               _participant(row),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
+                                                fontWeight: FontWeight.w700,
                                               ),
                                             ),
                                           ),
+                                          _groupDiscovery(row),
                                           const SizedBox(width: 6),
-                                          Text(
-                                            _timestamp(row.activityAt),
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .labelSmall
-                                                ?.copyWith(
-                                                  color: JobMateTheme.body,
-                                                ),
+                                          Flexible(
+                                            child: Align(
+                                              alignment: AlignmentDirectional
+                                                  .centerEnd,
+                                              child: Text(
+                                                _timestamp(row.activityAt),
+                                                textAlign: TextAlign.end,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      color: JobMateTheme.body,
+                                                    ),
+                                              ),
+                                            ),
                                           ),
                                         ],
                                       ),
-                                      _jobLabel(row.jobTitle),
+                                      _jobLabel(
+                                        widget.workforce
+                                            ? row.companyName
+                                            : row.jobTitle,
+                                      ),
                                       Row(
                                         children: [
                                           Expanded(
                                             child: Text(
-                                              row.lastMessagePreview ??
-                                                  'No messages yet',
+                                              _preview(row),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: Theme.of(context)
@@ -747,13 +1243,21 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                                   .bodySmall
                                                   ?.copyWith(
                                                     color: JobMateTheme.body,
+                                                    fontWeight:
+                                                        row.unreadCount > 0
+                                                        ? FontWeight.w600
+                                                        : FontWeight.normal,
                                                   ),
                                             ),
                                           ),
                                           if (row.unreadCount > 0) ...[
                                             const SizedBox(width: 6),
                                             Badge(
-                                              label: Text('${row.unreadCount}'),
+                                              label: Text(
+                                                chatUnreadLabel(
+                                                  row.unreadCount,
+                                                ),
+                                              ),
                                               backgroundColor:
                                                   JobMateTheme.darkTeal,
                                             ),
@@ -768,7 +1272,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
-                      const Divider(height: 1, color: JobMateTheme.divider),
+                      const SizedBox(height: 4),
                     ],
                     if (_chat.nextConversation != null)
                       TextButton(
@@ -784,29 +1288,153 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _thread() {
+  Widget _messageBubble(BuildContext context, ChatMessage message, bool mine) {
+    if (message.event != null) {
+      final timestamp = MaterialLocalizations.of(context)
+          .formatTimeOfDay(TimeOfDay.fromDateTime(message.sentAt.toLocal()));
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+        child: Text(
+          '${message.eventText} · $timestamp',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: JobMateTheme.body),
+        ),
+      );
+    }
+    final style = Theme.of(context).textTheme;
+    final file = _files == null ? null : message.attachment;
+    final body = file == null ? message.body : file.caption;
+    final bubble = Card(
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      color: mine ? JobMateTheme.teal50 : JobMateTheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(14),
+          topRight: const Radius.circular(14),
+          bottomLeft: Radius.circular(mine ? 14 : 4),
+          bottomRight: Radius.circular(mine ? 4 : 14),
+        ),
+        side: BorderSide(
+          color: mine ? JobMateTheme.teal200 : JobMateTheme.divider,
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          10,
+          file == null ? 4 : 5,
+          10,
+          file == null ? 3 : 4,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (message.senderName case final name? when widget.workforce)
+              Text(
+                name,
+                style: style.labelMedium?.copyWith(
+                  color: JobMateTheme.darkTeal,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            if (body != null)
+              SelectableText(
+                body,
+                style: style.bodyMedium?.copyWith(
+                  color: JobMateTheme.heading,
+                  height: 1.25,
+                ),
+                textWidthBasis: TextWidthBasis.longestLine,
+                textHeightBehavior: const TextHeightBehavior(
+                  applyHeightToFirstAscent: false,
+                  applyHeightToLastDescent: false,
+                ),
+              ),
+            if (file != null)
+              ChatAttachmentCard(
+                key: ValueKey((
+                  _chat.actorId,
+                  _chat.selected?.periodId,
+                  file.id,
+                )),
+                attachment: file,
+                gateway: _files!.gateway,
+                accessRevision: widget.workforce ? _fileAccess : null,
+                foregroundColor: JobMateTheme.body,
+                onImageDisplayed: () {
+                  _displayedImages.add(file.id);
+                  _scheduleDisplayedRead();
+                },
+              ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                MaterialLocalizations.of(context).formatTimeOfDay(
+                  TimeOfDay.fromDateTime(message.sentAt.toLocal()),
+                ),
+                style: style.labelSmall?.copyWith(color: JobMateTheme.body),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    // A compact text bubble uses the text's natural width. Attachment layouts
+    // keep their own responsive constraints and do not participate in intrinsics.
+    return file == null ? IntrinsicWidth(child: bubble) : bubble;
+  }
+
+  Widget _thread({required bool compact}) {
     final row = _chat.selected;
-    final compose =
-        row != null &&
-        row.canSend &&
-        !_chat.loadingThread &&
-        _chat.threadError == null &&
-        !_chat.sending &&
-        !_archiving &&
-        !_chat.recovering &&
-        _chat.pending == null &&
-        !_chat.recoveryFailed &&
-        !_picking &&
-        _files?.busy != true &&
-        _files?.hasIdentity != true;
+    final compose = _canCompose;
+    if (row == null && !_chat.hasLoadedThread && _chat.threadError == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!widget.embedded && kIsWeb && compact)
+            TextButton(onPressed: _back, child: const Text('Conversations')),
+          const Expanded(child: LoadingStatus(label: 'Loading conversation…')),
+        ],
+      );
+    }
+    if (row == null && _chat.threadError != null) {
+      return Center(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.forum_outlined,
+                size: 32,
+                color: JobMateTheme.darkTeal,
+              ),
+              _error(
+                'Conversation unavailable',
+                _chat.threadError!,
+                () => _chat.refreshThread(),
+              ),
+              if (!widget.embedded)
+                TextButton.icon(
+                  onPressed: () => context.go(_root),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('Back to conversations'),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
+          key: const ValueKey('chat-thread-header'),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: Row(
             children: [
-              _avatar(row == null ? 'Conversation' : _participant(row)),
+              _avatar(row),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -821,32 +1449,33 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     ),
                     if (row != null) ...[
                       Text(
-                        row.jobTitle,
+                        widget.workforce ? row.companyName : row.jobTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall
                             ?.copyWith(color: JobMateTheme.body),
                       ),
-                      Container(
-                        margin: const EdgeInsets.only(top: 4),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
+                      if (!widget.workforce)
+                        Container(
+                          margin: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: JobMateTheme.teal50,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            row.isMediation
+                                ? (row.archived
+                                      ? 'Archived mediation'
+                                      : 'Mediation')
+                                : row.status.label,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: JobMateTheme.darkTeal),
+                          ),
                         ),
-                        decoration: BoxDecoration(
-                          color: JobMateTheme.teal50,
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          row.isMediation
-                              ? (row.archived
-                                    ? 'Archived'
-                                    : 'Text-only mediation')
-                              : row.status.label,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: JobMateTheme.darkTeal),
-                        ),
-                      ),
                     ],
                   ],
                 ),
@@ -857,7 +1486,40 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   onPressed: _archiving ? null : () => _archiveMediation(row!),
                   icon: const Icon(Icons.archive_outlined),
                 ),
-              if (!widget.embedded && MediaQuery.sizeOf(context).width < 840)
+              if (row != null && !row.archived && _groupManagement != null)
+                if (compact)
+                  IconButton(
+                    tooltip: 'Manage group members',
+                    icon: const Icon(Icons.group_outlined),
+                    onPressed: () => _manageGroup(row.id),
+                  )
+                else
+                  Tooltip(
+                    message: 'Manage group members',
+                    child: OutlinedButton.icon(
+                      onPressed: () => _manageGroup(row.id),
+                      icon: const Icon(Icons.group_outlined, size: 18),
+                      label: const Text('Members'),
+                    ),
+                  ),
+              if (row != null &&
+                  widget.workforce &&
+                  _chat.repository.source is WorkforceGroupSettings)
+                IconButton(
+                  tooltip: _canManageGroup
+                      ? 'Group settings'
+                      : 'Group information',
+                  onPressed: () => _groupInfo(
+                    row,
+                    _chat.repository.source as WorkforceGroupSettings,
+                  ),
+                  icon: Icon(
+                    _canManageGroup
+                        ? Icons.settings_outlined
+                        : Icons.info_outline,
+                  ),
+                ),
+              if (compact && !widget.embedded)
                 IconButton(
                   tooltip: 'Conversations',
                   onPressed: () => context.go(_root),
@@ -891,7 +1553,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _chat.threadError!,
             () => _chat.refreshThread(),
           ),
-        if (row != null && !row.canSend)
+        if (row != null && !row.canSend && !row.archived)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
@@ -904,7 +1566,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             color: JobMateTheme.background,
             child: _chat.messages.isEmpty
                 ? _chat.loadingThread
-                      ? const LoadingStatus(label: 'Loading messages…')
+                      ? const LoadingStatus(label: 'Loading conversation…')
                       : _chat.threadError != null
                       ? const SizedBox.shrink()
                       : Center(
@@ -914,156 +1576,89 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 : 'No messages yet.',
                           ),
                         )
-                : NotificationListener<ScrollNotification>(
-                    onNotification: (_) {
-                      _scheduleDisplayedRead();
-                      return false;
-                    },
-                    child: ListView.builder(
-                      key: ValueKey(_chat.selectedId),
-                      reverse: true,
-                      itemCount:
-                          _chat.messages.length +
-                          (_chat.nextSequence != null ? 1 : 0),
-                      itemBuilder: (context, index) {
-                        if (index == _chat.messages.length) {
-                          return TextButton(
-                            onPressed: _chat.loadingThread
-                                ? null
-                                : () => _chat.refreshThread(older: true),
-                            child: const Text('Older messages'),
-                          );
-                        }
-                        final message = _chat.messages[index];
-                        final mine = message.senderId == _chat.actorId;
-                        final firstOfDay =
-                            index == _chat.messages.length - 1 ||
-                            !DateUtils.isSameDay(
-                              message.sentAt.toLocal(),
-                              _chat.messages[index + 1].sentAt.toLocal(),
-                            );
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (firstOfDay)
-                              Padding(
-                                key: ValueKey(
-                                  'chat-date-${DateUtils.dateOnly(message.sentAt.toLocal()).toIso8601String()}',
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 12,
-                                ),
-                                child: Text(
-                                  MaterialLocalizations.of(
-                                    context,
-                                  ).formatMediumDate(message.sentAt.toLocal()),
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(color: JobMateTheme.body),
-                                ),
-                              ),
-                            Align(
-                              key: _messageKeys.putIfAbsent(
-                                message.id,
-                                GlobalKey.new,
-                              ),
-                              alignment: mine
-                                  ? Alignment.centerRight
-                                  : Alignment.centerLeft,
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth:
-                                      (MediaQuery.sizeOf(context).width * .76)
-                                          .clamp(180.0, 440.0),
-                                ),
-                                child: Card(
-                                  elevation: 0,
-                                  margin: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                    vertical: 3,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(
-                                      JobMateTheme.cardRadius,
-                                    ),
-                                    side: BorderSide(
-                                      color: mine
-                                          ? JobMateTheme.teal200
-                                          : JobMateTheme.divider,
-                                    ),
-                                  ),
-                                  color: mine
-                                      ? JobMateTheme.teal50
-                                      : JobMateTheme.surface,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        if (message.attachment == null ||
-                                            _files == null)
-                                          SelectableText(
-                                            message.body,
-                                            style: const TextStyle(
-                                              color: JobMateTheme.heading,
+                : LayoutBuilder(
+                    builder: (context, pane) =>
+                        NotificationListener<ScrollNotification>(
+                          onNotification: (_) {
+                            _scheduleDisplayedRead();
+                            return false;
+                          },
+                          child: ListView.builder(
+                            key: ValueKey(_chat.selectedId),
+                            reverse: true,
+                            itemCount:
+                                _chat.messages.length +
+                                (_chat.nextSequence != null ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index == _chat.messages.length) {
+                                return TextButton(
+                                  onPressed: _chat.loadingThread
+                                      ? null
+                                      : () => _chat.refreshThread(older: true),
+                                  child: const Text('Older messages'),
+                                );
+                              }
+                              final message = _chat.messages[index];
+                              final mine = message.senderId == _chat.actorId;
+                              final firstOfDay =
+                                  index == _chat.messages.length - 1 ||
+                                  !DateUtils.isSameDay(
+                                    message.sentAt.toLocal(),
+                                    _chat.messages[index + 1].sentAt.toLocal(),
+                                  );
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (firstOfDay)
+                                    Padding(
+                                      key: ValueKey(
+                                        'chat-date-${DateUtils.dateOnly(message.sentAt.toLocal()).toIso8601String()}',
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 8,
+                                      ),
+                                      child: Text(
+                                        MaterialLocalizations.of(context)
+                                            .formatMediumDate(
+                                              message.sentAt.toLocal(),
                                             ),
-                                            textWidthBasis:
-                                                TextWidthBasis.longestLine,
-                                          )
-                                        else ...[
-                                          if (message.attachment!.caption !=
-                                              null)
-                                            SelectableText(
-                                              message.attachment!.caption!,
-                                              style: const TextStyle(
-                                                color: JobMateTheme.heading,
-                                              ),
-                                              textWidthBasis:
-                                                  TextWidthBasis.longestLine,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: JobMateTheme.body,
                                             ),
-                                          ChatAttachmentCard(
-                                            key: ValueKey(
-                                              '${_chat.actorId}-${message.attachment!.id}',
-                                            ),
-                                            attachment: message.attachment!,
-                                            gateway: _files!.gateway,
-                                            foregroundColor: JobMateTheme.body,
-                                            onImageDisplayed: () {
-                                              _displayedImages.add(
-                                                message.attachment!.id,
-                                              );
-                                              _scheduleDisplayedRead();
-                                            },
-                                          ),
-                                        ],
-                                        Text(
-                                          MaterialLocalizations.of(context)
-                                              .formatTimeOfDay(
-                                                TimeOfDay.fromDateTime(
-                                                  message.sentAt.toLocal(),
-                                                ),
-                                              ),
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelSmall
-                                              ?.copyWith(
-                                                color: JobMateTheme.body,
-                                              ),
+                                      ),
+                                    ),
+                                  Align(
+                                    key: _messageKeys.putIfAbsent(
+                                      message.id,
+                                      GlobalKey.new,
+                                    ),
+                                    alignment: message.event != null
+                                        ? Alignment.center
+                                        : mine
+                                        ? Alignment.centerRight
+                                        : Alignment.centerLeft,
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxWidth: (pane.maxWidth * .88).clamp(
+                                          0.0,
+                                          480.0,
                                         ),
-                                      ],
+                                      ),
+                                      child: _messageBubble(
+                                        context,
+                                        message,
+                                        mine,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
                   ),
           ),
         ),
@@ -1080,127 +1675,154 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             'Read status not confirmed. Refresh to retry.',
             style: Theme.of(context).textTheme.labelSmall,
           ),
-        if (_chat.recoveryFailed)
+        if (_chat.recoveryFailed && row?.archived != true)
           TextButton(
             onPressed: () => _chat.start(_chat.selectedId),
             child: const Text('Recover saved sends'),
           ),
-        if (row != null) ...[
+        if (row?.archived == true) ...[
           const Divider(),
-          if (_files case final files?) ...[
-            if (_fileRecoveryError != null)
-              TextButton(
-                onPressed: () {
-                  setState(() => _fileRecoveryError = null);
-                  unawaited(_loadPendingFiles());
-                },
-                child: Text('$_fileRecoveryError Retry'),
-              ),
-            if (files.hasIdentity || files.busy) Text(files.phase),
-            if (files.busy)
-              if (files.phase == 'Uploading')
-                LinearProgressIndicator(value: files.progress)
-              else
-                LoadingProgress(label: files.phase),
-            if (files.error.isNotEmpty) Text(files.error),
-            if (files.busy)
-              TextButton(
-                onPressed: files.cancel,
-                child: const Text('Cancel transfer'),
-              ),
-            if (files.hasIdentity && !files.busy)
-              TextButton(
-                onPressed: _sendAttachment,
-                child: const Text('Retry same attachment request'),
-              ),
-            if (files.reservation?.state == 'rejected' ||
-                files.reservation?.state == 'expired')
-              TextButton(
-                onPressed: () {
-                  files.clear();
-                  setState(() => _attachment = null);
-                },
-                child: const Text('Dismiss rejected or expired attachment'),
-              ),
-            if (!files.hasIdentity && _attachment == null)
-              for (final saved in _recoverable)
-                TextButton(
-                  onPressed: () {
-                    files.recover(saved);
-                    _chat.setDraft(saved.caption ?? '');
-                  },
-                  child: Text('Recover ${saved.name} (${saved.state})'),
-                ),
-          ],
-          if (_attachmentError != null)
-            Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(
-                _attachmentError!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text(
+              row!.isMediation
+                  ? 'This mediation is archived. Participants can still read the history.'
+                  : 'This group is archived. You cannot send messages until the group creator restores it.',
             ),
-          if (_attachment case final attachment?)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        if (attachment.isImage)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Image.memory(
-                              attachment.bytes,
-                              width: 48,
-                              height: 48,
-                              cacheWidth: 96,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  const Icon(Icons.broken_image_outlined),
-                            ),
-                          )
-                        else
-                          const Padding(
-                            padding: EdgeInsets.only(right: 8),
-                            child: Icon(Icons.description_outlined),
-                          ),
-                        Expanded(
-                          child: Text(
-                            '${attachment.name} · ${attachment.sizeLabel}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+          ),
+        ] else if (row != null) ...[
+          const Divider(),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 144),
+            child: SingleChildScrollView(
+              key: const ValueKey('attachment-composer-details'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_files case final files?) ...[
+                    if (_fileRecoveryError != null)
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _fileRecoveryError = null);
+                          unawaited(_loadPendingFiles());
+                        },
+                        child: Text('$_fileRecoveryError Retry'),
+                      ),
+                    if (files.hasIdentity || files.busy) Text(files.phase),
+                    if (files.busy)
+                      if (files.phase == 'Uploading')
+                        LinearProgressIndicator(value: files.progress)
+                      else
+                        LoadingProgress(label: files.phase),
+                    if (files.error.isNotEmpty) Text(files.error),
+                    if (files.busy)
+                      TextButton(
+                        onPressed: files.cancel,
+                        child: const Text('Cancel transfer'),
+                      ),
+                    if (files.hasIdentity && !files.busy)
+                      TextButton(
+                        onPressed: _sendAttachment,
+                        child: const Text('Retry same attachment request'),
+                      ),
+                    if (files.reservation?.state == 'rejected' ||
+                        files.reservation?.state == 'expired')
+                      TextButton(
+                        onPressed: () {
+                          files.clear();
+                          setState(() => _attachment = null);
+                        },
+                        child: const Text(
+                          'Dismiss rejected or expired attachment',
                         ),
-                        IconButton(
-                          tooltip: 'Remove selected file',
-                          onPressed: _files?.hasIdentity == true
-                              ? null
-                              : () => setState(() {
-                                  _attachment = null;
-                                  _files?.clear();
-                                  _attachmentError = null;
-                                }),
-                          icon: const Icon(Icons.close),
+                      ),
+                    if (!files.hasIdentity && _attachment == null)
+                      for (final saved in _recoverable)
+                        TextButton(
+                          onPressed: () {
+                            files.recover(saved);
+                            _chat.setDraft(saved.caption ?? '');
+                          },
+                          child: Text('Recover ${saved.name} (${saved.state})'),
                         ),
-                      ],
-                    ),
-                    if (_files == null)
-                      const Text(ChatAttachmentDraft.unavailable),
                   ],
-                ),
+                  if (_attachmentError != null)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(
+                        _attachmentError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  if (_attachment case final attachment?)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                if (attachment.isImage)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: Image.memory(
+                                      attachment.bytes,
+                                      width: 48,
+                                      height: 48,
+                                      cacheWidth: 96,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => const Icon(
+                                        Icons.broken_image_outlined,
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 8),
+                                    child: Icon(Icons.description_outlined),
+                                  ),
+                                Expanded(
+                                  child: Text(
+                                    '${attachment.name} · ${attachment.sizeLabel}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Remove selected file',
+                                  onPressed: _files?.hasIdentity == true
+                                      ? null
+                                      : () => setState(() {
+                                          _attachment = null;
+                                          _files?.clear();
+                                          _attachmentError = null;
+                                        }),
+                                  icon: const Icon(Icons.close),
+                                ),
+                              ],
+                            ),
+                            if (_files == null)
+                              const Text(ChatAttachmentDraft.unavailable),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-          if (_chat.pending != null)
+          ),
+          if (_chat.canRecoverPending)
             const Text(
               'Saved send awaiting confirmation. Retry uses the original message and request identity.',
             ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (!_textOnly && (kDebugMode || _files != null))
+              if (!_textOnly &&
+                  ((!widget.workforce && kDebugMode) || _files != null))
                 IconButton(
                   tooltip: _files == null
                       ? 'Preview attachment (upload unavailable)'
@@ -1220,7 +1842,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         )
                       : const Icon(Icons.attach_file),
                 ),
-              if (!_textOnly)
+              if (!_textOnly && _files != null)
                 const Tooltip(
                   message: 'JPG, PNG, PDF, DOCX and XLSX up to 5 MB. Type/content validation is not antivirus scanning. Share trusted files only.',
                   triggerMode: TooltipTriggerMode.tap,
@@ -1230,24 +1852,24 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ),
                 ),
               Expanded(
-                child: CallbackShortcuts(
-                  bindings: {
-                    const SingleActivator(
-                      LogicalKeyboardKey.enter,
-                      control: true,
-                    ): () =>
-                        _sendText(),
-                  },
+                child: Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: _composerKey,
                   child: TextField(
                     controller: _text,
-                    enabled: compose,
+                    focusNode: _composerFocus,
+                    readOnly: !compose,
                     minLines: 1,
                     maxLines: 4,
+                    textInputAction: TextInputAction.newline,
                     onChanged: _chat.setDraft,
                     decoration: const InputDecoration(
                       labelText: 'Message',
                       floatingLabelBehavior: FloatingLabelBehavior.never,
-                      hintText: 'Message or caption',
+                      hintText: 'Write a message',
+                      filled: true,
+                      fillColor: JobMateTheme.surface,
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(
                         horizontal: 12,
@@ -1265,17 +1887,12 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   disabledBackgroundColor: JobMateTheme.divider,
                   disabledForegroundColor: JobMateTheme.body,
                 ),
-                tooltip: _attachment != null && _files == null
+                tooltip: _chat.sending
+                    ? 'Sending message'
+                    : _attachment != null && _files == null
                     ? 'Attachment sending is unavailable'
                     : 'Send',
-                onPressed:
-                    compose &&
-                        (_validText && _attachment == null ||
-                            _files != null &&
-                                _attachment != null &&
-                                (_text.text.isEmpty || _validText))
-                    ? _sendText
-                    : null,
+                onPressed: _canSend ? _sendText : null,
                 icon: _chat.sending
                     ? const SizedBox(
                         width: 20,
@@ -1290,8 +1907,22 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             spacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('${_text.text.runes.length}/4000 characters'),
-              if (_chat.pending != null)
+              if (_desktopComposer && _chat.selected?.canSend == true)
+                Text(
+                  'Enter to send · Shift + Enter for a new line',
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: JobMateTheme.body),
+                ),
+              if (_text.text.runes.length >= 3800)
+                Text(
+                  '${_text.text.runes.length}/4000',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: _text.text.runes.length > 4000
+                        ? JobMateTheme.error
+                        : JobMateTheme.body,
+                  ),
+                ),
+              if (_chat.canRecoverPending)
                 OutlinedButton(
                   onPressed: _chat.sending || _attachment != null || _picking
                       ? null
@@ -1315,7 +1946,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _chat.setVisible(visible);
     });
-    if (widget.embedded) return _thread();
+    if (widget.embedded) return _thread(compact: true);
     return AppWorkspace(
       title: 'Messages',
       path: widget.conversationId == null
@@ -1341,17 +1972,6 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           icon: const Icon(Icons.refresh),
         ),
       ],
-      loadingLabel:
-          _chat.conversations.isEmpty &&
-              (_chat.loadingList ||
-                  (widget.conversationId != null &&
-                      _chat.loadingThread &&
-                      _chat.messages.isEmpty))
-          ? 'Loading messages'
-          : null,
-      loadingLeading: kIsWeb && widget.conversationId != null
-          ? TextButton(onPressed: _back, child: const Text('Conversations'))
-          : null,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
@@ -1375,24 +1995,18 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           Expanded(
                             child: widget.conversationId == null
                                 ? _emptyThread()
-                                : _thread(),
+                                : _thread(compact: false),
                           ),
                         ],
                       )
                     : widget.conversationId == null
                     ? _list()
-                    : _thread(),
+                    : _thread(compact: true),
               ),
             ),
           );
-          final minimumHeight = MediaQuery.textScalerOf(context).scale(
-            440 +
-                (_attachment != null ? 150 : 0) +
-                (_files?.hasIdentity == true ? 260 : 0) +
-                (_files?.hasIdentity != true && _attachment == null
-                    ? _recoverable.length * 56
-                    : 0),
-          );
+          final minimumHeight = MediaQuery.textScalerOf(context)
+              .scale(widget.workforce ? 488 : 440);
           if (constraints.maxHeight < minimumHeight) {
             return SingleChildScrollView(
               child: SizedBox(
@@ -1407,6 +2021,21 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+class _GroupDiscoveryDot extends StatelessWidget {
+  const _GroupDiscoveryDot({super.key, this.showLabel = false});
+
+  final bool showLabel;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'New group invitation',
+    child: Badge(
+      backgroundColor: JobMateTheme.applicantNotification,
+      label: showLabel ? const Text('New') : null,
+    ),
+  );
 }
 
 String _readOnlyReason(String? reason) => switch (reason) {

@@ -58,6 +58,8 @@ abstract final class AppRoutes {
   static const workers = '/workers';
   static const messages = '/messages';
   static const employerMessages = '/employer-messages';
+  static const workforceMessages = '$messages/groups';
+  static const employerWorkforceMessages = '$employerMessages/groups';
   static const nearbyJobs = '/nearby-jobs';
   static const jobLocationDemo = '/job-location-demo';
   static const settings = '/settings';

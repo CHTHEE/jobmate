@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../shared/widgets/loading_feedback.dart';
@@ -15,108 +18,158 @@ class ChatAttachmentCard extends StatefulWidget {
     this.downloadFile = downloadChatFile,
     this.onImageDisplayed,
     this.foregroundColor,
+    this.accessRevision,
   });
   final ChatAttachment attachment;
   final ChatAttachmentGateway gateway;
   final Future<void> Function(Future<Uri> Function()) downloadFile;
   final VoidCallback? onImageDisplayed;
   final Color? foregroundColor;
+  final ValueListenable<int>? accessRevision;
   @override
   State<ChatAttachmentCard> createState() => _ChatAttachmentCardState();
 }
 
 class _ChatAttachmentCardState extends State<ChatAttachmentCard> {
   late final String? _actor = widget.gateway.actorId;
+  late final int? _revision = widget.accessRevision?.value;
   Future<Uri>? _thumbnail;
   String? _error;
   bool _opening = false;
   bool _imageReported = false;
+  bool get _authorized =>
+      mounted &&
+      _actor == widget.gateway.actorId &&
+      (_revision == null || _revision == widget.accessRevision?.value);
+
+  void _evict(Future<Uri>? request, {int? width}) {
+    if (request == null || widget.accessRevision == null) return;
+    unawaited(
+      request.then<void>((uri) async {
+        await ResizeImage.resizeIfNeeded(
+          width,
+          null,
+          NetworkImage(uri.toString()),
+        ).evict();
+      }, onError: (Object _) {}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _evict(_thumbnail, width: 600);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
     if (widget.attachment.isImage) {
-      _thumbnail = widget.gateway.download(widget.attachment);
+      _thumbnail = widget.gateway.download(widget.attachment, inline: true);
     }
   }
 
   Future<void> _preview() async {
-    if (_actor != widget.gateway.actorId) return;
+    if (!_authorized) return;
     // Reauthorize on every opening instead of reusing the thumbnail's URL.
-    final image = widget.gateway.download(widget.attachment);
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StreamBuilder<String?>(
-        stream: widget.gateway.accounts,
-        builder: (context, _) => Dialog(
-          child: SizedBox(
-            width: 960,
-            height: MediaQuery.sizeOf(context).height * .85,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 16, right: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.attachment.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Close image preview',
+    final image = widget.gateway.download(widget.attachment, inline: true);
+    final access = widget.accessRevision;
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StreamBuilder<String?>(
+          stream: widget.gateway.accounts,
+          builder: (context, _) => ListenableBuilder(
+            listenable: access ?? const AlwaysStoppedAnimation(0),
+            builder: (context, _) => access != null && !_authorized
+                ? AlertDialog(
+                    content: const Text('Image unavailable.'),
+                    actions: [
+                      TextButton(
                         onPressed: () => Navigator.of(dialogContext).pop(),
-                        icon: const Icon(Icons.close),
+                        child: const Text('Close'),
                       ),
                     ],
-                  ),
-                ),
-                Expanded(
-                  child: _actor != widget.gateway.actorId
-                      ? const Center(child: Text('Image unavailable.'))
-                      : FutureBuilder<Uri>(
-                          future: image,
-                          builder: (context, snapshot) {
-                            if (snapshot.hasError) {
-                              return const Center(
-                                child: Text(
-                                  'Image unavailable. Close and retry.',
-                                ),
-                              );
-                            }
-                            if (!snapshot.hasData) {
-                              return const LoadingStatus(
-                                label: 'Loading image',
-                              );
-                            }
-                            return Center(
-                              child: InteractiveViewer(
-                                minScale: 1,
-                                maxScale: 4,
-                                child: Image.network(
-                                  snapshot.data!.toString(),
-                                  fit: BoxFit.contain,
-                                  semanticLabel: widget.attachment.name,
-                                  errorBuilder: (_, _, _) => const Text(
-                                    'Image unavailable. Close and retry.',
+                  )
+                : Dialog(
+                    child: SizedBox(
+                      width: 960,
+                      height: MediaQuery.sizeOf(context).height * .85,
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(left: 16, right: 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    widget.attachment.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                              ),
-                            );
-                          },
-                        ),
-                ),
-              ],
-            ),
+                                IconButton(
+                                  tooltip: 'Close image preview',
+                                  onPressed: () =>
+                                      Navigator.of(dialogContext).pop(),
+                                  icon: const Icon(Icons.close),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: !_authorized
+                                ? const Center(
+                                    child: Text('Image unavailable.'),
+                                  )
+                                : FutureBuilder<Uri>(
+                                    future: image,
+                                    builder: (context, snapshot) {
+                                      if (!_authorized || snapshot.hasError) {
+                                        return const Center(
+                                          child: Text(
+                                            'Image unavailable. Close and retry.',
+                                          ),
+                                        );
+                                      }
+                                      if (!snapshot.hasData) {
+                                        return const LoadingStatus(
+                                          label: 'Loading image',
+                                        );
+                                      }
+                                      return Center(
+                                        child: InteractiveViewer(
+                                          minScale: 1,
+                                          maxScale: 4,
+                                          child: Image.network(
+                                            snapshot.data!.toString(),
+                                            fit: BoxFit.contain,
+                                            semanticLabel:
+                                                widget.attachment.name,
+                                            errorBuilder: (_, _, _) =>
+                                                const Text(
+                                                  'Image unavailable. Close and retry.',
+                                                ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
           ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (access != null) _evict(image);
+    }
   }
 
   Future<void> _open() async {
-    if (_opening || _actor != widget.gateway.actorId) return;
+    if (_opening || !_authorized) return;
     setState(() {
       _opening = true;
       _error = null;
@@ -124,7 +177,7 @@ class _ChatAttachmentCardState extends State<ChatAttachmentCard> {
     try {
       await widget.downloadFile(() async {
         final uri = await widget.gateway.download(widget.attachment);
-        if (!mounted || _actor != widget.gateway.actorId) {
+        if (!_authorized) {
           throw StateError('Account changed');
         }
         return uri;
@@ -153,7 +206,7 @@ class _ChatAttachmentCardState extends State<ChatAttachmentCard> {
               child: FutureBuilder<Uri>(
                 future: _thumbnail,
                 builder: (context, snapshot) {
-                  if (snapshot.hasData && _actor == widget.gateway.actorId) {
+                  if (snapshot.hasData && _authorized) {
                     return ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: ConstrainedBox(
@@ -169,8 +222,7 @@ class _ChatAttachmentCardState extends State<ChatAttachmentCard> {
                             if (frame != null && !_imageReported) {
                               _imageReported = true;
                               WidgetsBinding.instance.addPostFrameCallback((_) {
-                                if (mounted &&
-                                    _actor == widget.gateway.actorId) {
+                                if (_authorized) {
                                   widget.onImageDisplayed?.call();
                                 }
                               });

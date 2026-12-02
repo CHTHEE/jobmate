@@ -9,6 +9,7 @@ GoRoute chatRoute(
   String path, {
   bool employer = false,
   bool administrator = false,
+  bool workforce = false,
 }) {
   final guards = <LocalKey, Future<bool> Function()>{};
   return GoRoute(
@@ -22,6 +23,7 @@ GoRoute chatRoute(
         guards: guards,
         employer: employer,
         administrator: administrator,
+        workforce: workforce,
         conversationId: state.pathParameters['conversationId'],
       ),
     ),
@@ -35,11 +37,12 @@ class _ChatRouteBody extends StatefulWidget {
     required this.guards,
     required this.employer,
     required this.administrator,
+    required this.workforce,
     this.conversationId,
   });
   final LocalKey routeKey;
   final Map<LocalKey, Future<bool> Function()> guards;
-  final bool employer, administrator;
+  final bool employer, administrator, workforce;
   final String? conversationId;
   @override
   State<_ChatRouteBody> createState() => _ChatRouteBodyState();
@@ -67,10 +70,12 @@ class _ChatRouteBodyState extends State<_ChatRouteBody> {
         : widget.employer
         ? 'employer'
         : 'job_seeker',
+    reuseFreshAccess: true,
     child: ChatPage(
       key: _page,
       employer: widget.employer,
       administrator: widget.administrator,
+      workforce: widget.workforce,
       conversationId: widget.conversationId,
     ),
   );

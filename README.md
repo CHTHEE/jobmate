@@ -2934,6 +2934,44 @@ Job Seeker acceptance after verifying Offered status.
 
 ### Chat backend and Flutter data layer
 
+Messages keeps loaded inboxes and threads visible during background reconciliation,
+including authorized empty states. Groups recheck authorization every 15 seconds
+while visible and clear protected content on a confirmed denial.
+Private and Groups conversation URLs stay inside the Messages workspace. The
+Web shell can reuse a fresh account check while the thread loads and checks access.
+Inbox switches keep the tabs and search visible while the list loads. Opening a
+thread can reuse a fresh account-scoped inbox page and still checks thread access.
+Desktop and desktop browsers use Enter to send and Shift + Enter for a new line.
+Android keeps a multiline keyboard and an explicit Send button. When Groups is
+enabled, the Private and Groups tabs show separate unread totals up to `99+`.
+The totals and sidebar dot share the same session-scoped background scans.
+Job Seekers also see a separate `New` indicator for newly observed workforce
+membership periods on Messages navigation, the Groups tab and the matching
+group. Opening that authorized thread clears its discovery indicator. The
+notification bell and history continue to serve Chat and other JobMate modules.
+An active send shows progress on the Send control. Recovery instructions and
+retry actions appear when a saved message still needs confirmation.
+
+Workforce group chat uses the default-enabled
+`JOBMATE_WORKFORCE_GROUP_CHAT` build flag. The existing Messages workspace adds
+an explicit Groups inbox when enabled. Employers can create text-only groups
+with hired part-time and full-time workers, with access limited to each
+worker's current group membership period. The separate Supabase candidate
+was installed and passed the reported hosted postflight and controlled-account
+smoke checks. The coordinated workforce enhancement adds timeline events, a
+scoped hired-worker projection, group information, creator-controlled settings
+and private group photos, plus archive and restore. Archived groups keep their
+history and prevent sending and membership changes on the server. The
+enhancement and follow-up passed the reported hosted postflight. The follow-up
+adds invitation notifications and guarded workforce group attachments. Saved
+photos appear in the group inbox, thread and details. The workspace bell and
+Notifications share a foreground feed and show unread notifications separately
+from chat. Group file writes require the default-enabled
+`JOBMATE_WORKFORCE_CHAT_ATTACHMENTS` client flag and separate database and Edge
+activation. The operator confirmed hosted cleanup and group PDF and image
+sending with attachment writes enabled.
+See [workforce group chat setup and release checks](docs/workforce_group_chat.md).
+
 Chat backend is permanently deployed, with CH-confirmed prospective catalogue
 integrity verification. The typed five-RPC Chat source/repository and persistent
 send retry storage are available in `lib/features/chat/`; authenticated runtime

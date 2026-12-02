@@ -7,6 +7,7 @@ import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'notifications_repository.dart';
+import 'notifications_feed.dart';
 
 String notificationLocalTime(BuildContext context, DateTime timestamp) {
   final local = timestamp.toLocal();
@@ -50,22 +51,14 @@ class NotificationsPage extends StatefulWidget {
   State<NotificationsPage> createState() => _NotificationsPageState();
 }
 
-class _NotificationsPageState extends State<NotificationsPage>
-    with WidgetsBindingObserver {
-  late final repo = NotificationsRepository(
-    widget.source ?? SupabaseNotificationsSource(Supabase.instance.client),
-  );
+class _NotificationsPageState extends State<NotificationsPage> {
+  late final _feed = widget.source == null
+      ? NotificationsFeed.acquire(Supabase.instance.client)
+      : NotificationsFeed(widget.source!);
+  NotificationsRepository get repo => _feed.repository;
   Listenable? routerChanges;
   bool wasCurrent = true;
   bool unreadOnly = false;
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) repo.load();
-    });
-  }
 
   @override
   void didChangeDependencies() {
@@ -83,24 +76,15 @@ class _NotificationsPageState extends State<NotificationsPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final current = ModalRoute.of(context)?.isCurrent ?? true;
-      if (current && !wasCurrent) repo.load();
+      if (current && !wasCurrent) _feed.refresh();
       wasCurrent = current;
     });
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        (ModalRoute.of(context)?.isCurrent ?? true)) {
-      repo.load();
-    }
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     routerChanges?.removeListener(routeChanged);
-    repo.dispose();
+    _feed.release();
     super.dispose();
   }
 

@@ -50,6 +50,143 @@ void main() {
     );
     await Future<void>.delayed(Duration.zero);
   });
+
+  testWidgets(
+    'desktop Enter sends once, Shift+Enter edits, and IME can commit',
+    (tester) async {
+      pageOwns = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(controller: ui, conversationId: chatConversation),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.labelText == 'Message',
+      );
+      await tester.enterText(field, '   ');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(source.sends, isEmpty);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '候補',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(source.sends, isEmpty);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'First',
+          selection: TextSelection.collapsed(offset: 5),
+        ),
+      );
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(ui.draft, 'First\n');
+      expect(source.sends, isEmpty);
+      final receipt = Completer<Object?>();
+      source.onSend = (_) => receipt.future;
+      await tester.pump();
+      final composerPosition = tester.getTopLeft(field);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(ui.pending, isNotNull);
+      expect(ui.recoveryCount, 0);
+      expect(find.byTooltip('Sending message'), findsOneWidget);
+      expect(find.textContaining('awaiting confirmation'), findsNothing);
+      expect(find.text('Retry saved message'), findsNothing);
+      expect(tester.getTopLeft(field), composerPosition);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(source.sends, hasLength(1));
+      expect(source.sends.single.body, 'First\n');
+      receipt.complete([source.commit(source.sends.single)]);
+      await tester.pumpAndSettle();
+      expect(ui.draft, isEmpty);
+      expect(ui.pending, isNull);
+      expect(find.byTooltip('Sending message'), findsNothing);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, true);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  for (final timeout in [false, true]) {
+    testWidgets(
+      'saved send recovery is visible after ${timeout ? 'a timeout and reopening' : 'failure'}',
+      (tester) async {
+        await ui.start(chatConversation);
+        ui.setDraft('Saved reply');
+        source.onSend = (request) async {
+          if (!timeout) throw StateError('Failed before confirmation');
+          source.commit(request);
+          throw TimeoutException('Confirmation lost');
+        };
+        await ui.send();
+        final original = ui.pending!;
+        if (timeout) {
+          ui.dispose();
+          ui = fixtureChatUi(source: source, storage: storage, feed: feed);
+        }
+        source.onSend = null;
+        pageOwns = true;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ChatPage(controller: ui, conversationId: chatConversation),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(source.sends, hasLength(1));
+        expect(
+          find.textContaining('Saved send awaiting confirmation'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Retry saved message'));
+        await tester.pumpAndSettle();
+        expect(source.sends.last.requestId, original.requestId);
+        expect(source.sends.last.body, original.body);
+        expect(source.commits, hasLength(1));
+        expect(ui.pending, isNull);
+        expect(find.text('Retry saved message'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets('Android composes multiline and uses the explicit send button', (
+    tester,
+  ) async {
+    pageOwns = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatPage(controller: ui, conversationId: chatConversation),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Message',
+    );
+    await tester.enterText(field, 'One\nTwo');
+    expect(
+      tester.widget<TextField>(field).textInputAction,
+      TextInputAction.newline,
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.newline);
+    await tester.pump();
+    expect(source.sends, isEmpty);
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(source.sends.single.body, 'One\nTwo');
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, variant: const TargetPlatformVariant({TargetPlatform.android}));
   test('read cursor skips own messages, hidden requests and repeated incoming targets', () async {
     await ui.start(chatConversation);
     await ui.markRead(
@@ -267,6 +404,37 @@ void main() {
       expect(ui.conversations.length, 65);
       expect(ui.conversations.map((row) => row.id).toSet().length, 65);
       expect(ui.nextConversation, isNull);
+      await ui.refresh(background: true);
+      expect(ui.conversations.length, 65);
+    },
+  );
+  testWidgets(
+    'Private empty inbox and search stay mounted during realtime refresh',
+    (tester) async {
+      source.inbox = [];
+      pageOwns = true;
+      await tester.pumpWidget(MaterialApp(home: ChatPage(controller: ui)));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'No conversations yet. Open an application and choose Message.',
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byType(TextField), 'search stays');
+      final held = Completer<Object?>();
+      source.hold = held;
+      feed.callback!();
+      await tester.pump();
+      expect(find.text('Loading messages'), findsNothing);
+      expect(find.text('Loading conversations'), findsNothing);
+      expect(find.text('No matching conversations.'), findsOneWidget);
+      expect(find.text('search stays'), findsOneWidget);
+      source.hold = null;
+      held.complete([]);
+      await tester.pumpAndSettle();
+      expect(find.text('search stays'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
   test('history paging and event reconciliation deduplicate, retain oldest cursor and repair large gaps', () async {
@@ -361,6 +529,7 @@ void main() {
     final oldEvent = feed.callback!;
     source.hold = Completer<Object?>();
     final load = ui.loadConversations();
+    await Future<void>.delayed(Duration.zero);
     source.changeAccount(chatOther);
     source.changeAccount(chatActor);
     source.hold!.complete([conversationRow()]);

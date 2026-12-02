@@ -4,6 +4,10 @@ const chatAttachmentsEnabled = bool.fromEnvironment(
   'JOBMATE_CHAT_BASIC_ATTACHMENTS',
   defaultValue: true,
 );
+const workforceChatAttachmentsEnabled = bool.fromEnvironment(
+  'JOBMATE_WORKFORCE_CHAT_ATTACHMENTS',
+  defaultValue: true,
+);
 
 class ChatAttachment {
   ChatAttachment.fromRow(Map<String, dynamic> row)

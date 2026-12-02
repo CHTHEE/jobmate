@@ -15,8 +15,11 @@ abstract class ChatPendingStore {
 /// Dedicated project/account keys never read or overwrite Auth/PKCE keys.
 /// Local draft text is not encrypted; never log it or automatically replay it.
 class LocalChatPendingStore implements ChatPendingStore {
-  LocalChatPendingStore({required this.storage, required String projectUrl})
-    : _project = Uri.parse(projectUrl).origin {
+  LocalChatPendingStore({
+    required this.storage,
+    required String projectUrl,
+    this.workforce = false,
+  }) : _project = Uri.parse(projectUrl).origin {
     final uri = Uri.parse(projectUrl);
     if (!['https', 'http'].contains(uri.scheme) || uri.host.isEmpty) {
       throw ArgumentError('Use the existing public Supabase project URL.');
@@ -24,9 +27,10 @@ class LocalChatPendingStore implements ChatPendingStore {
   }
   final GotrueAsyncStorage storage;
   final String _project;
+  final bool workforce;
   Future<void> _tail = Future.value();
   String _key(String actor) =>
-      'jobmate.chat.pending.v1.${Uri.encodeComponent(_project)}.${chatUuid(actor)}';
+      'jobmate.${workforce ? 'workforce-' : ''}chat.pending.v1.${Uri.encodeComponent(_project)}.${chatUuid(actor)}';
 
   Future<T> _serial<T>(Future<T> Function() action) {
     final result = Completer<T>();
@@ -54,6 +58,7 @@ class LocalChatPendingStore implements ChatPendingStore {
     if (records.any(
       (row) =>
           row.actorId != chatUuid(actor) ||
+          workforce != (row.periodId != null) ||
           !requests.add(row.requestId) ||
           !conversations.add(row.conversationId),
     )) {
@@ -86,7 +91,7 @@ class LocalChatPendingStore implements ChatPendingStore {
         final existing = rows
             .where((row) => row.conversationId == candidate.conversationId)
             .firstOrNull;
-        if (existing != null) {
+        if (existing != null && existing.periodId == candidate.periodId) {
           if (existing.body != candidate.body) {
             throw StateError(
               'Resolve the saved message before sending different content.',
@@ -97,7 +102,11 @@ class LocalChatPendingStore implements ChatPendingStore {
         if (rows.any((row) => row.requestId == candidate.requestId)) {
           throw StateError('Chat request identity is already in use.');
         }
-        await _save(candidate.actorId, [...rows, candidate]);
+        await _save(candidate.actorId, [
+          for (final row in rows)
+            if (row.conversationId != candidate.conversationId) row,
+          candidate,
+        ]);
         return candidate;
       });
 
@@ -109,7 +118,8 @@ class LocalChatPendingStore implements ChatPendingStore {
         .firstOrNull;
     if (existing != null &&
         (existing.body != confirmed.body ||
-            existing.conversationId != confirmed.conversationId)) {
+            existing.conversationId != confirmed.conversationId ||
+            existing.periodId != confirmed.periodId)) {
       throw StateError('Chat request identity changed.');
     }
     await _save(

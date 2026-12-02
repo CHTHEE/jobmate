@@ -23,14 +23,19 @@ abstract class ChatAttachmentGateway {
   Future<void> chunk(String id, int index, Uint8List bytes);
   Future<ChatAttachment> validate(String id);
   Future<ChatMessage> send(String id);
-  Future<Uri> download(ChatAttachment attachment);
+  Future<Uri> download(ChatAttachment attachment, {bool inline = false});
   void cancelTransfers();
 }
 
 class SupabaseChatAttachmentGateway implements ChatAttachmentGateway {
-  SupabaseChatAttachmentGateway(this.client, {required this.enabled});
+  SupabaseChatAttachmentGateway(
+    this.client, {
+    required this.enabled,
+    this.workforce = false,
+  });
   final SupabaseClient client;
   final bool enabled;
+  final bool workforce;
   Completer<void>? _abort;
   @override
   void cancelTransfers() {
@@ -64,7 +69,7 @@ class SupabaseChatAttachmentGateway implements ChatAttachmentGateway {
     final abort = Completer<void>();
     _abort = abort;
     final result = await client.functions.invoke(
-      'chat-basic-attachments',
+      workforce ? 'workforce-chat-attachments' : 'chat-basic-attachments',
       queryParameters: {'op': op},
       abortSignal: abort.future,
       body: bytes ?? <String, Object?>{},
@@ -89,31 +94,42 @@ class SupabaseChatAttachmentGateway implements ChatAttachmentGateway {
     String? caption,
   ) async => ChatAttachment.fromRow(
     chatRow(
-      await _rpc('reserve_chat_attachment_basic_v1', {
-        'p_conversation_id': chatUuid(conversation),
-        'p_client_request_id': chatUuid(request),
-        'p_attachment_id': chatUuid(id),
-        'p_original_name': file.name,
-        'p_mime_type': file.mimeType,
-        'p_size_bytes': file.bytes.length,
-        'p_sha256': file.digest,
-        'p_caption': caption,
-      }),
+      await _rpc(
+        workforce
+            ? 'reserve_workforce_attachment_v1'
+            : 'reserve_chat_attachment_basic_v1',
+        {
+          'p_conversation_id': chatUuid(conversation),
+          'p_client_request_id': chatUuid(request),
+          'p_attachment_id': chatUuid(id),
+          'p_original_name': file.name,
+          'p_mime_type': file.mimeType,
+          'p_size_bytes': file.bytes.length,
+          'p_sha256': file.digest,
+          'p_caption': caption,
+        },
+      ),
     ),
   );
   @override
   Future<ChatAttachment> status(String id) async => ChatAttachment.fromRow(
     chatRow(
-      await _rpc('get_chat_attachment_basic_v1', {
-        'p_attachment_id': chatUuid(id),
-      }),
+      await _rpc(
+        workforce
+            ? 'get_workforce_attachment_v1'
+            : 'get_chat_attachment_basic_v1',
+        {'p_attachment_id': chatUuid(id)},
+      ),
     ),
   );
   @override
   Future<List<ChatAttachment>> pending(String conversation) async => chatRows(
-    await _rpc('list_pending_chat_attachments_basic_v1', {
-      'p_conversation_id': chatUuid(conversation),
-    }),
+    await _rpc(
+      workforce
+          ? 'list_pending_workforce_attachments_v1'
+          : 'list_pending_chat_attachments_basic_v1',
+      {'p_conversation_id': chatUuid(conversation)},
+    ),
     8,
   ).map(ChatAttachment.fromRow).toList();
   @override
@@ -127,14 +143,17 @@ class SupabaseChatAttachmentGateway implements ChatAttachmentGateway {
   @override
   Future<ChatMessage> send(String id) async => ChatMessage.fromRow(
     chatRow(
-      await _rpc('send_chat_attachment_basic_v1', {
-        'p_attachment_id': chatUuid(id),
-      }),
+      await _rpc(
+        workforce
+            ? 'send_workforce_attachment_v1'
+            : 'send_chat_attachment_basic_v1',
+        {'p_attachment_id': chatUuid(id)},
+      ),
     ),
     sentResult: true,
   );
   @override
-  Future<Uri> download(ChatAttachment attachment) async {
+  Future<Uri> download(ChatAttachment attachment, {bool inline = false}) async {
     final actor = actorId;
     if (!enabled ||
         actor == null ||
@@ -144,11 +163,15 @@ class SupabaseChatAttachmentGateway implements ChatAttachmentGateway {
     }
     // RLS reauthorizes current participation; never accepts a caller-selected path.
     final url = await client.storage
-        .from('jobmate-chat-basic-files')
+        .from(
+          workforce
+              ? 'jobmate-workforce-chat-files'
+              : 'jobmate-chat-basic-files',
+        )
         .createSignedUrl(
           attachment.path!,
           60,
-          download: DownloadBehavior.named(attachment.name),
+          download: inline ? null : DownloadBehavior.named(attachment.name),
         );
     if (actor != actorId) throw StateError('Account changed.');
     return Uri.parse(url);

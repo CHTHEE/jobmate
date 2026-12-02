@@ -74,12 +74,12 @@ class NotificationsRepository extends ChangeNotifier {
   late final StreamSubscription<String?> _subscription;
   String? _actor;
   int _generation = 0, _request = 0;
+  int? _inFlight;
   bool _disposed = false;
   bool loading = true;
   String? error;
   final List<JobMateNotification> _rows = [];
   final Set<String> _marking = {};
-  Future<void>? _pendingLoad;
   int get sessionGeneration => _generation;
   bool currentSession(int generation) =>
       !_disposed &&
@@ -92,7 +92,7 @@ class NotificationsRepository extends ChangeNotifier {
   void _reset() {
     ++_generation;
     ++_request;
-    _pendingLoad = null;
+    _inFlight = null;
     _actor = source.userId;
     _rows.clear();
     _marking.clear();
@@ -101,36 +101,29 @@ class NotificationsRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> load() async {
+  bool get hasUnread => notifications.any((item) => !item.read);
+
+  Future<void> load({bool background = false}) async {
     if (_disposed) return;
     if (source.userId != _actor) _reset();
-    final pending = _pendingLoad;
-    if (pending != null) return pending;
+    if (background && (_inFlight != null || _actor == null)) return;
     final generation = _generation, request = ++_request;
-    final actor = _actor;
-    final completion = Completer<void>();
-    final read = completion.future;
-    _pendingLoad = read;
-    completion.complete(
-      _load(generation, request, actor).whenComplete(() {
-        if (identical(_pendingLoad, read)) _pendingLoad = null;
-      }),
-    );
-    return read;
-  }
-
-  Future<void> _load(int generation, int request, String? actor) async {
-    loading = true;
-    error = null;
-    notifyListeners();
+    _inFlight = request;
+    if (!background) {
+      _rows.clear();
+      loading = true;
+      error = null;
+      notifyListeners();
+    }
     try {
-      if (actor == null) throw StateError('Sign in to view notifications.');
+      if (_actor == null) throw StateError('Sign in to view notifications.');
       final rows = await source.list();
       if (!currentSession(generation) || request != _request) return;
       final notifications = rows.take(50).map(JobMateNotification.new).toList();
       _rows
         ..clear()
         ..addAll(notifications);
+      error = null;
     } catch (failure) {
       if (_disposed ||
           generation != _generation ||
@@ -138,11 +131,15 @@ class NotificationsRepository extends ChangeNotifier {
           request != _request) {
         return;
       }
-      error = failure is StateError
-          ? failure.message.toString()
-          : notificationError(failure, marking: false);
-      if (failure is StateError || workspaceAccessDenied(failure)) {
-        _rows.clear();
+      final denied =
+          failure is StateError ||
+          workspaceAccessDenied(failure) ||
+          _notificationAccountDenied(failure);
+      if (denied) _rows.clear();
+      if (!background || denied || _rows.isEmpty) {
+        error = failure is StateError
+            ? failure.message.toString()
+            : notificationError(failure, marking: false);
       }
     } finally {
       if (!_disposed &&
@@ -150,6 +147,7 @@ class NotificationsRepository extends ChangeNotifier {
           request == _request &&
           source.userId == _actor) {
         loading = false;
+        _inFlight = null;
         notifyListeners();
       }
     }
@@ -168,7 +166,6 @@ class NotificationsRepository extends ChangeNotifier {
     try {
       final found = await source.markRead(id);
       if (!currentSession(generation)) return null;
-      _pendingLoad = null;
       await load();
       if (!currentSession(generation)) return null;
       return found ? null : 'This notification is unavailable.';
@@ -196,14 +193,24 @@ class NotificationsRepository extends ChangeNotifier {
 }
 
 String notificationError(Object failure, {required bool marking}) {
-  if (failure is AuthException ||
-      failure is PostgrestException && failure.code == 'PGRST301') {
+  if (_notificationSessionExpired(failure)) {
     return 'Your session has expired. Sign in again.';
   }
-  if (failure is PostgrestException && failure.code == '42501') {
+  if (_notificationAccountDenied(failure)) {
     return 'Notification access is denied. Check that your account is active.';
   }
   return marking
       ? 'Unable to mark this notification as read. Please retry.'
       : 'Unable to load notifications. Please retry.';
 }
+
+bool _notificationSessionExpired(Object failure) =>
+    failure is AuthException ||
+    failure is PostgrestException &&
+        const {'PGRST301', 'PGRST302', 'PGRST303'}.contains(failure.code);
+
+bool _notificationAccountDenied(Object failure) =>
+    failure is PostgrestException &&
+    (failure.code == '42501' ||
+        failure.code == 'P0001' &&
+            failure.message == 'An active account is required.');

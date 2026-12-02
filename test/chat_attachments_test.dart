@@ -12,6 +12,9 @@ import 'package:jobmate/features/chat/chat_attachment_card.dart';
 import 'package:jobmate/features/chat/chat_models.dart';
 import 'package:jobmate/features/chat/chat_file_digest.dart';
 import 'package:jobmate/features/chat/chat_page.dart';
+import 'package:jobmate/features/chat/chat_repository.dart';
+import 'package:jobmate/features/chat/chat_ui_controller.dart';
+import 'package:jobmate/features/chat/workforce_chat_source.dart';
 
 import 'fixtures/chat_ui.dart';
 
@@ -27,7 +30,9 @@ class FakeAttachments implements ChatAttachmentGateway {
   bool lostValidationReply = false;
   int validations = 0;
   int downloads = 0;
+  final downloadModes = <bool>[];
   void Function()? onChunk;
+  Completer<void>? holdChunk;
   @override
   void cancelTransfers() {
     aborts++;
@@ -70,6 +75,7 @@ class FakeAttachments implements ChatAttachmentGateway {
   Future<void> chunk(String id, int index, Uint8List bytes) async {
     chunks++;
     onChunk?.call();
+    await holdChunk?.future;
   }
 
   @override
@@ -110,8 +116,9 @@ class FakeAttachments implements ChatAttachmentGateway {
   }
 
   @override
-  Future<Uri> download(ChatAttachment attachment) async {
+  Future<Uri> download(ChatAttachment attachment, {bool inline = false}) async {
     downloads++;
+    downloadModes.add(inline);
     return Uri.parse('https://example.invalid/private-test-only');
   }
 }
@@ -121,6 +128,123 @@ ChatAttachmentDraft draft({int length = 10}) => ChatAttachmentDraft.select(
   Uint8List(length)..setAll(0, [37, 80, 68, 70, 45]),
 );
 void main() {
+  testWidgets('group upload progress keeps the conversation header in place', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 730);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final source = _AttachmentThread();
+    final gateway = FakeAttachments()..holdChunk = Completer<void>();
+    final files = ChatAttachmentsController(gateway);
+    final ui = ChatUiController(
+      repository: ChatRepository(
+        source: source,
+        workforce: true,
+        pendingStore: ChatFixturePendingStore(ChatFixtureStorage()),
+      ),
+    );
+    addTearDown(source.accounts.close);
+    addTearDown(gateway.changes.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatPage(
+          controller: ui,
+          workforce: true,
+          conversationId: chatConversation,
+          attachments: files,
+          pickAttachment: () async =>
+              XFile.fromData(draft().bytes, name: 'a.pdf', path: 'a.pdf'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Attach file'));
+    await tester.pumpAndSettle();
+    final header = find.byKey(const ValueKey('chat-thread-header'));
+    final before = tester.getTopLeft(header);
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+    expect(files.busy, isTrue);
+    expect(find.text('Cancel transfer'), findsOneWidget);
+    expect(tester.getTopLeft(header), before);
+    gateway.holdChunk!.complete();
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(header), before);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'group composer clears selected files on archive and keeps historical downloads',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final source = _AttachmentThread();
+      final gateway = FakeAttachments();
+      final files = ChatAttachmentsController(gateway);
+      final ui = ChatUiController(
+        repository: ChatRepository(
+          source: source,
+          workforce: true,
+          pendingStore: ChatFixturePendingStore(ChatFixtureStorage()),
+        ),
+      );
+      addTearDown(source.accounts.close);
+      addTearDown(gateway.changes.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatPage(
+            controller: ui,
+            workforce: true,
+            conversationId: chatConversation,
+            attachments: files,
+            pickAttachment: () async =>
+                XFile.fromData(draft().bytes, name: 'a.pdf', path: 'a.pdf'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Attach file'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('a.pdf'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('Send'));
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(gateway.commits, 1);
+      source.history.insert(0, {
+        ...messageRow(3),
+        'message_id': chatId(77),
+        'sender_id': chatActor,
+        'body': 'Attachment: a.pdf',
+        'caption': null,
+        'attachment': {...gateway.row!},
+      });
+      await ui.refreshThread(background: true);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Download file'), findsOneWidget);
+      await tester.tap(find.byTooltip('Attach file'));
+      await tester.pumpAndSettle();
+      expect(files.file, isNotNull);
+      source.inbox = [
+        {
+          ...source.inbox.single,
+          'can_send': false,
+          'read_only_reason': 'group_archived',
+        },
+      ];
+      await ui.refreshThread(background: true);
+      await tester.pumpAndSettle();
+      expect(files.file, isNull);
+      expect(find.byTooltip('Attach file'), findsNothing);
+      expect(find.byTooltip('Send'), findsNothing);
+      expect(find.byTooltip('Download file'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   test('SHA-256 known vectors and padding boundary', () {
     expect(
       chatFileDigest(Uint8List(0)),
@@ -196,6 +320,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsOneWidget);
       expect(gateway.downloads, 2);
+      expect(gateway.downloadModes, [true, true]);
       expect(find.byType(InteractiveViewer), findsOneWidget);
       gateway.actorId = chatId(999);
       gateway.changes.add(gateway.actorId);
@@ -253,6 +378,7 @@ void main() {
       await tester.tap(find.byTooltip('Download file'));
       await tester.pumpAndSettle();
       expect(gateway.downloads, 1); // One gesture signs and dispatches once.
+      expect(gateway.downloadModes, [false]);
       expect(find.text('Prepare download'), findsNothing);
     });
   }
@@ -439,4 +565,28 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+}
+
+class _AttachmentThread extends ChatFixtureSource
+    implements WorkforceChatTransport {
+  _AttachmentThread() {
+    inbox = [
+      {...conversationRow(), 'group_name': 'Crew', 'membership_id': chatId(70)},
+    ];
+  }
+
+  @override
+  Future<Object?> messagesForPeriod(
+    String id,
+    String periodId,
+    int limit,
+    int? beforeSequence,
+  ) => messages(id, limit: limit, beforeSequence: beforeSequence);
+
+  @override
+  Future<Object?> markReadForPeriod(
+    String id,
+    String periodId,
+    String messageId,
+  ) => markRead(id, messageId);
 }

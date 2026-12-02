@@ -4,10 +4,89 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/notifications/notifications_page.dart';
+import 'package:jobmate/features/notifications/notifications_feed.dart';
 
 import 'fixtures/notifications_source.dart';
 
 void main() {
+  testWidgets(
+    'dashboard bell receives invitations and preserves non-chat notifications',
+    (tester) async {
+      final source = FakeNotificationsSource()..rows = [];
+      final feed = NotificationsFeed(source);
+      addTearDown(source.changes.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(
+              title: const Text('Dashboard'),
+              actions: [NotificationsBell(feed: feed)],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
+      source.rows = [
+        {
+          ...notificationRow(id: 'invite'),
+          'notification_type': 'workforce_chat_invitation',
+        },
+      ];
+      await tester.pump(const Duration(seconds: 15));
+      expect(source.lists, 2);
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+      source.rows = [
+        {
+          ...notificationRow(id: 'company'),
+          'notification_type': 'company_review',
+          'title': 'Company application approved',
+        },
+      ];
+      await tester.pump(const Duration(seconds: 15));
+      expect(source.lists, 3);
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
+      expect(feed.repository.notifications.single.type, 'company_review');
+      source.rows = [];
+      source.switchAccount('other-worker');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      feed.release();
+    },
+  );
+
+  testWidgets('open notifications show new workforce invitations silently', (
+    tester,
+  ) async {
+    final source = FakeNotificationsSource();
+    await tester.pumpWidget(
+      MaterialApp(home: NotificationsPage(source: source)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Application received'), findsOneWidget);
+    final pending = Completer<List<Map<String, dynamic>>>();
+    source.onList = () => pending.future;
+    await tester.pump(const Duration(seconds: 15));
+    expect(source.lists, 2);
+    expect(find.text('Application received'), findsOneWidget);
+    pending.complete([
+      {
+        ...notificationRow(id: 'invite'),
+        'notification_type': 'workforce_chat_invitation',
+        'title': 'Workforce group invitation',
+      },
+      notificationRow(),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('Workforce group invitation'), findsOneWidget);
+    expect(find.text('Application received'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 15));
+    expect(source.lists, 2);
+    await source.changes.close();
+  });
+
   testWidgets('embedded notifications filter unread without a page AppBar', (
     tester,
   ) async {

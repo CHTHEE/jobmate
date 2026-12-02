@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/notifications/notifications_page.dart';
+import '../../features/notifications/notifications_feed.dart';
 import '../../features/search/universal_search_page.dart';
 import '../navigation/app_routes.dart';
 import 'auth_style.dart';
@@ -160,7 +161,7 @@ class ResponsivePageAppBar extends StatelessWidget
                 : () => kIsWeb
                       ? showNotificationsPanel(context)
                       : context.push<void>(AppRoutes.notifications),
-            icon: const Icon(Icons.notifications_none_outlined),
+            icon: const NotificationsBell(),
           ),
         ],
         if (kIsWeb && showReturnAction && !dashboardLogo)

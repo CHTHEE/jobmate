@@ -108,6 +108,32 @@ void main() {
   });
 
   test(
+    'silent refresh coalesces and clears rows on confirmed denial',
+    () async {
+      await repo.load();
+      final pending = Completer<List<Map<String, dynamic>>>();
+      source.onList = () => pending.future;
+      final refresh = repo.load(background: true);
+      await repo.load(background: true);
+      expect(source.lists, 2);
+      expect(repo.loading, isFalse);
+      expect(repo.notifications, hasLength(1));
+      pending.completeError(Exception('transient connection failure'));
+      await refresh;
+      expect(repo.notifications, hasLength(1));
+      expect(repo.error, isNull);
+
+      source.onList = () async => throw const PostgrestException(
+        code: 'P0001',
+        message: 'An active account is required.',
+      );
+      await repo.load(background: true);
+      expect(repo.notifications, isEmpty);
+      expect(repo.error, contains('access is denied'));
+    },
+  );
+
+  test(
     'true refreshes without optimism and duplicate requests are blocked',
     () async {
       await repo.load();

@@ -23,11 +23,13 @@ class Module2Gate extends StatefulWidget {
     required this.child,
     this.checkAccess,
     this.workspacePath,
+    this.reuseFreshAccess = false,
   });
   final String role;
   final Widget child;
   final Future<bool> Function()? checkAccess;
   final String? workspacePath;
+  final bool reuseFreshAccess;
   @override
   State<Module2Gate> createState() => _Module2GateState();
 }
@@ -44,8 +46,14 @@ class _Module2GateState extends State<Module2Gate>
   void refreshOnReturn() {
     if (_checkingAccessInFlight) return;
     if (widget.checkAccess == null && WorkspaceSidebarHost.isHosted(context)) {
-      final recent = recentWorkspaceAccount(Supabase.instance.client);
-      if (recent?.role == widget.role && recent?.status == 'active') return;
+      final client = Supabase.instance.client;
+      final recent = recentWorkspaceAccount(client);
+      if (recent?.role == widget.role &&
+          recent?.status == 'active' &&
+          (!widget.reuseFreshAccess ||
+              client.auth.currentSession?.isExpired == false)) {
+        return;
+      }
     }
     setState(() {
       access = load();
@@ -63,8 +71,14 @@ class _Module2GateState extends State<Module2Gate>
     final checkAccess = widget.checkAccess;
     if (checkAccess != null) return checkAccess();
     final client = Supabase.instance.client;
-    final hosted = WorkspaceSidebarHost.isHosted(context);
-    if (hosted) {
+    final hosted =
+        WorkspaceSidebarHost.isHosted(context) ||
+        widget.reuseFreshAccess && WorkspaceBranch.isHosted(context);
+    final reuseFresh =
+        hosted &&
+        (!widget.reuseFreshAccess ||
+            client.auth.currentSession?.isExpired == false);
+    if (reuseFresh) {
       final recent = recentWorkspaceAccount(client);
       if (recent != null) {
         return SynchronousFuture(
@@ -72,7 +86,7 @@ class _Module2GateState extends State<Module2Gate>
         );
       }
     }
-    return verifyWorkspaceRole(client, widget.role, reuseFresh: hosted);
+    return verifyWorkspaceRole(client, widget.role, reuseFresh: reuseFresh);
   }
 
   Widget _checkingAccess(BuildContext context) {

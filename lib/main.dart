@@ -37,6 +37,7 @@ import 'features/work_attendance/work_attendance_routes.dart';
 import 'features/work_attendance/work_verification_routes.dart';
 import 'features/chat/chat_routes.dart';
 import 'features/chat/mediation_messages.dart';
+import 'features/chat/workforce_chat_source.dart';
 import 'features/chat/debug/chat_runtime_controller.dart';
 import 'features/chat/debug/chat_runtime_page.dart';
 import 'features/location/location_pages.dart';
@@ -102,7 +103,10 @@ Future<void> _initializeApp() async {
 }
 
 @visibleForTesting
-GoRouter createAppRouter({Listenable? refreshListenable}) {
+GoRouter createAppRouter({
+  Listenable? refreshListenable,
+  bool? webChromeForTesting,
+}) {
   configureAppNavigation();
   final buildRecommendations = createRecommendationsDestination(
     Supabase.instance.client,
@@ -390,6 +394,23 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
         ),
       ),
     ),
+    if (workforceGroupChatEnabled) ...[
+      chatRoute(AppRoutes.workforceMessages, workforce: true),
+      chatRoute(
+        '${AppRoutes.workforceMessages}/:conversationId',
+        workforce: true,
+      ),
+      chatRoute(
+        AppRoutes.employerWorkforceMessages,
+        workforce: true,
+        employer: true,
+      ),
+      chatRoute(
+        '${AppRoutes.employerWorkforceMessages}/:conversationId',
+        workforce: true,
+        employer: true,
+      ),
+    ],
     chatRoute(AppRoutes.messages),
     chatRoute('${AppRoutes.messages}/:conversationId'),
     chatRoute(AppRoutes.employerMessages, employer: true),
@@ -571,7 +592,11 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
   ];
   final workspaceRoutes = routes
       .whereType<GoRoute>()
-      .where((route) => _workspaceBranchPaths.contains(route.path))
+      .where(
+        (route) => _workspaceBranchPaths.contains(
+          _chatBranchPaths[route.path] ?? route.path,
+        ),
+      )
       .toList();
   final client = Supabase.instance.client;
   final memory = workspaceSession(client);
@@ -607,33 +632,36 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
     }
   }
 
-  final branches = workspaceRoutes
-      .map(
-        (route) => GoRoute(
-          path: route.path,
-          onExit: route.onExit,
-          redirect: route.redirect,
-          pageBuilder: (context, state) {
-            final page = route.pageBuilder!(context, state);
-            final content = switch (page) {
-              NoTransitionPage<void>(:final child) => child,
-              MaterialPage<void>(:final child) => child,
-              _ => null,
-            };
-            return content == null
-                ? page
-                : appPage(
-                    state,
-                    SessionWorkspacePage(
-                      memory: memory,
-                      path: route.path,
-                      child: content,
-                    ),
-                  );
-          },
-        ),
-      )
-      .toList();
+  final branches = <String, List<RouteBase>>{};
+  for (final route in workspaceRoutes) {
+    final branchPath = _chatBranchPaths[route.path] ?? route.path;
+    (branches[branchPath] ??= []).add(
+      GoRoute(
+        path: route.path,
+        onExit: route.onExit,
+        redirect: route.redirect,
+        pageBuilder: (context, state) {
+          final page = route.pageBuilder!(context, state);
+          final content = switch (page) {
+            NoTransitionPage<void>(:final child) => child,
+            MaterialPage<void>(:final child) => child,
+            _ => null,
+          };
+          return content == null
+              ? page
+              : appPage(
+                  state,
+                  SessionWorkspacePage(
+                    memory: memory,
+                    path: branchPath,
+                    child: content,
+                  ),
+                );
+        },
+      ),
+    );
+  }
+  final branchPaths = branches.keys.toList();
   return GoRouter(
     initialLocation: AppRoutes.home,
     refreshListenable: refreshListenable,
@@ -660,6 +688,7 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
           child: WorkspaceSidebarHost(
             memory: memory,
             path: state.uri.path,
+            webChromeForTesting: webChromeForTesting,
             accountLoader: (force) =>
                 loadWorkspaceAccount(client, reuseFresh: !force),
             prefetchDestination: prefetchDestination,
@@ -671,23 +700,33 @@ GoRouter createAppRouter({Listenable? refreshListenable}) {
               index: shell.currentIndex,
               animateContent: kIsWeb,
               liveOnly: {
-                for (var i = 0; i < branches.length; i++)
-                  if (!_retainedWorkspacePaths.contains(branches[i].path)) i,
+                for (var i = 0; i < branchPaths.length; i++)
+                  if (!_retainedWorkspacePaths.contains(branchPaths[i])) i,
               },
               transitionGroups: {
-                for (var i = 0; i < branches.length; i++)
-                  i: ?workspaceTransitionGroups[branches[i].path],
+                for (var i = 0; i < branchPaths.length; i++)
+                  i: ?workspaceTransitionGroups[branchPaths[i]],
               },
               children: children,
             ),
         branches: [
-          for (final route in branches) StatefulShellBranch(routes: [route]),
+          for (final routes in branches.values)
+            StatefulShellBranch(routes: routes),
         ],
       ),
       ...routes.where((route) => !workspaceRoutes.contains(route)),
     ],
   );
 }
+
+// Detail URLs share their inbox navigator and authenticated workspace chrome.
+const _chatBranchPaths = {
+  '${AppRoutes.messages}/:conversationId': AppRoutes.messages,
+  '${AppRoutes.employerMessages}/:conversationId': AppRoutes.employerMessages,
+  '${AppRoutes.workforceMessages}/:conversationId': AppRoutes.workforceMessages,
+  '${AppRoutes.employerWorkforceMessages}/:conversationId':
+      AppRoutes.employerWorkforceMessages,
+};
 
 // Other destinations keep their existing entry/exit lifecycle inside the shell.
 const _retainedWorkspacePaths = {
@@ -702,6 +741,10 @@ const _retainedWorkspacePaths = {
 };
 
 final _workspaceBranchPaths = {
+  if (workforceGroupChatEnabled) ...{
+    AppRoutes.workforceMessages,
+    AppRoutes.employerWorkforceMessages,
+  },
   for (final role in ['administrator', 'employer', 'job_seeker'])
     ...workspaceDestinations(role).values
         .expand((items) => items.map((item) => item.$1)),

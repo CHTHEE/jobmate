@@ -128,27 +128,37 @@ class ChatConversationCursor {
 }
 
 class ChatConversation {
-  ChatConversation.fromRow(Map<String, dynamic> row)
+  ChatConversation.fromRow(Map<String, dynamic> row, {bool workforce = false})
     : id = chatUuid(row['conversation_id']),
-      incidentId = row['kind'] == 'mediation'
+      incidentId = !workforce && row['kind'] == 'mediation'
           ? chatUuid(row['incident_id'])
           : null,
-      applicationId = row['kind'] == 'mediation'
+      applicationId = workforce || row['kind'] == 'mediation'
           ? null
           : chatUuid(row['application_id']),
-      jobId = row['kind'] == 'mediation' ? null : chatUuid(row['job_id']),
-      jobTitle = row['kind'] == 'mediation'
+      jobId = workforce || row['kind'] == 'mediation'
+          ? null
+          : chatUuid(row['job_id']),
+      _jobTitle = workforce
+          ? null
+          : row['kind'] == 'mediation'
           ? 'Dispute mediation'
           : chatText(row, 'job_title'),
-      companyName = row['kind'] == 'mediation'
+      companyName = !workforce && row['kind'] == 'mediation'
           ? ''
           : chatText(row, 'company_name'),
-      workerName = row['kind'] == 'mediation'
-          ? ''
+      _workerName = workforce || row['kind'] == 'mediation'
+          ? null
           : chatText(row, 'worker_name'),
-      archived = row['kind'] == 'mediation' && row['archived'] == true,
-      canArchive = row['kind'] == 'mediation' && row['can_archive'] == true,
-      participants = row['kind'] == 'mediation'
+      groupName = workforce ? chatText(row, 'group_name') : null,
+      periodId = workforce ? chatUuid(row['membership_id']) : null,
+      _mediationArchived =
+          !workforce && row['kind'] == 'mediation' && row['archived'] == true,
+      canArchive =
+          !workforce &&
+          row['kind'] == 'mediation' &&
+          row['can_archive'] == true,
+      participants = !workforce && row['kind'] == 'mediation'
           ? List.unmodifiable(
               chatRows(row['participants'], 100).map((person) {
                 final role = chatText(person, 'role');
@@ -161,7 +171,7 @@ class ChatConversation {
               }),
             )
           : const [],
-      applicationStatus = row['kind'] == 'mediation'
+      _status = workforce || row['kind'] == 'mediation'
           ? null
           : MyApplicationStatus.values.firstWhere(
               (s) => s.name == row['application_status'],
@@ -181,7 +191,7 @@ class ChatConversation {
       canSend = row['can_send'] is bool
           ? row['can_send'] as bool
           : throw const FormatException('Invalid Chat capability.') {
-    if ((row['kind'] != null && row['kind'] != 'mediation') ||
+    if ((row['kind'] != null && (workforce || row['kind'] != 'mediation')) ||
         (isMediation && (row['archived'] is! bool || archived && canSend)) ||
         !row.containsKey('last_message_at') ||
         canSend != (readOnlyReason == null) ||
@@ -192,19 +202,60 @@ class ChatConversation {
       throw const FormatException('Inconsistent Chat conversation.');
     }
   }
-  final String id, jobTitle, companyName, workerName;
-  final String? applicationId, jobId, incidentId;
-  final MyApplicationStatus? applicationStatus;
-  MyApplicationStatus get status => applicationStatus!;
+  final String id, companyName;
+  final String? applicationId,
+      jobId,
+      _jobTitle,
+      _workerName,
+      groupName,
+      periodId,
+      incidentId;
+  final MyApplicationStatus? _status;
+  MyApplicationStatus? get applicationStatus => _status;
+  MyApplicationStatus get status => _status!;
+  String get jobTitle => _jobTitle!;
+  String get workerName => isMediation ? '' : _workerName!;
   bool get isMediation => incidentId != null;
-  final bool archived, canArchive;
+  final bool _mediationArchived, canArchive;
   final List<({String name, String role})> participants;
   final DateTime createdAt, activityAt;
   final String? lastMessagePreview, readOnlyReason;
+  bool get archived => _mediationArchived || readOnlyReason == 'group_archived';
   final DateTime? lastMessageAt;
   final int lastSequence, unreadCount;
   final bool canSend;
   ChatConversationCursor get cursor => ChatConversationCursor(activityAt, id);
+}
+
+enum ChatMembershipEvent {
+  created,
+  added,
+  removed,
+  rejoined,
+  renamed,
+  descriptionUpdated,
+  descriptionRemoved,
+  photoUpdated,
+  photoRemoved,
+  archived,
+  restored;
+
+  bool get hasTarget => this == added || this == removed || this == rejoined;
+
+  static ChatMembershipEvent? fromRow(Object? value) {
+    if (value == null) return null;
+    for (final kind in values) {
+      final wireName = switch (kind) {
+        descriptionUpdated => 'description_updated',
+        descriptionRemoved => 'description_removed',
+        photoUpdated => 'photo_updated',
+        photoRemoved => 'photo_removed',
+        _ => kind.name,
+      };
+      if (wireName == value) return kind;
+    }
+    throw const FormatException('Invalid group event.');
+  }
 }
 
 class ChatMessage {
@@ -213,13 +264,31 @@ class ChatMessage {
       conversationId = chatUuid(row['conversation_id']),
       senderId = chatUuid(row['sender_id']),
       senderName = sentResult ? null : chatText(row, 'sender_name'),
-      body = chatText(row, 'body'),
+      event = ChatMembershipEvent.fromRow(row['event_kind']),
+      eventTarget = row['target_name'] == null
+          ? null
+          : chatText(row, 'target_name'),
+      eventDetail = row['event_detail'] == null
+          ? null
+          : chatText(row, 'event_detail'),
+      body = row['event_kind'] == null ? chatText(row, 'body') : '',
       attachment = row['attachment'] == null
           ? null
           : ChatAttachment.fromRow(chatRow(row['attachment'])),
       sentAt = chatTime(row['sent_at']),
       sequence = chatInteger(row['sequence'], minimum: 1) {
-    validateChatBody(body);
+    if (event == null) {
+      validateChatBody(body);
+      if (eventTarget != null || eventDetail != null) {
+        throw const FormatException('Unexpected event target.');
+      }
+    } else if (sentResult ||
+        attachment != null ||
+        row['body'] != null ||
+        event!.hasTarget != (eventTarget != null) ||
+        (event == ChatMembershipEvent.renamed) != (eventDetail != null)) {
+      throw const FormatException('Invalid group event payload.');
+    }
     if (attachment case final file?) {
       if (file.state != 'committed' ||
           !row.containsKey('caption') ||
@@ -235,6 +304,27 @@ class ChatMessage {
   final String id, conversationId, senderId, body;
   final String? senderName; // Send RPC has no sender_name column.
   final ChatAttachment? attachment;
+  final ChatMembershipEvent? event;
+  final String? eventTarget;
+  final String? eventDetail;
+  String get eventText => switch (event) {
+    ChatMembershipEvent.created => '$senderName created this group.',
+    ChatMembershipEvent.added => '$senderName added $eventTarget.',
+    ChatMembershipEvent.removed => '$senderName removed $eventTarget.',
+    ChatMembershipEvent.rejoined =>
+      '$senderName added $eventTarget back to the group.',
+    ChatMembershipEvent.renamed =>
+      '$senderName renamed the group to $eventDetail.',
+    ChatMembershipEvent.descriptionUpdated =>
+      '$senderName updated the group description.',
+    ChatMembershipEvent.descriptionRemoved =>
+      '$senderName removed the group description.',
+    ChatMembershipEvent.photoUpdated => '$senderName updated the group photo.',
+    ChatMembershipEvent.photoRemoved => '$senderName removed the group photo.',
+    ChatMembershipEvent.archived => '$senderName archived this group.',
+    ChatMembershipEvent.restored => '$senderName restored this group.',
+    null => throw StateError('Expected a membership event.'),
+  };
   final DateTime sentAt;
   final int sequence;
 }
@@ -259,23 +349,30 @@ class PendingChatSend {
     required String actorId,
     required String conversationId,
     required String requestId,
+    String? periodId,
     required this.body,
   }) : actorId = chatUuid(actorId),
        conversationId = chatUuid(conversationId),
-       requestId = chatUuid(requestId) {
+       requestId = chatUuid(requestId),
+       periodId = periodId == null ? null : chatUuid(periodId) {
     validateChatBody(body);
   }
   factory PendingChatSend.fromJson(Map<String, dynamic> row) => PendingChatSend(
     actorId: chatText(row, 'actor_id'),
     conversationId: chatText(row, 'conversation_id'),
     requestId: chatText(row, 'request_id'),
+    periodId: row['membership_id'] == null
+        ? null
+        : chatUuid(row['membership_id']),
     body: chatText(row, 'body'),
   );
   final String actorId, conversationId, requestId, body;
+  final String? periodId;
   Map<String, dynamic> toJson() => {
     'actor_id': actorId,
     'conversation_id': conversationId,
     'request_id': requestId,
+    if (periodId != null) 'membership_id': periodId,
     'body': body,
   };
 }

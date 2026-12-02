@@ -31,6 +31,8 @@ import 'job_postings_test.dart' show TestJobs, field;
 import 'work_attendance_repository_test.dart'
     show FakeSource, assignment, id, other;
 
+import 'fixtures/offline_realtime.dart';
+
 void _myAccountSectionTests() {
   group('My Account settings', () {
     var role = 'job_seeker';
@@ -49,7 +51,21 @@ void _myAccountSectionTests() {
           detectSessionInUri: false,
           localStorage: EmptyLocalStorage(),
         ),
+        realtimeClientOptions: offlineRealtimeOptions,
         httpClient: MockClient((request) async {
+          if (const {
+            '/rest/v1/rpc/list_my_chat_conversations',
+            '/rest/v1/rpc/list_jobmate_messages_v1',
+            '/rest/v1/rpc/list_my_workforce_chat_groups',
+            '/rest/v1/rpc/list_my_notifications',
+          }.contains(request.url.path)) {
+            return http.Response(
+              '[]',
+              200,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }
           if (request.url.path ==
               '/rest/v1/rpc/list_my_payment_recipient_methods_v1') {
             expect(role, 'job_seeker');
@@ -196,6 +212,8 @@ void _myAccountSectionTests() {
             expect(find.text('Could not load payment details.'), findsNothing);
           }
           expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 300));
         });
       }
     }
@@ -203,36 +221,46 @@ void _myAccountSectionTests() {
 }
 
 void main() {
-  testWidgets('Admin SnackBar fits inside the responsive workspace', (tester) async {
+  testWidgets('Admin SnackBar fits inside the responsive workspace', (
+    tester,
+  ) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
 
     for (final width in [1200.0, 400.0]) {
       tester.view.physicalSize = Size(width, 800);
-      await tester.pumpWidget(MaterialApp(
-        key: ValueKey(width),
-        home: AppWorkspace(
-          title: 'Admin queue',
-          path: AppRoutes.adminDisputes,
-          role: 'administrator',
-          navigationGroups: adminWorkspaceDestinations(null),
-          child: Builder(builder: (context) => Center(
-            child: TextButton(
-              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Trust reassessment complete.')),
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey(width),
+          home: AppWorkspace(
+            title: 'Admin queue',
+            path: AppRoutes.adminDisputes,
+            role: 'administrator',
+            navigationGroups: adminWorkspaceDestinations(null),
+            child: Builder(
+              builder: (context) => Center(
+                child: TextButton(
+                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Trust reassessment complete.'),
+                    ),
+                  ),
+                  child: const Text('Show notification'),
+                ),
               ),
-              child: const Text('Show notification'),
             ),
-          )),
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Show notification'));
       await tester.pumpAndSettle();
       final notification = find.text('Trust reassessment complete.');
       final sidebar = find.byKey(const ValueKey('workspace-sidebar'));
-      final sidebarEdge = kIsWeb && width == 1200 ? tester.getRect(sidebar).right : 0;
+      final sidebarEdge = kIsWeb && width == 1200
+          ? tester.getRect(sidebar).right
+          : 0;
       expect(tester.getRect(notification).left, greaterThan(sidebarEdge));
       expect(tester.getRect(notification).right, lessThan(width));
     }
