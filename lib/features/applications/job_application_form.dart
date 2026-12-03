@@ -1,12 +1,16 @@
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../profile/resume_repository.dart';
+import '../profile/resume_upload.dart';
+import '../profile/resume_widgets.dart';
 import 'job_application_repository.dart';
 import 'module2_repository.dart';
 import 'module2_widgets.dart';
@@ -19,12 +23,20 @@ class JobApplicationForm extends StatefulWidget {
     required this.gateway,
     this.onSubmitted,
     this.checkAvailability,
+    this.resumeGateway,
+    this.pickResume,
+    this.initialResumeId,
+    this.onVisitResume,
   });
   final BrowseJob job;
   final Module2Repository repository;
   final JobApplicationGateway gateway;
   final ValueChanged<String>? onSubmitted;
   final String? Function()? checkAvailability;
+  final ResumeGateway? resumeGateway;
+  final Future<XFile?> Function()? pickResume;
+  final String? initialResumeId;
+  final ValueChanged<String?>? onVisitResume;
   @override
   State<JobApplicationForm> createState() => _JobApplicationFormState();
 }
@@ -36,10 +48,27 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
     text: widget.repository.noteDraft(draftKey),
   );
   late final StreamSubscription<String?> subscription;
+  late final resumeGateway =
+      widget.resumeGateway ??
+      switch (widget.gateway) {
+        SupabaseJobApplicationGateway(:final resumes) => resumes,
+        _ => null,
+      };
+  final upload = ResumeUploadDraft();
   List<ResumeFile> resumes = [];
-  String? selectedResume, applicationId, error, resumeError;
+  late String? selectedResume = widget.initialResumeId;
+  String? applicationId, error, resumeError, uploadFeedback, pendingAttachment;
+  bool uploadFailed = false, confirmingClose = false;
   bool loading = true, busy = false, leaving = false, invalidSession = false;
-  bool get dirty => note.text.trim().isNotEmpty || selectedResume != null;
+  String? uploadActivity;
+  ({String name, int size})? savingDocument;
+  bool get locked => busy || leaving || uploadActivity != null;
+  bool get canSubmit =>
+      !locked && !loading && resumeError == null && upload.file == null;
+  bool get dirty =>
+      note.text.trim().isNotEmpty ||
+      selectedResume != null ||
+      upload.file != null;
   String? get unavailable => widget.checkAvailability == null
       ? widget.job.unavailable()
       : widget.checkAvailability!();
@@ -47,13 +76,16 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
   @override
   void initState() {
     super.initState();
-    subscription = widget.gateway.accountChanges.listen((_) => checkSession());
+    subscription = widget.gateway.accountChanges.listen(
+      (actor) => checkSession(reportedChange: actor != widget.gateway.actorId),
+    );
     loadResumes();
   }
 
-  bool checkSession() {
+  bool checkSession({bool reportedChange = false}) {
     if (!mounted || invalidSession) return false;
     try {
+      if (reportedChange) throw StateError('Application session changed.');
       widget.gateway.checkSession();
       return true;
     } catch (_) {
@@ -62,6 +94,11 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
       setState(() {
         invalidSession = true;
         selectedResume = null;
+        pendingAttachment = null;
+        upload.clear();
+        uploadActivity = null;
+        savingDocument = null;
+        uploadFeedback = null;
         resumes = [];
         applicationId = null;
         busy = false;
@@ -81,7 +118,20 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
     try {
       final files = await widget.gateway.listResumes();
       if (!checkSession()) return;
-      setState(() => resumes = files);
+      setState(() {
+        resumes = files;
+        final requested = pendingAttachment ?? selectedResume;
+        selectedResume = files.any((file) => file.id == requested)
+            ? requested
+            : null;
+        if (pendingAttachment != null) {
+          uploadFailed = selectedResume == null;
+          uploadFeedback = uploadFailed
+              ? 'Resume saved to My Resume. The new PDF is unavailable to attach.'
+              : 'Resume saved to My Resume and selected for this application.';
+        }
+        pendingAttachment = null;
+      });
     } catch (failure) {
       if (checkSession()) {
         setState(() => resumeError = jobApplicationError(failure));
@@ -91,12 +141,62 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
     }
   }
 
-  Future<void> submit() async {
-    if (busy ||
+  void checkUploadSession() {
+    if (!checkSession()) throw StateError('Application session ended.');
+    resumeGateway!.checkSession();
+  }
+
+  Future<void> editResume({required bool saving}) async {
+    final gateway = resumeGateway;
+    if (gateway == null ||
+        locked ||
         loading ||
-        applicationId != null ||
         resumeError != null ||
         !checkSession()) {
+      return;
+    }
+    final draft = upload.file;
+    if (saving ? draft == null : upload.retryRequired) return;
+    setState(() {
+      uploadActivity = saving ? 'Saving resume' : 'Reading PDF';
+      savingDocument = saving && draft != null
+          ? (name: draft.name, size: draft.bytes.length)
+          : null;
+      uploadFeedback = null;
+    });
+    try {
+      if (saving) {
+        final id = await upload.save(gateway, checkUploadSession);
+        checkUploadSession();
+        setState(() {
+          pendingAttachment = id;
+          uploadFailed = false;
+          uploadFeedback =
+              'Resume saved to My Resume. Checking the application attachment.';
+        });
+        await loadResumes();
+      } else {
+        await upload.choose(checkUploadSession, pickFile: widget.pickResume);
+      }
+    } catch (failure) {
+      if (checkSession()) {
+        setState(() {
+          uploadFailed = true;
+          uploadFeedback = resumeUploadError(failure, saving: saving);
+        });
+      }
+    } finally {
+      if (mounted && !invalidSession) {
+        setState(() {
+          uploadActivity = null;
+          savingDocument = null;
+        });
+      }
+    }
+  }
+
+  Future<void> submit() async {
+    if (!canSubmit || applicationId != null || !checkSession()) {
       return;
     }
     if (note.text.length > 1000) {
@@ -134,22 +234,26 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
   }
 
   void finish({String? route, bool keepDraft = false}) {
+    if (leaving) return;
     if (!keepDraft) widget.repository.clearNoteDraft(draftKey);
     setState(() => leaving = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context).pop(route);
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop(route);
+      }
     });
   }
 
   Future<void> close() async {
-    if (busy) return;
+    if (locked || confirmingClose) return;
     if (applicationId == null && dirty && !invalidSession) {
+      confirmingClose = true;
       final discard = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Discard application draft?'),
           content: const Text(
-            'Your cover note and resume selection have not been submitted.',
+            'Your cover note and resume selection will be discarded.',
           ),
           actions: [
             TextButton(
@@ -163,9 +267,212 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
           ],
         ),
       );
-      if (discard != true || !mounted || busy) return;
+      confirmingClose = false;
+      if (discard != true || !mounted || locked) return;
     }
     finish();
+  }
+
+  Widget resumeChangeButton({required bool replacing}) {
+    final action =
+        locked || loading || resumeError != null || upload.retryRequired
+        ? null
+        : () => editResume(saving: false);
+    if (replacing) {
+      return FilledButton.tonal(
+        onPressed: action,
+        child: const Text('Replace Resume'),
+      );
+    }
+    return FilledButton.tonalIcon(
+      onPressed: action,
+      icon: const Icon(Icons.upload_outlined),
+      label: const Text('Upload Resume'),
+    );
+  }
+
+  Widget selectedDocument(String name, int size) => ResumeDocumentCard.selected(
+    name: name,
+    size: size,
+    status: savingDocument != null
+        ? (loading ? 'Checking attachment' : 'Saving resume')
+        : uploadFeedback != null && uploadFailed
+        ? 'Upload needs attention'
+        : 'Ready to upload',
+    actions: [
+      FilledButton.tonal(
+        onPressed: locked ? null : () => editResume(saving: true),
+        child: ActionButtonLabel(
+          label: savingDocument != null
+              ? 'Saving PDF…'
+              : upload.retryRequired
+              ? 'Retry same resume'
+              : 'Save and attach',
+          loading: savingDocument != null,
+        ),
+      ),
+      if (!upload.retryRequired || savingDocument != null)
+        TextButton(
+          onPressed: locked
+              ? null
+              : () => setState(() {
+                  upload.clear();
+                  uploadFeedback = null;
+                }),
+          child: const Text('Cancel selection'),
+        ),
+    ],
+  );
+
+  List<Widget> resumeSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final current =
+        resumes.where((file) => file.id == selectedResume).firstOrNull ??
+        resumes.firstOrNull;
+    final selected = switch (upload.file) {
+      final file? => (name: file.name, size: file.bytes.length),
+      null => savingDocument,
+    };
+    return [
+      Text('Resume (Optional)', style: theme.textTheme.titleMedium),
+      const SizedBox(height: 8),
+      if (selected == null)
+        if (uploadActivity case final activity?)
+          LoadingStatus(label: activity)
+        else if (loading)
+          const LoadingStatus(label: 'Loading resume options'),
+      if (resumeError case final failure?) ...[
+        Semantics(
+          liveRegion: true,
+          child: Text('Unable to load resumes: $failure'),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: locked ? null : loadResumes,
+            child: const Text('Retry resumes'),
+          ),
+        ),
+      ] else if (selected != null)
+        selectedDocument(selected.name, selected.size)
+      else if (current != null) ...[
+        ResumeDocumentCard(
+          file: current,
+          actions: [
+            if (resumeGateway case final gateway?)
+              ViewPersonalResumeButton(
+                key: ValueKey(current.id),
+                file: current,
+                gateway: gateway,
+                checkSession: checkUploadSession,
+                enabled: !locked && !loading,
+              ),
+            if (resumeGateway != null) resumeChangeButton(replacing: true),
+          ],
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          key: ValueKey(selectedResume),
+          initialValue: selectedResume ?? '',
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Application attachment',
+          ),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('No resume')),
+            for (final resume in resumes)
+              DropdownMenuItem(
+                value: resume.id,
+                child: Text(resume.name, overflow: TextOverflow.ellipsis),
+              ),
+          ],
+          onChanged: locked || loading
+              ? null
+              : (value) => setState(() {
+                  selectedResume = value == '' ? null : value;
+                  uploadFeedback = null;
+                }),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          selectedResume == null
+              ? 'This application will be submitted without a resume.'
+              : 'The selected PDF will be attached to this application.',
+          style: theme.textTheme.bodySmall,
+        ),
+      ] else if (!loading)
+        WorkspaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const ResumeDocumentIcon(upload: true),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'No resume uploaded',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'A resume helps employers review your qualifications.',
+              ),
+              const SizedBox(height: 4),
+              const Text('You can submit this application without a resume.'),
+              if (resumeGateway != null) ...[
+                const SizedBox(height: 8),
+                resumeChangeButton(replacing: false),
+              ],
+            ],
+          ),
+        ),
+      if (resumeError == null &&
+          (!loading || current != null || selected != null)) ...[
+        const SizedBox(height: 8),
+        Text(resumeRequirements, style: theme.textTheme.bodySmall),
+        if (resumeGateway != null && selected == null)
+          Text(
+            'Uploading or replacing a PDF updates your saved resume in My Resume.',
+            style: theme.textTheme.bodySmall,
+          ),
+        if (selected == null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: locked || loading
+                  ? null
+                  : () {
+                      if (!checkSession()) return;
+                      widget.onVisitResume?.call(selectedResume);
+                      finish(
+                        route: AppRoutes.documentSubmission,
+                        keepDraft: true,
+                      );
+                    },
+              child: const Text('Visit My Resume'),
+            ),
+          ),
+      ],
+      if (uploadFeedback case final feedback? when savingDocument == null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              feedback,
+              style: TextStyle(
+                color: uploadFailed
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary,
+              ),
+            ),
+          ),
+        ),
+    ];
   }
 
   @override
@@ -179,12 +486,13 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
   Widget build(BuildContext context) => PopScope(
     canPop:
         leaving ||
-        (!busy && (applicationId != null || !dirty || invalidSession)),
+        (!locked && (applicationId != null || !dirty || invalidSession)),
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) close();
     },
     child: ModalBody(
-      onClose: busy ? null : close,
+      onClose: close,
+      closeEnabled: !locked,
       title: invalidSession
           ? 'Session changed'
           : applicationId != null
@@ -192,7 +500,7 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
           : 'Apply to ${widget.job.title}',
       actions: [
         TextButton(
-          onPressed: busy ? null : close,
+          onPressed: locked ? null : close,
           child: Text(
             applicationId != null || invalidSession ? 'Done' : 'Cancel',
           ),
@@ -204,10 +512,7 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
           )
         else if (!invalidSession)
           FilledButton(
-            onPressed:
-                busy || loading || resumeError != null || unavailable != null
-                ? null
-                : submit,
+            onPressed: !canSubmit || unavailable != null ? null : submit,
             child: ActionButtonLabel(
               label: busy ? 'Submitting…' : 'Submit application',
               loading: busy,
@@ -215,7 +520,11 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
           ),
       ],
       children: [
-        if (!invalidSession) Text(widget.job.company),
+        if (!invalidSession)
+          Text(
+            widget.job.company,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
         const SizedBox(height: 16),
         if (applicationId != null) ...[
           const Text(
@@ -223,60 +532,23 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
           ),
         ] else if (!invalidSession) ...[
           if (unavailable case final reason? when reason != error) Text(reason),
-          if (loading)
-            const LoadingStatus(label: 'Loading resume options')
-          else if (resumeError != null) ...[
-            Text('Unable to load resumes: $resumeError'),
-            TextButton(
-              onPressed: loadResumes,
-              child: const Text('Retry resumes'),
-            ),
-          ] else if (resumes.isEmpty) ...[
-            const Text(
-              'No uploaded resumes yet. You may apply without one or upload a PDF in My Resume.',
-            ),
-            TextButton(
-              onPressed: busy
-                  ? null
-                  : () => finish(
-                      route: AppRoutes.documentSubmission,
-                      keepDraft: true,
-                    ),
-              child: const Text('Visit My Resume'),
-            ),
-          ] else
-            DropdownButtonFormField<String>(
-              initialValue: selectedResume ?? '',
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Resume (optional)'),
-              items: [
-                const DropdownMenuItem(value: '', child: Text('No resume')),
-                for (final resume in resumes)
-                  DropdownMenuItem(
-                    value: resume.id,
-                    child: Text(resume.name, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: busy
-                  ? null
-                  : (value) => setState(
-                      () => selectedResume = value == '' ? null : value,
-                    ),
-            ),
-          const SizedBox(height: 20),
+          ...resumeSection(context),
+          const SizedBox(height: 12),
           TextField(
             controller: note,
-            enabled: !busy,
+            enabled: !busy && !leaving,
             maxLength: 1000,
-            minLines: 4,
-            maxLines: 8,
+            minLines: 3,
+            maxLines: 6,
             onChanged: (value) {
               if (!checkSession()) return;
               widget.repository.keepNoteDraft(draftKey, value);
               setState(() {});
             },
             decoration: const InputDecoration(
-              labelText: 'Cover note (optional)',
+              labelText: 'Cover Note (Optional)',
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+              hintText: 'Briefly introduce yourself and explain why you are interested in this position...',
               alignLabelWithHint: true,
             ),
           ),

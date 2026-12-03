@@ -1004,7 +1004,7 @@ Web should hide redundant AppBar back arrows where existing desktop navigation p
 
 Web sidebar destinations, including Personal Profile, Company Profile and My Job Postings, must not show redundant top-left AppBar back arrows. `AppWorkspace` disables inferred leading controls on both platforms: Web uses its sidebar/menu; native roots use bottom tabs/More, while focused details use explicit contextual Back. Direct routes retain a safe fallback. Existing job/payment guards remain in effect. Company form menu exits now confirm unsaved text, selected files and uncertain submissions; its native Back path also confirms. Browser refresh/tab closing are not guarded.
 
-Standalone Web pages that formerly showed a top-right Dashboard text button now show the JobMate logo in the top-left AppBar as a dashboard link. The Resume page also uses this logo instead of its former top-right My profile action. This logo checks the page's unsaved-input guard before leaving, including a selected PDF. Other specific exits, such as Close policy and Sign in, retain their action; native pages keep contextual Back. General page-reload icons were removed from headers. Contextual text actions such as Check for updates and error Retry remain, along with payment/logo review status refresh controls that check a specific server result.
+Standalone Web pages that formerly showed a top-right Dashboard text button now show the JobMate logo in the top-left AppBar as a dashboard link. My Resume has a contextual Back action on Web and Android and confirms before leaving with a selected PDF. Other specific exits, such as Close policy and Sign in, retain their action; native pages keep contextual Back. General page-reload icons were removed from headers. Contextual text actions such as Check for updates and error Retry remain, along with payment/logo review status refresh controls that check a specific server result.
 
 Inspect `main.dart`, `AppRoutes`, `AppWorkspace`, `MobileBackAction` and the affected screen before changing navigation. Reuse GoRouter and safe navigation patterns. Never call `Navigator.pop` blindly on a potentially initial or directly opened route: check whether it can pop and provide a safe route fallback where needed. The job form already has a list-route fallback after saving when it cannot return to the originating list.
 
@@ -1225,7 +1225,13 @@ remains unchanged. Live submission and extension runtime acceptance are pending.
 
 Success is shown only after the server returns an application ID. Server errors
 use user-facing messages, and account changes invalidate selections and pending responses.
-Visiting My Resume preserves the note and reopens Apply on return. Cancel/Back
+The Apply dialog lets an active Job Seeker save a PDF to My Resume and select it
+for the current application. Submitting without a resume remains available.
+Replacing a resume creates a new version. Earlier applications keep their
+original attachment IDs. Visiting My Resume preserves the note and selected
+attachment and reopens Apply with a fresh resume list on return. My Resume
+provides Back to the originating page, with Personal Profile as the fallback
+for a direct visit. Cancel/Back
 confirms before discarding input; unexpected disposal retains the account-scoped
 note until session reset. Browser refresh/tab closing do not retain drafts.
 **My Applications, Phase 2B:** the seeker list now calls the existing no-argument

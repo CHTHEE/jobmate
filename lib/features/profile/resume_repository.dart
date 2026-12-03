@@ -35,11 +35,13 @@ class ResumeUpload {
   final Uint8List bytes;
 }
 
+const maxResumeBytes = 5 * 1024 * 1024;
+
 void validateResume(String name, Uint8List bytes) {
   if (name.trim().isEmpty || name.runes.length > 255) {
     throw const FormatException('Use a filename of 1 to 255 characters.');
   }
-  if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) {
+  if (bytes.isEmpty || bytes.length > maxResumeBytes) {
     throw const FormatException('Choose a non-empty PDF of at most 5 MiB.');
   }
   // A basic header check, not a complete PDF parser or malware scan.
@@ -62,6 +64,8 @@ class SupabaseResumeGateway implements ResumeGateway {
   SupabaseResumeGateway(this.client) : actorId = client.auth.currentUser?.id;
   final SupabaseClient client;
   final String? actorId;
+  Stream<String?> get accountChanges =>
+      client.auth.onAuthStateChange.map((event) => event.session?.user.id);
 
   @override
   void checkSession() {

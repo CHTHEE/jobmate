@@ -13,7 +13,9 @@ import '../../shared/widgets/mobile_back_action.dart';
 import 'resume_page.dart';
 
 class DocumentSubmissionPage extends StatefulWidget {
-  const DocumentSubmissionPage({super.key});
+  const DocumentSubmissionPage({super.key, this.registerResumeExitGuard});
+
+  final ValueChanged<Future<bool> Function()?>? registerResumeExitGuard;
 
   @override
   State<DocumentSubmissionPage> createState() => _DocumentSubmissionPageState();
@@ -300,7 +302,7 @@ class _DocumentSubmissionPageState extends State<DocumentSubmissionPage> {
   @override
   Widget build(BuildContext context) {
     if (_role == 'job_seeker' && !_isLoading && _loadError == null) {
-      return const ResumePage();
+      return ResumePage(registerExitGuard: widget.registerResumeExitGuard);
     }
     return LoadingOverlay(
       isLoading: _isWorking,

@@ -13,72 +13,12 @@ import 'package:jobmate/features/profile/resume_page.dart';
 import 'package:jobmate/features/profile/resume_repository.dart';
 import 'package:jobmate/shared/widgets/app_workspace.dart';
 import 'package:jobmate/shared/widgets/loading_overlay.dart';
-import 'package:jobmate/shared/widgets/mobile_back_action.dart';
 
-Uint8List pdf() => Uint8List.fromList('%PDF-1.4 fixture'.codeUnits);
-XFile pdfFile(String name) => XFile.fromData(pdf(), name: name, path: name);
+import 'fixtures/personal_resume_gateway.dart';
+
 Uint8List png() => base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBz0AAAAASUVORK5CYII=',
 );
-
-class TestResumes implements ResumeGateway {
-  String role = 'job_seeker', status = 'active', verification = 'pending';
-  bool validSession = true, loseFirstResponse = false;
-  int uploads = 0;
-  final saves = <String>[];
-  final versions = <ResumeFile>[];
-  Completer<void>? pending;
-  Object? listError;
-  @override
-  void checkSession() {
-    if (!validSession) throw StateError('Account changed.');
-  }
-
-  @override
-  Future<Map<String, dynamic>> loadAccount() async => {
-    'role': role,
-    'status': status,
-    'verification_status': verification,
-  };
-  @override
-  Future<List<ResumeFile>> list() async {
-    if (listError != null) throw listError!;
-    return List.of(versions);
-  }
-
-  @override
-  Future<void> upload(ResumeUpload file) async {
-    checkSession();
-    uploads++;
-  }
-
-  @override
-  Future<void> save(ResumeUpload file) async {
-    saves.add(file.id);
-    if (pending != null) await pending!.future;
-    checkSession();
-    if (!versions.any((r) => r.id == file.id)) {
-      versions.insert(
-        0,
-        ResumeFile(
-          id: file.id,
-          path: 'own/${file.id}/document.pdf',
-          name: file.name,
-          size: file.bytes.length,
-          bucket: 'jobmate-resumes',
-          uploadedAt: DateTime.now(),
-        ),
-      );
-    }
-    if (loseFirstResponse && saves.length == 1) {
-      throw Exception('Lost response');
-    }
-  }
-
-  @override
-  Future<Uri> documentUrl(ResumeFile file) async =>
-      Uri.parse('https://example.com/own-resume');
-}
 
 class TestLogos implements CompanyLogoGateway {
   int uploads = 0;
@@ -126,9 +66,12 @@ class TestLogos implements CompanyLogoGateway {
   }
 }
 
-Future<void> chooseAndSave(WidgetTester tester) async {
-  await tester.ensureVisible(find.text('Choose PDF'));
-  await tester.tap(find.text('Choose PDF'));
+Future<void> chooseAndSave(
+  WidgetTester tester, {
+  String action = 'Choose PDF',
+}) async {
+  await tester.ensureVisible(find.text(action));
+  await tester.tap(find.text(action));
   await tester.pumpAndSettle();
   await tester.ensureVisible(find.text('Save resume'));
   await tester.tap(find.text('Save resume'));
@@ -158,15 +101,19 @@ void main() {
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     router.push('/resume');
     await tester.pumpAndSettle();
+    final heading = find.text('Upload your resume');
+    final choose = find.widgetWithText(FilledButton, 'Choose PDF');
+    expect(
+      tester.getCenter(heading).dx,
+      closeTo(tester.getCenter(choose).dx, 1),
+    );
+    expect(find.text('PDF only · Maximum 5 MB'), findsOneWidget);
+    expect(find.text('No administrator review is required.'), findsOneWidget);
     await tester.tap(find.text('Choose PDF'));
     await tester.pumpAndSettle();
-    final header = tester.widget<ResponsivePageAppBar>(
-      find.byType(ResponsivePageAppBar),
-    );
-    expect(header.returnLabel, 'Dashboard');
-    expect(header.hasUnsavedChanges!(), isTrue);
+    expect(find.byTooltip('Back'), findsOneWidget);
     expect(find.text('My profile'), findsNothing);
-    await tester.binding.handlePopRoute();
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.text('Leave this page?'), findsOneWidget);
     await tester.tap(find.text('Stay'));
@@ -178,6 +125,103 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Profile root'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'My Resume direct route falls back to Profile and shows saved metadata',
+    (tester) async {
+      final file = ResumeFile(
+        id: 'saved',
+        path: 'own/saved/document.pdf',
+        name: 'My actual CV.pdf',
+        size: 1536,
+        bucket: 'jobmate-resumes',
+        uploadedAt: DateTime(2026, 11, 20),
+      );
+      final gateway = TestResumes()..versions.add(file);
+      Uri? opened;
+      final router = GoRouter(
+        initialLocation: '/resume',
+        routes: [
+          GoRoute(
+            path: '/resume',
+            builder: (_, _) => ResumePage(
+              gateway: gateway,
+              openUrl: (url) async {
+                opened = url;
+                return true;
+              },
+            ),
+          ),
+          GoRoute(
+            path: '/profile',
+            builder: (_, _) => const Scaffold(body: Text('Profile root')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
+      expect(find.text('Current Resume'), findsOneWidget);
+      expect(find.text(file.name), findsOneWidget);
+      expect(find.text('1.5 KiB'), findsOneWidget);
+      expect(find.textContaining('Uploaded'), findsOneWidget);
+      await tester.tap(find.text('View PDF'));
+      await tester.pumpAndSettle();
+      expect(opened, Uri.parse('https://example.com/own-resume'));
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text('Profile root'), findsOneWidget);
+    },
+  );
+
+  testWidgets('My Resume stays within the responsive width matrix', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final gateway = TestResumes()
+      ..versions.add(
+        const ResumeFile(
+          id: 'long',
+          path: 'own/long/document.pdf',
+          name: 'Resume with a long filename for the presentation and application.pdf',
+          size: 40000,
+          bucket: 'jobmate-resumes',
+          uploadedAt: null,
+        ),
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: ResumePage(gateway: gateway),
+      ),
+    );
+    for (final width in [
+      320.0,
+      360.0,
+      390.0,
+      430.0,
+      599.0,
+      600.0,
+      768.0,
+      839.0,
+      840.0,
+      1024.0,
+      1280.0,
+      1440.0,
+      1920.0,
+    ]) {
+      tester.view.physicalSize = Size(width, width < 600 ? 550 : 900);
+      await tester.pumpAndSettle();
+      expect(find.text('Current Resume'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'Width $width');
+    }
   });
 
   test(
@@ -222,7 +266,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('previous.pdf'), findsOneWidget);
-        await chooseAndSave(tester);
+        await chooseAndSave(tester, action: 'Replace Resume');
         expect(gateway.versions.first.name, 'new.pdf');
         expect(gateway.versions.length, 2);
         expect(gateway.verification, status);
@@ -277,37 +321,39 @@ void main() {
     });
   }
 
-  testWidgets('Resume failure has no fake success and preserves selection', (
-    tester,
-  ) async {
-    final gateway = TestResumes()..pending = Completer<void>();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ResumePage(
-          gateway: gateway,
-          pickFile: () async => pdfFile('pending.pdf'),
+  testWidgets(
+    'Resume session loss clears the selection without showing success',
+    (tester) async {
+      final gateway = TestResumes()..pending = Completer<void>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ResumePage(
+            gateway: gateway,
+            pickFile: () async => pdfFile('pending.pdf'),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose PDF'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save resume'));
-    await tester.pump();
-    expect(
-      tester.widget<LoadingOverlay>(find.byType(LoadingOverlay)).isLoading,
-      isTrue,
-    );
-    gateway.validSession = false;
-    gateway.pending!.complete();
-    await tester.pumpAndSettle();
-    expect(gateway.versions, isEmpty);
-    expect(find.text('Selected: pending.pdf'), findsOneWidget);
-    expect(
-      find.text('Resume saved. No administrator approval is required.'),
-      findsNothing,
-    );
-  });
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Choose PDF'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save resume'));
+      await tester.pump();
+      expect(
+        tester.widget<LoadingOverlay>(find.byType(LoadingOverlay)).isLoading,
+        isTrue,
+      );
+      gateway.validSession = false;
+      gateway.pending!.complete();
+      await tester.pumpAndSettle();
+      expect(gateway.versions, isEmpty);
+      expect(find.text('Selected: pending.pdf'), findsNothing);
+      expect(find.textContaining('Your account changed'), findsOneWidget);
+      expect(
+        find.text('Resume saved. No administrator approval is required.'),
+        findsNothing,
+      );
+    },
+  );
 
   testWidgets(
     'Unavailable resume backend exposes Retry and no upload controls',

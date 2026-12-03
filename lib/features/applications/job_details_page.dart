@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../jobs/application_deadline.dart';
@@ -78,6 +80,10 @@ class _JobDetailsPageState extends State<JobDetailsPage>
   bool _wasCurrent = true, _applying = false;
   String? _applyRequestActor;
   String? _submittedId, _submittedActor;
+  ({String jobId, String? actor, String? resumeId})? _resumeReturn;
+  StreamSubscription<String?>? _resumeAccountChanges;
+  VoidCallback? _resumeApplicationsListener;
+  bool _resumeWasOpened = false;
 
   Future<void> _reload({bool reuseFresh = false}) async {
     await Future.wait([repo.load(reuseFresh: reuseFresh), applications.load()]);
@@ -87,9 +93,79 @@ class _JobDetailsPageState extends State<JobDetailsPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final current = ModalRoute.of(context)?.isCurrent ?? true;
-      if (current && !_wasCurrent) applications.load();
+      final returning = _resumeReturn;
+      if (returning != null) {
+        final router = GoRouter.of(context);
+        final top = router.state;
+        if (top.uri.path == AppRoutes.documentSubmission) {
+          _stopWaitingForResumeApplications();
+          _resumeWasOpened = true;
+        } else if (_resumeWasOpened) {
+          _resumeWasOpened = false;
+          if (top.pageKey == GoRouterState.of(context).pageKey) {
+            unawaited(_reopenAfterResume(returning));
+          } else {
+            _clearResumeReturn();
+            setState(() => _applying = false);
+          }
+        }
+      } else if (current && !_wasCurrent) {
+        applications.load();
+      }
       _wasCurrent = current;
     });
+  }
+
+  void _clearResumeReturn() {
+    _stopWaitingForResumeApplications();
+    _resumeReturn = null;
+    _resumeWasOpened = false;
+    _resumeAccountChanges?.cancel();
+    _resumeAccountChanges = null;
+  }
+
+  void _stopWaitingForResumeApplications() {
+    if (_resumeApplicationsListener case final listener?) {
+      applications.removeListener(listener);
+      _resumeApplicationsListener = null;
+    }
+  }
+
+  Future<void> _reopenAfterResume(
+    ({String jobId, String? actor, String? resumeId}) returning,
+  ) async {
+    await applications.load();
+    if (!mounted || _resumeReturn != returning || _resumeWasOpened) return;
+    if (applications.loading) {
+      // App resume can start an application-status read while My Resume is open.
+      // load() returns early when the repository is already checking status.
+      void onLoaded() {
+        if (applications.loading) return;
+        _stopWaitingForResumeApplications();
+        _openResumeDraft(returning);
+      }
+
+      _resumeApplicationsListener = onLoaded;
+      applications.addListener(onLoaded);
+      return;
+    }
+    _openResumeDraft(returning);
+  }
+
+  void _openResumeDraft(
+    ({String jobId, String? actor, String? resumeId}) returning,
+  ) {
+    if (!mounted || _resumeReturn != returning || _resumeWasOpened) return;
+    _clearResumeReturn();
+    setState(() => _applying = false);
+    final current = repo.job(returning.jobId);
+    if (current != null &&
+        widget.jobId == returning.jobId &&
+        repo.source.userId == returning.actor &&
+        GoRouter.of(context).state.pageKey ==
+            GoRouterState.of(context).pageKey) {
+      unawaited(apply(current, initialResumeId: returning.resumeId));
+    }
   }
 
   @override
@@ -109,7 +185,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
     if (state == AppLifecycleState.resumed) applications.load();
   }
 
-  Future<void> apply(BrowseJob job) async {
+  Future<void> apply(BrowseJob job, {String? initialResumeId}) async {
     final currentJob = repo.job(job.id);
     if (currentJob == null ||
         _applying ||
@@ -127,12 +203,17 @@ class _JobDetailsPageState extends State<JobDetailsPage>
     setState(() => _applying = true);
     final module = widget.repository ?? Module2Repository.session;
     final actor = repo.source.userId;
+    final gateway = module.createApplicationGateway();
+    var resumeId = initialResumeId;
     final route = await moduleModal<String>(
       context,
       JobApplicationForm(
+        key: ValueKey((actor, job.id)),
         job: currentJob,
         repository: module,
-        gateway: module.createApplicationGateway(),
+        gateway: gateway,
+        initialResumeId: resumeId,
+        onVisitResume: (selected) => resumeId = selected,
         checkAvailability: () {
           final current = repo.job(job.id);
           return current == null || repo.loading || repo.error != null
@@ -152,19 +233,27 @@ class _JobDetailsPageState extends State<JobDetailsPage>
           applications.load();
         },
       ),
+      maxWidth: 560,
     );
     if (!mounted) return;
-    setState(() => _applying = false);
-    await applications.load();
-    if (!mounted || route == null || repo.source.userId != actor) return;
-    await context.push<void>(route);
-    if (!mounted) return;
-    await applications.load();
-    if (mounted &&
-        route == AppRoutes.documentSubmission &&
+    if (route == AppRoutes.documentSubmission &&
+        widget.jobId == job.id &&
         repo.source.userId == actor) {
-      final current = repo.job(job.id);
-      if (current != null) await apply(current);
+      _resumeReturn = (jobId: job.id, actor: actor, resumeId: resumeId);
+      _resumeAccountChanges = gateway.accountChanges.listen((account) {
+        if (account != actor && mounted) {
+          _clearResumeReturn();
+          module.clearNoteDraft('application:$actor:${job.id}');
+          setState(() => _applying = false);
+        }
+      });
+      // Browser Back can restore a previous route without completing push().
+      unawaited(context.push<void>(AppRoutes.documentSubmission));
+      return;
+    }
+    setState(() => _applying = false);
+    if (route != null && repo.source.userId == actor) {
+      await context.push<void>(route);
     }
   }
 
@@ -186,6 +275,8 @@ class _JobDetailsPageState extends State<JobDetailsPage>
   void didUpdateWidget(covariant JobDetailsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.jobId != widget.jobId) {
+      _clearResumeReturn();
+      _applying = false;
       _applyRequestActor = widget.openApply ? repo.source.userId : null;
       _submittedId = null;
       refresh();
@@ -194,6 +285,7 @@ class _JobDetailsPageState extends State<JobDetailsPage>
 
   @override
   void dispose() {
+    _clearResumeReturn();
     WidgetsBinding.instance.removeObserver(this);
     _routerChanges?.removeListener(_routeChanged);
     applications.dispose();

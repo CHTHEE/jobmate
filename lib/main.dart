@@ -111,6 +111,7 @@ GoRouter createAppRouter({
   final buildRecommendations = createRecommendationsDestination(
     Supabase.instance.client,
   );
+  final resumeExitGuards = <LocalKey, Future<bool> Function()>{};
   final routes = <RouteBase>[
     if (kDebugMode)
       _appRoute(chatRuntimeAcceptancePath, (_, _) => const ChatRuntimePage()),
@@ -540,7 +541,17 @@ GoRouter createAppRouter({
     _appRoute(AppRoutes.company, (context, state) => const CreateCompanyPage()),
     _appRoute(
       AppRoutes.documentSubmission,
-      (context, state) => const DocumentSubmissionPage(),
+      (context, state) => DocumentSubmissionPage(
+        registerResumeExitGuard: (guard) {
+          if (guard == null) {
+            resumeExitGuards.remove(state.pageKey);
+          } else {
+            resumeExitGuards[state.pageKey] = guard;
+          }
+        },
+      ),
+      onExit: (_, state) async =>
+          await resumeExitGuards[state.pageKey]?.call() ?? true,
     ),
     _appRoute(
       AppRoutes.inviteAdmin,

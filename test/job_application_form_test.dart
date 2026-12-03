@@ -1,14 +1,17 @@
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jobmate/features/applications/job_application_form.dart';
 import 'package:jobmate/features/applications/module2_repository.dart';
 import 'package:jobmate/features/applications/module2_widgets.dart';
 import 'package:jobmate/features/profile/resume_repository.dart';
+import 'package:jobmate/features/profile/resume_widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'fixtures/job_application_gateway.dart';
+import 'fixtures/personal_resume_gateway.dart';
 
 void main() {
   late Module2Repository repository;
@@ -30,7 +33,12 @@ void main() {
     repository.dispose();
     await gateway.changes.close();
   });
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(
+    WidgetTester tester, {
+    ResumeGateway? resumes,
+    Future<XFile?> Function()? pickResume,
+    String? initialResumeId,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -42,6 +50,9 @@ void main() {
                   job: job,
                   repository: repository,
                   gateway: gateway,
+                  resumeGateway: resumes,
+                  pickResume: pickResume,
+                  initialResumeId: initialResumeId,
                 ),
               ).then((route) => destination = route),
               child: const Text('Open Apply'),
@@ -63,7 +74,253 @@ void main() {
     uploadedAt: null,
   );
 
-  for (final width in [320.0, 1440.0]) {
+  Future<void> tap(WidgetTester tester, String label) async {
+    await tester.ensureVisible(find.text(label));
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Cancel selected PDF restores the empty state on a narrow screen', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 570);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final resumes = TestResumes();
+    const name =
+        'Resume with a long name and additional qualifications for this application.pdf';
+    await open(tester, resumes: resumes, pickResume: () async => pdfFile(name));
+    expect(find.byIcon(Icons.upload_outlined), findsOneWidget);
+    expect(find.text('PDF only · Maximum 5 MB'), findsOneWidget);
+    await tap(tester, 'Upload Resume');
+    final card = find.byType(ResumeDocumentCard);
+    expect(
+      find.descendant(of: card, matching: find.text(name)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('${pdf().length} B')),
+      findsOneWidget,
+    );
+    expect(find.text('Ready to upload'), findsOneWidget);
+    expect(find.text('No resume uploaded'), findsNothing);
+    expect(find.text('Visit My Resume'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tap(tester, 'Cancel selection');
+    expect(find.text('No resume uploaded'), findsOneWidget);
+    expect(find.text('Ready to upload'), findsNothing);
+    expect(find.text(name), findsNothing);
+    expect(resumes.uploads, 0);
+    await tap(tester, 'Submit application');
+    expect(gateway.sentResume, isNull);
+  });
+
+  testWidgets(
+    'Cancel replacement restores the attachment and save shows the new PDF',
+    (tester) async {
+      final resumes = TestResumes()..versions.add(resume);
+      gateway.load = resumes.list;
+      await open(
+        tester,
+        resumes: resumes,
+        pickResume: () async => pdfFile('replacement.pdf'),
+        initialResumeId: resume.id,
+      );
+      await tap(tester, 'Replace Resume');
+      expect(find.text('Ready to upload'), findsOneWidget);
+      expect(find.text(resume.name), findsNothing);
+      await tap(tester, 'Cancel selection');
+      expect(
+        tester
+            .widget<DropdownButtonFormField<String>>(
+              find.byType(DropdownButtonFormField<String>),
+            )
+            .initialValue,
+        resume.id,
+      );
+      expect(resumes.uploads, 0);
+      await tap(tester, 'Replace Resume');
+      await tap(tester, 'Save and attach');
+      expect(find.text('Ready to upload'), findsNothing);
+      expect(find.text('View PDF'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ResumeDocumentCard),
+          matching: find.text('replacement.pdf'),
+        ),
+        findsOneWidget,
+      );
+      expect(resumes.versions.last.id, resume.id);
+      expect(gateway.submissions, 0);
+      await tap(tester, 'Submit application');
+      expect(gateway.sentResume, resumes.versions.first.id);
+    },
+  );
+
+  testWidgets(
+    'Upload cancellation and an invalid PDF allow applying without one',
+    (tester) async {
+      final resumes = TestResumes();
+      var picks = 0;
+      await open(
+        tester,
+        resumes: resumes,
+        pickResume: () async {
+          return picks++ == 0 ? null : pdfFile('resume.txt');
+        },
+      );
+      expect(find.text('No resume uploaded'), findsOneWidget);
+      await tap(tester, 'Upload Resume');
+      expect(find.text('Save and attach'), findsNothing);
+      await tap(tester, 'Upload Resume');
+      expect(find.text('Choose a PDF resume.'), findsOneWidget);
+      expect(resumes.uploads, 0);
+      await tap(tester, 'Submit application');
+      expect(gateway.sentResume, isNull);
+      expect(gateway.submissions, 1);
+      expect(find.text('Application submitted'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Direct upload retries the same version and attaches it only on submit',
+    (tester) async {
+      final resumes = TestResumes()..loseFirstResponse = true;
+      gateway.load = resumes.list;
+      await open(
+        tester,
+        resumes: resumes,
+        pickResume: () async => pdfFile('new.pdf'),
+      );
+      await tester.enterText(find.byType(TextField), 'Keep my note');
+      await tap(tester, 'Upload Resume');
+      await tap(tester, 'Save and attach');
+      expect(find.text('Retry same resume'), findsOneWidget);
+      expect(gateway.submissions, 0);
+      expect(resumes.versions, hasLength(1));
+      await tap(tester, 'Retry same resume');
+      expect(resumes.uploads, 1);
+      expect(resumes.saves, [
+        resumes.versions.single.id,
+        resumes.versions.single.id,
+      ]);
+      expect(
+        find.text(
+          'Resume saved to My Resume and selected for this application.',
+        ),
+        findsOneWidget,
+      );
+      expect(gateway.submissions, 0);
+      await tap(tester, 'Submit application');
+      expect(gateway.sentResume, resumes.versions.single.id);
+      expect(gateway.sentNote, 'Keep my note');
+    },
+  );
+
+  testWidgets(
+    'A failed resume refresh retries the read without resaving the PDF',
+    (tester) async {
+      final resumes = TestResumes();
+      gateway.load = resumes.list;
+      await open(
+        tester,
+        resumes: resumes,
+        pickResume: () async => pdfFile('saved.pdf'),
+      );
+      await tap(tester, 'Upload Resume');
+      resumes.listError = StateError('Temporarily offline');
+      await tap(tester, 'Save and attach');
+      expect(find.textContaining('Temporarily offline'), findsOneWidget);
+      expect(resumes.saves, hasLength(1));
+      expect(gateway.submissions, 0);
+      resumes.listError = null;
+      await tap(tester, 'Retry resumes');
+      expect(
+        find.text('The selected PDF will be attached to this application.'),
+        findsOneWidget,
+      );
+      await tap(tester, 'Submit application');
+      expect(gateway.sentResume, resumes.versions.single.id);
+      expect(resumes.saves, hasLength(1));
+    },
+  );
+
+  testWidgets('Account switch while picking ignores the old file and note', (
+    tester,
+  ) async {
+    final resumes = TestResumes();
+    final picked = Completer<XFile?>();
+    await open(tester, resumes: resumes, pickResume: () => picked.future);
+    await tester.enterText(find.byType(TextField), 'Private note');
+    await tester.ensureVisible(find.text('Upload Resume'));
+    await tester.tap(find.text('Upload Resume'));
+    await tester.pump();
+    gateway.switchAccount('seeker-b');
+    gateway.switchAccount('seeker-a');
+    picked.complete(pdfFile('private.pdf'));
+    await tester.pumpAndSettle();
+    expect(find.text('Session changed'), findsOneWidget);
+    expect(find.textContaining('private.pdf'), findsNothing);
+    expect(find.text('Private note'), findsNothing);
+    expect(resumes.uploads, 0);
+  });
+
+  testWidgets('Account switch during upload stops the metadata save', (
+    tester,
+  ) async {
+    final pending = Completer<void>();
+    final resumes = TestResumes()..uploadPending = pending;
+    await open(
+      tester,
+      resumes: resumes,
+      pickResume: () async => pdfFile('old.pdf'),
+    );
+    await tap(tester, 'Upload Resume');
+    await tester.ensureVisible(find.text('Save and attach'));
+    await tester.tap(find.text('Save and attach'));
+    await tester.pump();
+    expect(find.text('Saving resume'), findsOneWidget);
+    gateway.switchAccount('seeker-b');
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(resumes.saves, isEmpty);
+    expect(find.text('Session changed'), findsOneWidget);
+    expect(gateway.submissions, 0);
+  });
+
+  testWidgets(
+    'Short Android viewport with keyboard keeps the note and actions accessible',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 570);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      await open(tester, resumes: TestResumes());
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'Note on a small phone');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 285);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Submit application'));
+      expect(find.text('Submit application').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final width in [
+    320.0,
+    360.0,
+    390.0,
+    430.0,
+    600.0,
+    768.0,
+    840.0,
+    1024.0,
+    1280.0,
+    1440.0,
+    1920.0,
+  ]) {
     testWidgets('Resume selection and confirmed submission at $width', (
       tester,
     ) async {
@@ -117,7 +374,7 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    expect(find.textContaining('No uploaded resumes'), findsOneWidget);
+    expect(find.text('No resume uploaded'), findsOneWidget);
     expect(find.text('Visit My Resume'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Keep this note');
     gateway.send = () => Future.error(
