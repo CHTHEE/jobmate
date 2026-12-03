@@ -16,6 +16,8 @@ class DashboardContent extends StatelessWidget {
     required this.onProfile,
     required this.onCompany,
     required this.onVerification,
+    this.emailVerified = false,
+    this.onAccountSecurity,
     this.company,
     this.companyError,
     this.refreshingAccount = false,
@@ -29,10 +31,12 @@ class DashboardContent extends StatelessWidget {
   final Map<String, dynamic> profile;
   final Map<String, dynamic>? company;
   final String email;
+  final bool emailVerified;
   final String memberRole;
   final String? companyError;
   final bool refreshingAccount;
   final VoidCallback onProfile;
+  final VoidCallback? onAccountSecurity;
   final VoidCallback onCompany;
   final VoidCallback onVerification;
   final VoidCallback? onRetry;
@@ -50,9 +54,11 @@ class DashboardContent extends StatelessWidget {
         key: ValueKey(profile['status']),
         name: name,
         email: email == 'No email available' ? '' : email,
+        emailVerified: emailVerified,
         phone: (profile['phone_num'] as String? ?? '').trim(),
         photo: photo,
         onProfile: onProfile,
+        onAccountSecurity: onAccountSecurity,
         refreshingProfile: refreshingAccount,
         client: profile['status'] == 'active' ? seekerClient : null,
       );
@@ -140,7 +146,7 @@ class DashboardContent extends StatelessWidget {
               WorkspaceStatus(profile['status'] as String? ?? ''),
             ],
           ),
-          if (completed < 4) ...[
+          if (!refreshingAccount && completed < 4) ...[
             const SizedBox(height: 16),
             Text('Profile completion: ${completed * 25}%'),
             const SizedBox(height: 8),

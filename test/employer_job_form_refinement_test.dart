@@ -48,6 +48,28 @@ class PendingCreateAccess extends TestJobs {
 }
 
 void main() {
+  testWidgets(
+    'performance: edit form displays the authorized posting before its logo',
+    (tester) async {
+      final repo = PendingCreateAccess();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: JobFormPage(repository: repo, jobId: 'draft'),
+        ),
+      );
+      expect(repo.accessCalls, [false]);
+      repo.check.complete(repo.access);
+      repo.postings.complete([
+        {...completeJob(), 'job_id': 'draft', 'status': 'draft'},
+      ]);
+      await tester.pumpAndSettle();
+      expect(repo.logoCalls, 1);
+      expect(repo.logo.isCompleted, isFalse);
+      expect(find.widgetWithText(OutlinedButton, 'Save Draft'), findsOneWidget);
+      repo.logo.complete(null);
+      await tester.pumpAndSettle();
+    },
+  );
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();

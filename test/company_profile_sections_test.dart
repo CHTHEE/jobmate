@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,6 +114,7 @@ class FakeCompanyProfileRepository implements CompanyProfileRepository {
 class FakePublicCompanyProfileRepository
     implements PublicCompanyProfileRepository {
   Object? loadError;
+  Completer<String?>? pendingLogo;
 
   @override
   Future<Map<String, dynamic>> load(String companyId) async {
@@ -135,8 +138,11 @@ class FakePublicCompanyProfileRepository
   }
 
   @override
-  Future<String?> logoUrl(String? storagePath) async =>
-      storagePath == null ? null : 'https://signed.invalid/logo';
+  Future<String?> logoUrl(String? storagePath) async {
+    if (storagePath == null) return null;
+    if (pendingLogo case final logo?) return logo.future;
+    return 'https://signed.invalid/logo';
+  }
 }
 
 class _CompanyReputationGateway implements CrossPartyReputationGateway {
@@ -414,6 +420,35 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
       await tester.pumpAndSettle();
       expect(find.text('No certifications added.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'performance: company profile remains usable while its logo fails',
+    (tester) async {
+      final logo = Completer<String?>();
+      final repository = FakePublicCompanyProfileRepository()
+        ..pendingLogo = logo;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PublicCompanyProfileButton(
+              companyId: 'company-a',
+              repository: repository,
+              reputationGateway: _CompanyReputationGateway(),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('View Company profile'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Public description'), findsOneWidget);
+      expect(logo.isCompleted, isFalse);
+      logo.completeError(StateError('Storage unavailable'));
+      await tester.pumpAndSettle();
+      expect(find.text('Public description'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 

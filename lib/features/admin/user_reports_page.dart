@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -5,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
@@ -41,7 +44,8 @@ class UserReportsPage extends StatefulWidget {
   State<UserReportsPage> createState() => _UserReportsPageState();
 }
 
-class _UserReportsPageState extends State<UserReportsPage> {
+class _UserReportsPageState extends State<UserReportsPage>
+    with RefreshOnWorkspaceReturn<UserReportsPage> {
   static const _pageSize = 30;
   late final UserReportsGateway _gateway =
       widget.gateway ?? SupabaseUserReportsGateway(Supabase.instance.client);
@@ -124,7 +128,18 @@ class _UserReportsPageState extends State<UserReportsPage> {
     }
   }
 
-  Future<void> _load() async {
+  @override
+  Duration? get workspaceRefreshInterval =>
+      widget.admin && widget.gateway == null ? workspaceFreshness : null;
+
+  @override
+  void refreshOnReturn() {
+    if (workspaceRefreshInterval != null && !_loading && !_busy) {
+      unawaited(_load(silent: true));
+    }
+  }
+
+  Future<void> _load({bool silent = false}) async {
     final request = ++_readGeneration;
     final reportId = widget.reportId;
     final admin = widget.admin;
@@ -134,6 +149,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
     final memory = client == null ? null : workspaceSession(client);
     final revision = memory?.revision;
     final actor = client?.auth.currentUser?.id;
+    var failed = false;
     bool current() =>
         mounted &&
         request == _readGeneration &&
@@ -144,18 +160,16 @@ class _UserReportsPageState extends State<UserReportsPage> {
     setState(() {
       _loading = true;
       _error = null;
-      if (reportId != null) {
+      if (reportId != null && !silent) {
         _report = null;
         _history = [];
       }
     });
     try {
       if (reportId == null) {
-        final rows = await _gateway.list(
-          admin: admin,
-          limit: _pageSize + 1,
-          offset: _offset,
-        );
+        final rows = await _gateway
+            .list(admin: admin, limit: _pageSize + 1, offset: _offset)
+            .timeout(workspaceFreshness);
         if (!current()) {
           return;
         }
@@ -168,19 +182,30 @@ class _UserReportsPageState extends State<UserReportsPage> {
         });
       } else {
         await Future.wait<void>([
-          _gateway.details(reportId).then((report) {
-            if (current()) setState(() => _report = report);
+          _gateway.details(reportId).timeout(workspaceFreshness).then((report) {
+            if (!failed && current()) setState(() => _report = report);
           }),
-          _gateway.history(reportId).then((history) {
-            if (current()) setState(() => _history = history);
+          _gateway.history(reportId).timeout(workspaceFreshness).then((
+            history,
+          ) {
+            if (!failed && current()) setState(() => _history = history);
           }),
-        ]);
+        ], eagerError: true);
       }
-    } catch (_) {
+    } catch (failure) {
+      failed = true;
       if (current()) {
         setState(() {
-          _report = null;
-          _history = [];
+          if (!silent ||
+              workspaceAccessDenied(failure) ||
+              failure is StateError) {
+            _report = null;
+            _history = [];
+          }
+          if (workspaceAccessDenied(failure) || failure is StateError) {
+            _rows = [];
+            _hasMore = false;
+          }
           _error = 'We could not load reports. Please try again.';
         });
       }
@@ -226,7 +251,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Report submitted for review.')),
       );
-      await _load();
+      await _load(silent: widget.admin);
     } catch (_) {
       if (mounted) {
         setState(
@@ -260,7 +285,7 @@ class _UserReportsPageState extends State<UserReportsPage> {
       }
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Report updated.')));
-      await _load();
+      await _load(silent: true);
     } catch (_) {
       if (mounted) {
         setState(
@@ -818,23 +843,23 @@ class _UserReportsPageState extends State<UserReportsPage> {
                                 : 'Search and filters apply to the current page.',
                             style: text.bodySmall,
                           ),
-                          TextButton.icon(
-                            onPressed: _loading ? null : _load,
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Refresh'),
-                          ),
                         ],
                       ),
                     ],
                   ),
                 ),
                 const Divider(height: 1),
-                if (_loading) const LoadingProgress(label: 'Loading reports'),
+                if (_loading && pageRows.isEmpty)
+                  const LoadingProgress(label: 'Loading reports'),
                 if (_error != null)
                   AdminQueueNotice(
                     icon: Icons.error_outline,
                     title: 'Report queue unavailable',
                     description: _error!,
+                    action: TextButton(
+                      onPressed: _loading ? null : () => _load(silent: true),
+                      child: const Text('Retry'),
+                    ),
                   )
                 else if (!_loading && pageRows.isEmpty)
                   AdminQueueNotice(
@@ -855,11 +880,10 @@ class _UserReportsPageState extends State<UserReportsPage> {
                       child: const Text('Clear search and filters'),
                     ),
                   ),
-                if (_error == null)
-                  for (final (index, row) in visible.indexed) ...[
-                    if (index > 0) const Divider(height: 1),
-                    _adminReportRow(row),
-                  ],
+                for (final (index, row) in visible.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  _adminReportRow(row),
+                ],
                 if (_offset > 0 || _hasMore) ...[
                   const Divider(height: 1),
                   Padding(

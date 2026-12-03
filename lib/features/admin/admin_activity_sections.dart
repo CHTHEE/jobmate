@@ -339,6 +339,7 @@ Widget _section(
   required bool empty,
   required List<Widget> children,
 }) => ExpansionTile(
+  key: PageStorageKey(('admin-activity', title)),
   tilePadding: EdgeInsets.zero,
   leading: Icon(icon),
   title: Text(title),

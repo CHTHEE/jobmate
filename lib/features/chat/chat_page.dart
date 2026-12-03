@@ -1116,7 +1116,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               '${_chat.recoveryCount} saved send(s) awaiting confirmation. Open the conversation to recover.',
             ),
           ),
-        if (_chat.loadingList && rows.isNotEmpty)
+        if (!widget.administrator && _chat.loadingList && rows.isNotEmpty)
           const LoadingProgress(label: 'Refreshing conversations'),
         if (_chat.listError != null)
           _error(
@@ -1671,9 +1671,12 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
           ),
         if (_chat.readError != null)
-          Text(
-            'Read status not confirmed. Refresh to retry.',
-            style: Theme.of(context).textTheme.labelSmall,
+          TextButton(
+            child: const Text('Retry marking as read'),
+            onPressed: () {
+              _attemptedRead = null;
+              _scheduleDisplayedRead();
+            },
           ),
         if (_chat.recoveryFailed && row?.archived != true)
           TextButton(
@@ -1963,14 +1966,15 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ? BackButton(onPressed: _back)
           : null,
       actions: [
-        IconButton(
-          tooltip: 'Refresh messages',
-          onPressed: () {
-            _attemptedRead = null;
-            unawaited(_chat.refresh());
-          },
-          icon: const Icon(Icons.refresh),
-        ),
+        if (!widget.administrator)
+          IconButton(
+            tooltip: 'Refresh messages',
+            onPressed: () {
+              _attemptedRead = null;
+              unawaited(_chat.refresh());
+            },
+            icon: const Icon(Icons.refresh),
+          ),
       ],
       child: LayoutBuilder(
         builder: (context, constraints) {

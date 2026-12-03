@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "JobMate (Chrome Debug with Structured Finalization)",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "debug",
+      "deviceId": "chrome",
+      "toolArgs": ["--web-port=3000"]
+    },
+    {
+      "name": "JobMate (Chrome Profile)",
+      "request": "launch",
+      "type": "dart",
+      "flutterMode": "profile",
+      "deviceId": "chrome",
+      "toolArgs": ["--web-port=3000"]
+    }
+  ]
+}

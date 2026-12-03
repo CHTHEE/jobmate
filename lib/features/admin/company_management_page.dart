@@ -18,8 +18,6 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../evaluations/radar_chart.dart';
 import '../evaluations/rating_display.dart';
-import '../phase4/reputation_gateway.dart'
-    show companyTrustReputationEligibilityEnabled;
 import 'admin_activity_gateway.dart';
 import 'admin_activity_sections.dart';
 import 'admin_profile_image_gateway.dart';
@@ -284,6 +282,12 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     final verification = _verificationStatus;
     final restriction = _restrictionStatus;
     final key = adminCompanyDirectoryKey(search, verification, restriction);
+    final window =
+        keepDetails &&
+            _visibleDirectoryKey == key &&
+            _companies.length > _pageSize
+        ? _companies.length
+        : _pageSize;
     setState(() {
       _loading = true;
       _loadingMore = false;
@@ -296,16 +300,32 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       }
     });
     try {
-      Future<List<Map<String, dynamic>>> fetch() => _gateway
-          .list(
-            limit: _pageSize + 1,
-            offset: 0,
-            search: search,
-            verificationStatus: verification,
-            restrictionStatus: restriction,
-          )
-          .timeout(const Duration(seconds: 20));
-      final client = widget.gateway == null ? Supabase.instance.client : null;
+      Future<List<Map<String, dynamic>>> fetch() async {
+        final rows = <Map<String, dynamic>>[];
+        while (rows.length <= window) {
+          final limit = (window + 1 - rows.length).clamp(1, 101);
+          final batch = await _gateway
+              .list(
+                limit: limit,
+                offset: rows.length,
+                search: search,
+                verificationStatus: verification,
+                restrictionStatus: restriction,
+              )
+              .timeout(const Duration(seconds: 20));
+          rows.addAll(batch);
+          if (batch.length < limit ||
+              !mounted ||
+              generation != _requestGeneration) {
+            break;
+          }
+        }
+        return rows;
+      }
+
+      final client = widget.gateway == null && window == _pageSize
+          ? Supabase.instance.client
+          : null;
       final memory = client == null ? null : workspaceSession(client);
       if (reuseFresh &&
           client != null &&
@@ -335,7 +355,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
               freshFor: reuseFresh ? workspaceFreshness : Duration.zero,
             );
       if (!mounted || generation != _requestGeneration) return;
-      final companies = rows.take(_pageSize).toList();
+      final companies = rows.take(window).toList();
       final requested = _selectedCompanyId;
       final selected =
           requested ??
@@ -350,7 +370,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       setState(() {
         _visibleDirectoryKey = key;
         _companies = companies;
-        _hasMore = rows.length > _pageSize;
+        _hasMore = rows.length > window;
         _selectedCompanyId = selected;
         if (!preserveDetails) {
           _company = null;
@@ -360,8 +380,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           _detailsLoading = selected != null;
         }
       });
-      if (selected != null) {
-        unawaited(_loadCompanyDetails(selected, silent: preserveDetails));
+      if (selected != null && !preserveDetails) {
+        unawaited(_loadCompanyDetails(selected));
       }
     } catch (error) {
       if (mounted && generation == _requestGeneration) {
@@ -393,27 +413,22 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   }
 
   @override
+  Duration? get workspaceRefreshInterval =>
+      widget.gateway == null ? workspaceFreshness : null;
+
+  @override
   void refreshOnReturn() {
-    if (widget.dialogMode ||
-        widget.gateway != null ||
+    if (widget.gateway != null ||
         _busy ||
+        _trustAssessmentBusy ||
         _loading ||
         _loadingMore ||
         _detailsRefreshing ||
         (_searchDebounce?.isActive ?? false)) {
       return;
     }
-    final key = adminCompanyDirectoryKey(
-      _search,
-      _verificationStatus,
-      _restrictionStatus,
-    );
-    final fresh = workspaceSession(Supabase.instance.client)
-        .peek<List<Map<String, dynamic>>>(key, maxAge: workspaceFreshness);
-    if (_companies.length <= _pageSize &&
-        widget.companyId == null &&
-        (fresh == null || _visibleDirectoryKey != key)) {
-      unawaited(_load(reuseFresh: true, keepDetails: true));
+    if (widget.companyId == null) {
+      unawaited(_load(keepDetails: true));
     } else if (_selectedCompanyId case final id?) {
       unawaited(_loadCompanyDetails(id, silent: _company != null));
     }
@@ -489,6 +504,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     if (_scoringSessionInvalid) return;
     final fullDetails = widget.companyId != null;
     final generation = ++_detailGeneration;
+    var protectedReadDenied = false;
     bool isCurrent() =>
         mounted &&
         generation == _detailGeneration &&
@@ -508,11 +524,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       try {
         return await fetch().timeout(timeout);
       } catch (error) {
-        if (silent &&
-            isCurrent() &&
+        if (isCurrent() &&
             (workspaceAccessDenied(error) || error is StateError)) {
           // Clear any displayed record immediately, even if the other read
           // is still pending.
+          protectedReadDenied = true;
           setState(discardDetails);
         }
         rethrow;
@@ -539,39 +555,55 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
             onTimeout: () => false,
           );
       if (!isCurrent()) return;
-      final Map<String, dynamic> company;
-      final List<Map<String, dynamic>> history;
-      if (canManage) {
-        final results = await Future.wait<Object>([
-          loadProtected(() => _gateway.managementDetails(companyId)),
-          loadProtected(() => _gateway.history(companyId)),
-        ], eagerError: true);
-        company = results[0] as Map<String, dynamic>;
-        history = results[1] as List<Map<String, dynamic>>;
-      } else {
-        if (silent && _canManageRestrictions) setState(discardDetails);
-        company = await loadProtected(() => _gateway.details(companyId));
-        history = [];
+      if (!canManage && silent && _canManageRestrictions) {
+        setState(discardDetails);
       }
-      if (!isCurrent()) return;
-      setState(() {
-        _company = company;
-        _history = history;
-        _canManageRestrictions = canManage;
-        _detailsError = null;
-      });
-      if (_scoringEnabled && !silent) {
-        unawaited(_loadCompanyReputation(companyId));
-        if (fullDetails) {
-          unawaited(_loadCompanyActivity(companyId));
-          unawaited(_loadCompanyTrust(companyId));
+      Future<void> readCompany() async {
+        final company = await loadProtected(
+          () => canManage
+              ? _gateway.managementDetails(companyId)
+              : _gateway.details(companyId),
+        );
+        if (!isCurrent() || protectedReadDenied) return;
+        setState(() {
+          _company = company;
+          _canManageRestrictions = canManage;
+          _detailsLoading = false;
+        });
+        if (_scoringEnabled && (!silent || _companyReputation == null)) {
+          unawaited(_loadCompanyReputation(companyId));
         }
-      } else if (fullDetails &&
-          companyTrustReputationEligibilityEnabled &&
-          !_trustLoading &&
-          !_trustAssessmentBusy) {
-        unawaited(_loadCompanyTrust(companyId));
+        if (_scoringEnabled && fullDetails && !silent) {
+          unawaited(_loadCompanyActivity(companyId));
+        }
+        if (fullDetails && _scoringEnabled) {
+          unawaited(_loadCompanyTrust(companyId, silent: silent));
+        }
       }
+
+      Future<void> readHistory() async {
+        try {
+          final history = await loadProtected(
+            () => _gateway.history(companyId),
+          );
+          if (isCurrent() && !protectedReadDenied) {
+            setState(() => _history = history);
+          }
+        } catch (error) {
+          if (workspaceAccessDenied(error) || error is StateError) rethrow;
+          if (isCurrent()) {
+            setState(
+              () => _detailsError =
+                  'Restriction history is unavailable. Please retry.',
+            );
+          }
+        }
+      }
+
+      await Future.wait<void>([
+        readCompany(),
+        if (canManage) readHistory(),
+      ], eagerError: true);
     } catch (error) {
       if (isCurrent()) {
         setState(() {
@@ -699,16 +731,25 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     }
   }
 
-  Future<void> _loadCompanyTrust(String companyId) async {
+  Future<void> _loadCompanyTrust(
+    String companyId, {
+    bool silent = false,
+  }) async {
     final gateway = _trustEligibilityGateway;
-    if (gateway == null || _scoringSessionInvalid) return;
+    if (gateway == null ||
+        _scoringSessionInvalid ||
+        (_trustLoading && silent)) {
+      return;
+    }
     final generation = ++_trustGeneration;
     setState(() {
       _trustLoading = true;
       _trustAccessDenied = false;
-      _canAssessCompanyTrust = false;
-      _companyTrust = null;
-      _companyTrustHistory = const [];
+      if (!silent) {
+        _canAssessCompanyTrust = false;
+        _companyTrust = null;
+        _companyTrustHistory = const [];
+      }
       _trustError = null;
       _trustHistoryError = null;
     });
@@ -752,26 +793,20 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
         _trustHistoryError = historyError;
         _canAssessCompanyTrust = canAssess;
       });
-    } on PostgrestException catch (error) {
+    } catch (error) {
       if (mounted &&
           generation == _trustGeneration &&
           _selectedCompanyId == companyId &&
           _sessionIsCurrent) {
         setState(() {
-          if (error.code == '42501') {
+          if (workspaceAccessDenied(error)) {
             _trustAccessDenied = true;
+            _canAssessCompanyTrust = false;
+            _companyTrust = null;
+            _companyTrustHistory = const [];
           } else {
             _trustError = 'Company Internal Trust is temporarily unavailable.';
           }
-        });
-      }
-    } catch (_) {
-      if (mounted &&
-          generation == _trustGeneration &&
-          _selectedCompanyId == companyId &&
-          _sessionIsCurrent) {
-        setState(() {
-          _trustError = 'Company Internal Trust is temporarily unavailable.';
         });
       }
     } finally {
@@ -886,7 +921,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           ),
         ),
       );
-      await _load();
+      await _loadCompanyDetails(companyId, silent: true);
     } catch (_) {
       if (mounted && _sessionIsCurrent) {
         setState(
@@ -968,11 +1003,6 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
                                     child: Text(
                                       'Companies (${_companies.length})',
                                     ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Refresh companies',
-                                    onPressed: _loading ? null : _load,
-                                    icon: const Icon(Icons.refresh),
                                   ),
                                 ],
                               ),
@@ -1125,7 +1155,10 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           onPressed: details
               ? (_detailsLoading || _selectedCompanyId == null
                     ? null
-                    : () => _loadCompanyDetails(_selectedCompanyId!))
+                    : () => _loadCompanyDetails(
+                        _selectedCompanyId!,
+                        silent: _company != null,
+                      ))
               : (_loading ? null : _load),
           child: const Text('Retry'),
         ),
@@ -1425,7 +1458,10 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
       ),
     );
     if (mounted && changed && _sessionIsCurrent && id == _selectedCompanyId) {
-      await _load();
+      await _load(keepDetails: true);
+      if (mounted && _sessionIsCurrent && id == _selectedCompanyId) {
+        await _loadCompanyDetails(id, silent: true);
+      }
     }
   }
 
@@ -1601,18 +1637,11 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
     return Card.outlined(
       child: Padding(
         padding: const EdgeInsets.all(JobMateTheme.space20),
-        child:
-            !_scoringSessionInvalid &&
-                !_trustLoading &&
-                !_trustAccessDenied &&
-                trust != null
+        child: !_scoringSessionInvalid && !_trustAccessDenied && trust != null
             ? CompanyInternalTrustDetails(
                 trust: trust,
                 history: _companyTrustHistory,
                 historyError: _trustHistoryError,
-                onRefresh: _trustAssessmentBusy || _selectedCompanyId == null
-                    ? null
-                    : () => _loadCompanyTrust(_selectedCompanyId!),
                 reassessment: _canAssessCompanyTrust || _trustError != null
                     ? _companyTrustReassessment(trust)
                     : null,
@@ -1762,6 +1791,7 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
   Widget _companyRatingBreakdown(List<AdminReputationCriterion> criteria) {
     final radarCriteria = _companyReputationRadarCriteria(criteria);
     return ExpansionTile(
+      key: const PageStorageKey('company-rating-breakdown'),
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
       title: const Text('View rating breakdown'),

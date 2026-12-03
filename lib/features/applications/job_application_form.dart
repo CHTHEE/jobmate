@@ -9,6 +9,7 @@ import '../../shared/widgets/loading_feedback.dart';
 
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../payments/payment_setup_reminder.dart';
 import '../profile/resume_repository.dart';
 import '../profile/resume_upload.dart';
 import '../profile/resume_widgets.dart';
@@ -29,6 +30,7 @@ class JobApplicationForm extends StatefulWidget {
     this.pickResume,
     this.initialResumeId,
     this.onVisitResume,
+    this.paymentSetupReminder,
   });
   final BrowseJob job;
   final Module2Repository repository;
@@ -39,6 +41,7 @@ class JobApplicationForm extends StatefulWidget {
   final Future<XFile?> Function()? pickResume;
   final String? initialResumeId;
   final ValueChanged<String?>? onVisitResume;
+  final PaymentSetupReminder? paymentSetupReminder;
   @override
   State<JobApplicationForm> createState() => _JobApplicationFormState();
 }
@@ -63,6 +66,7 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
   bool uploadFailed = false, confirmingClose = false;
   bool choosingResume = false;
   bool loading = true, busy = false, leaving = false, invalidSession = false;
+  bool checkingPaymentSetup = false, sendingApplication = false;
   String? uploadActivity;
   ({String name, int size})? savingDocument;
   bool get locked => busy || leaving || uploadActivity != null;
@@ -105,6 +109,8 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
         resumes = [];
         applicationId = null;
         busy = false;
+        checkingPaymentSetup = false;
+        sendingApplication = false;
         loading = false;
         error = 'Your account changed. Close this form and reopen it after signing in.';
       });
@@ -215,11 +221,32 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
       setState(() => error = reason);
       return;
     }
+    final reminder = _eligiblePaymentReminder();
     setState(() {
       busy = true;
+      checkingPaymentSetup = reminder != null;
       error = null;
     });
     try {
+      if (reminder != null) {
+        FocusScope.of(context).unfocus();
+        final paused = await reminder.pauseForSetupIfNeeded(
+          context,
+          stage: PaymentSetupStage.application,
+          actor: widget.gateway.actorId,
+          isCurrent: () => !invalidSession && unavailable == null,
+          onReminderShown: () => setState(() => checkingPaymentSetup = false),
+        );
+        if (!checkSession() || paused) return;
+        if (unavailable case final reason?) {
+          setState(() => error = reason);
+          return;
+        }
+      }
+      setState(() {
+        checkingPaymentSetup = false;
+        sendingApplication = true;
+      });
       final id = await widget.gateway.submit(
         widget.job.id,
         resumeId: selectedResume,
@@ -232,8 +259,39 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
     } catch (failure) {
       if (checkSession()) setState(() => error = jobApplicationError(failure));
     } finally {
-      if (mounted && !invalidSession) setState(() => busy = false);
+      if (mounted && !invalidSession) {
+        setState(() {
+          busy = false;
+          checkingPaymentSetup = false;
+          sendingApplication = false;
+        });
+      }
     }
+  }
+
+  PaymentSetupReminder? _eligiblePaymentReminder() {
+    final job = widget.job.fields;
+    final minimum = num.tryParse('${job['salary_min']}');
+    final maximum = num.tryParse('${job['salary_max']}');
+    if (!hasSettlementPaymentTerms(
+      employmentType: job['employment_type'],
+      salaryPeriod: job['salary_period'],
+      hasSalaryBounds:
+          minimum != null &&
+          maximum != null &&
+          minimum.isFinite &&
+          maximum.isFinite &&
+          minimum >= 0 &&
+          maximum >= minimum,
+    )) {
+      return null;
+    }
+    if (widget.paymentSetupReminder case final reminder?) return reminder;
+    return switch (widget.gateway) {
+      SupabaseJobApplicationGateway(:final client) =>
+        PaymentSetupReminder.forClient(client),
+      _ => null,
+    };
   }
 
   void finish({String? route, bool keepDraft = false}) {
@@ -563,8 +621,12 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
           FilledButton(
             onPressed: !canSubmit || unavailable != null ? null : submit,
             child: ActionButtonLabel(
-              label: busy ? 'Submitting…' : 'Submit application',
-              loading: busy,
+              label: checkingPaymentSetup
+                  ? 'Checking payment setup…'
+                  : sendingApplication
+                  ? 'Submitting…'
+                  : 'Submit application',
+              loading: checkingPaymentSetup || sendingApplication,
             ),
           ),
       ],

@@ -335,11 +335,20 @@ class ChatUiController extends ChangeNotifier {
       notifyListeners();
     }
     try {
-      final memory = older ? null : _inboxMemory;
+      final loadedCount = conversations.length;
+      final preserveWindow = !older && (!repository.workforce || silent);
+      final limit = preserveWindow && !repository.workforce
+          ? loadedCount.clamp(50, 100)
+          : 50;
+      final memory = older || limit != 50 ? null : _inboxMemory;
       final archived = repository.workforce ? showArchived : null;
       final key = _inboxKey;
       Future<ChatConversationPage> readPage() => memory == null
-          ? repository.conversations(before: cursor, archived: archived)
+          ? repository.conversations(
+              before: cursor,
+              archived: archived,
+              limit: limit,
+            )
           : memory.read(
               key,
               () => repository.conversations(archived: archived),
@@ -363,13 +372,17 @@ class ChatUiController extends ChangeNotifier {
           for (final row in conversations) row.id: row,
         for (final row in page.items) row.id: row,
       };
-      final loadedCount = conversations.length;
-      while (silent &&
-          !older &&
+      while (preserveWindow &&
           rows.length < loadedCount &&
           page.nextCursor != null) {
         final next = page.nextCursor!;
-        page = await repository.conversations(before: next, archived: archived);
+        page = await repository.conversations(
+          before: next,
+          archived: archived,
+          limit: repository.workforce
+              ? 50
+              : (loadedCount - rows.length).clamp(1, 100),
+        );
         if (!_current(session) || request != _listRequest) return;
         for (final row in page.items) {
           rows[row.id] = row;

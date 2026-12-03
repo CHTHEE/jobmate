@@ -22,6 +22,7 @@ class FakeSource implements WorkCompletionReportSource {
   Map<String, dynamic>? access;
   String? requestedCompany;
   bool denyEvidence = false, failWorkflow = false, failDisplay = false;
+  Completer<List<Map<String, dynamic>>>? pendingEvidence;
   void Function()? duringDisplay;
   final row = <String, dynamic>{
     'assignment_id': id(2),
@@ -108,6 +109,7 @@ class FakeSource implements WorkCompletionReportSource {
         code: '42501',
       );
     }
+    if (pendingEvidence case final pending?) return pending.future;
     return files;
   }
 
@@ -160,6 +162,21 @@ void main() {
       ),
     );
   }
+
+  test(
+    'performance: optional report presentation starts with verified evidence',
+    () async {
+      final evidence = Completer<List<Map<String, dynamic>>>();
+      source.pendingEvidence = evidence;
+      var presentationStarted = false;
+      source.duringDisplay = () => presentationStarted = true;
+      final result = report();
+      await Future<void>.delayed(Duration.zero);
+      expect(presentationStarted, isTrue);
+      evidence.complete(source.files);
+      expect((await result).submittedFileCount, 2);
+    },
+  );
 
   test(
     'worker report uses only verified files despite an active sibling',

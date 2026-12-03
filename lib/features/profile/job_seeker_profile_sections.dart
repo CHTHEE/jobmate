@@ -7,6 +7,7 @@ import '../../shared/widgets/app_workspace.dart';
 import 'package:file_selector/file_selector.dart';
 
 import '../../shared/theme/jobmate_theme.dart';
+import '../../shared/navigation/workspace_session.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:mime/mime.dart';
@@ -85,6 +86,13 @@ class SupabaseJobSeekerProfileRepository implements JobSeekerProfileRepository {
   SupabaseJobSeekerProfileRepository(this.client);
 
   final SupabaseClient client;
+  static const _matchingKey = ('job_seeker', 'matching-profile');
+
+  static JobSeekerProfileData? cachedMatchingProfile(SupabaseClient client) =>
+      workspaceSession(client).peek<JobSeekerProfileData>(_matchingKey);
+
+  void _invalidateMatchingProfile() =>
+      workspaceSession(client).invalidate((key) => key == _matchingKey);
   static const _uuid = Uuid();
   static const _sections = <String, String>{
     'skills': 'skill_id',
@@ -109,8 +117,20 @@ class SupabaseJobSeekerProfileRepository implements JobSeekerProfileRepository {
   Future<JobSeekerProfileData> load(
     String userId, {
     bool matchingOnly = false,
-  }) async {
+  }) {
     _checkOwner(userId);
+    if (!matchingOnly) return _load(userId, matchingOnly: false);
+    return workspaceSession(client).read(
+      _matchingKey,
+      () => _load(userId, matchingOnly: true),
+      freshFor: workspaceFreshness,
+    );
+  }
+
+  Future<JobSeekerProfileData> _load(
+    String userId, {
+    required bool matchingOnly,
+  }) async {
     final profileFuture = client
         .from('job_seeker_profiles')
         .select('headline,bio')
@@ -206,6 +226,7 @@ class SupabaseJobSeekerProfileRepository implements JobSeekerProfileRepository {
       },
     );
     _checkOwner(userId);
+    _invalidateMatchingProfile();
   }
 
   @override
@@ -242,6 +263,9 @@ class SupabaseJobSeekerProfileRepository implements JobSeekerProfileRepository {
       await client.from(table).insert(record);
     }
     _checkOwner(userId);
+    if (section == 'skills' || section == 'experience') {
+      _invalidateMatchingProfile();
+    }
   }
 
   @override
@@ -265,6 +289,9 @@ class SupabaseJobSeekerProfileRepository implements JobSeekerProfileRepository {
       throw StateError('This profile entry is unavailable. Refresh and retry.');
     }
     _checkOwner(userId);
+    if (section == 'skills' || section == 'experience') {
+      _invalidateMatchingProfile();
+    }
   }
 
   String _table(String section) => switch (section) {

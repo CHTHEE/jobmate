@@ -8,8 +8,15 @@ import '../../shared/widgets/app_workspace.dart';
 import 'payment_simulation_gateway.dart';
 
 class PaymentRecipientSettings extends StatefulWidget {
-  const PaymentRecipientSettings({super.key, required this.gateway});
+  const PaymentRecipientSettings({
+    super.key,
+    required this.gateway,
+    this.initialRecipients,
+  });
   final PaymentSimulationGateway gateway;
+
+  /// In a contextual dialog, reuse the checked rows and bind to their owner.
+  final ({String actor, List<SimulationRecipient> rows})? initialRecipients;
 
   @override
   State<PaymentRecipientSettings> createState() =>
@@ -17,10 +24,20 @@ class PaymentRecipientSettings extends StatefulWidget {
 }
 
 class _PaymentRecipientSettingsState extends State<PaymentRecipientSettings> {
-  late String? _actor = widget.gateway.actor;
-  late Future<List<SimulationRecipient>> _rows = _load();
+  late String? _actor = _scopedActor(widget.gateway.actor);
+  late Future<List<SimulationRecipient>> _rows =
+      switch (widget.initialRecipients) {
+        (actor: final owner, rows: final rows) when owner == _actor =>
+          Future.value(rows),
+        _ => _load(),
+      };
   late final StreamSubscription<String?> _subscription;
   bool _editing = false;
+
+  String? _scopedActor(String? actor) {
+    final owner = widget.initialRecipients?.actor;
+    return owner == null || owner == actor ? actor : null;
+  }
 
   Future<List<SimulationRecipient>> _load() async =>
       _actor == null ? [] : widget.gateway.recipients(_actor!);
@@ -28,7 +45,8 @@ class _PaymentRecipientSettingsState extends State<PaymentRecipientSettings> {
   @override
   void initState() {
     super.initState();
-    _subscription = widget.gateway.accountChanges.listen((actor) {
+    _subscription = widget.gateway.accountChanges.listen((account) {
+      final actor = _scopedActor(account);
       if (mounted && actor != _actor) {
         setState(() {
           _actor = actor;

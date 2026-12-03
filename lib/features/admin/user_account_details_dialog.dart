@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/loading_feedback.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/operational_records.dart';
@@ -66,12 +68,13 @@ class UserAccountDetailsDialog extends StatefulWidget {
 }
 
 class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
-    with WidgetsBindingObserver {
+    with RefreshOnWorkspaceReturn<UserAccountDetailsDialog> {
   Map<String, dynamic>? _account;
   List<Map<String, dynamic>> _history = [];
   int _offset = 0;
   bool _more = false;
   bool _loading = true;
+  bool _accountReading = false;
   bool _saving = false;
   String? _error;
   String? _message;
@@ -119,7 +122,6 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _configureScoring();
     _load();
   }
@@ -188,10 +190,16 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     _breakdownError = null;
   }
 
-  Future<void> _load() async {
-    if (_scoringSessionInvalid) return;
+  Future<void> _load({bool silent = false, bool afterMutation = false}) async {
+    if (_scoringSessionInvalid ||
+        (silent && _accountReading && !afterMutation)) {
+      return;
+    }
     final generation = ++_accountGeneration;
     final target = widget.userId;
+    final gateway = widget.gateway;
+    final canManage = widget.canManage;
+    final page = _offset;
     bool isCurrent() =>
         mounted &&
         generation == _accountGeneration &&
@@ -199,37 +207,65 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
         (_scoringSessionSource == null ||
             _scoringSessionSource!.currentUserId == _scoringActorId);
     setState(() {
-      _loading = true;
+      _accountReading = true;
+      _loading = !silent;
       _error = null;
-      _account = null;
-      _history = [];
-      _clearScoring();
+      if (!silent) {
+        _account = null;
+        _history = [];
+        _clearScoring();
+      }
     });
+    var failed = false;
     try {
-      final account = widget.canManage
-          ? await widget.gateway.details(target)
-          : await widget.gateway.directoryDetails(target);
-      if (!isCurrent()) return;
-      final history = widget.canManage
-          ? await widget.gateway.history(target, _offset)
-          : <Map<String, dynamic>>[];
-      if (!isCurrent()) return;
-      setState(() {
-        _account = account;
-        _history = history.take(20).toList();
-        _more = history.length > 20;
-      });
-      if (widget.sectioned) {
-        _loadSelectedSection();
-      } else if (_scoringEnabled && account?['role'] == 'job_seeker') {
-        unawaited(_loadScoring(widget.userId));
+      Future<void> readAccount() async {
+        final account =
+            await (canManage
+                    ? gateway.details(target)
+                    : gateway.directoryDetails(target))
+                .timeout(workspaceFreshness);
+        if (failed || !isCurrent()) return;
+        setState(() {
+          _account = account;
+          _loading = false;
+        });
+        if (widget.sectioned) {
+          _loadSelectedSection();
+        } else if (_scoringEnabled &&
+            account?['role'] == 'job_seeker' &&
+            !silent) {
+          unawaited(_loadScoring(target));
+        }
+        if (!widget.sectioned && _scoringEnabled && canManage && !silent) {
+          unawaited(_loadActivity(target));
+        }
       }
-      if (!widget.sectioned && _scoringEnabled && widget.canManage) {
-        unawaited(_loadActivity(widget.userId));
+
+      Future<void> readHistory() async {
+        final history = await gateway
+            .history(target, page)
+            .timeout(workspaceFreshness);
+        if (failed || !isCurrent()) return;
+        setState(() {
+          _history = history.take(20).toList();
+          _more = history.length > 20;
+        });
       }
+
+      await Future.wait<void>([
+        readAccount(),
+        if (canManage) readHistory(),
+      ], eagerError: true);
     } on PostgrestException catch (error) {
+      failed = true;
       if (isCurrent()) {
         setState(() {
+          if (workspaceAccessDenied(error) ||
+              error.message == 'User Management permission is required.') {
+            _account = null;
+            _history = [];
+            _clearScoring();
+          }
           _error = switch (error.code) {
             'PGRST202' => 'Account details are temporarily unavailable. Please try again later.',
             'P0001'
@@ -240,20 +276,31 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
           };
         });
       }
-    } catch (_) {
+    } catch (failure) {
+      failed = true;
       if (isCurrent()) {
-        setState(
-          () => _error = 'Unable to load account details. Please retry.',
-        );
+        setState(() {
+          if (workspaceAccessDenied(failure) || failure is StateError) {
+            _account = null;
+            _history = [];
+            _clearScoring();
+          }
+          _error = 'Unable to load account details. Please retry.';
+        });
       }
     } finally {
-      if (isCurrent()) setState(() => _loading = false);
+      if (isCurrent()) {
+        setState(() {
+          _accountReading = false;
+          _loading = false;
+        });
+      }
     }
   }
 
   Future<void> _loadScoring(String targetUserId) async {
     final gateway = _scoringGateway;
-    if (gateway == null || _scoringSessionInvalid) return;
+    if (gateway == null || _scoringSessionInvalid || _scoringLoading) return;
     final generation = ++_scoringGeneration;
     _scoringRequested = true;
     final actorId = _scoringActorId;
@@ -281,28 +328,44 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     AdminReputationBreakdown? breakdown;
     List<Map<String, dynamic>> exclusions = const [];
     String? breakdownError;
-    try {
-      reputation = await gateway.jobSeekerReputation(targetUserId);
-    } catch (_) {
-      reputationError = 'Job Seeker Reputation is unavailable.';
+    Future<void> readReputation() async {
+      try {
+        reputation = await gateway
+            .jobSeekerReputation(targetUserId)
+            .timeout(workspaceFreshness);
+      } catch (_) {
+        reputationError = 'Job Seeker Reputation is unavailable.';
+      }
     }
-    if (!isCurrent()) return;
-    final trust = await _readTrust(gateway, targetUserId);
-    if (!isCurrent()) return;
+
     final eligibilityGateway = _trustEligibilityGateway;
+    Future<void> readBreakdown() async {
+      if (eligibilityGateway == null ||
+          !companyTrustReputationEligibilityEnabled) {
+        return;
+      }
+      try {
+        breakdown = await eligibilityGateway
+            .jobSeekerBreakdown(targetUserId)
+            .timeout(workspaceFreshness);
+      } catch (_) {
+        breakdownError = 'The eligible skill breakdown is unavailable.';
+      }
+    }
+
+    final (trust, _, _) = await (
+      _readTrust(gateway, targetUserId),
+      readReputation(),
+      readBreakdown(),
+    ).wait;
+    if (!isCurrent()) return;
     if (eligibilityGateway != null &&
         companyTrustReputationEligibilityEnabled) {
-      try {
-        breakdown = await eligibilityGateway.jobSeekerBreakdown(targetUserId);
-      } catch (_) {
-        breakdownError = 'The eligible skill breakdown is unavailable. Refresh scoring to try again.';
-      }
-      if (!isCurrent()) return;
       if (breakdown != null && !trust.denied && !trust.targetUnavailable) {
         try {
-          exclusions = await eligibilityGateway.reputationExclusions(
-            targetUserId,
-          );
+          exclusions = await eligibilityGateway
+              .reputationExclusions(targetUserId)
+              .timeout(workspaceFreshness);
         } on PostgrestException catch (error) {
           if (error.code != '42501') {
             breakdownError =
@@ -331,7 +394,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     String targetUserId,
   ) async {
     try {
-      final score = await gateway.jobSeekerTrustScore(targetUserId);
+      final score = await gateway
+          .jobSeekerTrustScore(targetUserId)
+          .timeout(workspaceFreshness);
       return (
         score: score,
         error: null,
@@ -411,7 +476,6 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     if (gateway == null || _scoringSessionInvalid) return;
     _activityRequested = true;
     final generation = ++_activityGeneration;
-    final accountGeneration = _accountGeneration;
     setState(() {
       _activityLoading = true;
       _activity = null;
@@ -421,7 +485,6 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
       final activity = await gateway.userActivity(targetUserId);
       if (!mounted ||
           generation != _activityGeneration ||
-          accountGeneration != _accountGeneration ||
           targetUserId != widget.userId ||
           _scoringSessionInvalid) {
         return;
@@ -430,7 +493,6 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     } catch (_) {
       if (mounted &&
           generation == _activityGeneration &&
-          accountGeneration == _accountGeneration &&
           targetUserId == widget.userId &&
           !_scoringSessionInvalid) {
         setState(() {
@@ -440,7 +502,6 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
     } finally {
       if (mounted &&
           generation == _activityGeneration &&
-          accountGeneration == _accountGeneration &&
           targetUserId == widget.userId) {
         setState(() => _activityLoading = false);
       }
@@ -489,7 +550,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
             'Unable to confirm the action. Check the saved status and history.';
       }
     } finally {
-      if (mounted && generation == _accountGeneration) await _load();
+      if (mounted && generation == _accountGeneration) {
+        await _load(silent: true, afterMutation: true);
+      }
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -593,7 +656,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
               if (_reputationExclusions.isNotEmpty)
                 ExpansionTile(
                   key: widget.sectioned
-                      ? const PageStorageKey<String>('account-excluded-evaluations')
+                      ? const PageStorageKey<String>(
+                          'account-excluded-evaluations',
+                        )
                       : null,
                   tilePadding: EdgeInsets.zero,
                   title: Text(
@@ -660,7 +725,9 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
               ],
               ExpansionTile(
                 key: widget.sectioned
-                    ? const PageStorageKey<String>('account-legacy-score-breakdown')
+                    ? const PageStorageKey<String>(
+                        'account-legacy-score-breakdown',
+                      )
                     : null,
                 tilePadding: EdgeInsets.zero,
                 title: const Text('Score Breakdown'),
@@ -697,18 +764,14 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                 'For privacy, target and conflict restrictions are not disclosed separately.',
               ),
           ],
-          TextButton.icon(
-            onPressed: () => _loadScoring(widget.userId),
-            icon: const Icon(Icons.refresh),
-            label: Text(
-              _reputationError != null ||
-                      _breakdownError != null ||
-                      _trustError != null ||
-                      _trustAccessDenied
-                  ? 'Retry scoring'
-                  : 'Refresh scoring',
+          if (_reputationError != null ||
+              _breakdownError != null ||
+              _trustError != null)
+            TextButton.icon(
+              onPressed: () => _loadScoring(widget.userId),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry scoring'),
             ),
-          ),
         ],
       ],
     );
@@ -950,24 +1013,28 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        _scoringEnabled &&
+  Duration? get workspaceRefreshInterval =>
+      widget.gateway is SupabaseUserManagementGateway
+      ? workspaceFreshness
+      : null;
+
+  @override
+  void refreshOnReturn() {
+    if (workspaceRefreshInterval == null || _saving || _scoringSessionInvalid) {
+      return;
+    }
+    unawaited(_load(silent: true));
+    if (_scoringEnabled &&
         !_scoringLoading &&
         (!widget.sectioned || _section == _AccountSection.reputationSafety) &&
         _account?['role'] == 'job_seeker' &&
         (ModalRoute.of(context)?.isCurrent ?? true)) {
-      if (_trustScore?.isEventBased == true) {
-        unawaited(_refreshTrust());
-      } else {
-        unawaited(_loadScoring(widget.userId));
-      }
+      unawaited(_refreshTrust());
     }
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _scoringGeneration++;
     unawaited(_scoringSessionSubscription?.cancel());
     super.dispose();
@@ -1135,7 +1202,11 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                   ),
                   (
                     'Joined',
-                    adminRecordDate(context, account['created_at'], time: false),
+                    adminRecordDate(
+                      context,
+                      account['created_at'],
+                      time: false,
+                    ),
                   ),
                 ])
                   ConstrainedBox(
@@ -1146,7 +1217,10 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
                       children: [
                         Text(field.$1, style: theme.textTheme.bodySmall),
                         const SizedBox(height: JobMateTheme.space4),
-                        Text(_value(field.$2), style: theme.textTheme.titleSmall),
+                        Text(
+                          _value(field.$2),
+                          style: theme.textTheme.titleSmall,
+                        ),
                       ],
                     ),
                   ),
@@ -1192,9 +1266,7 @@ class _UserAccountDetailsDialogState extends State<UserAccountDetailsDialog>
             _activitySection(area: AdminUserActivityArea.safety),
         ],
       ],
-      _AccountSection.management => [
-        ..._managementFields(account),
-      ],
+      _AccountSection.management => [..._managementFields(account)],
     };
     // Keep all tabs at the same viewport-relative height. Only the tab
     // content scrolls; the dialog, tab bar and Close action remain stable.

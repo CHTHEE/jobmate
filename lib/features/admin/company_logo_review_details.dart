@@ -76,8 +76,11 @@ class _CompanyLogoReviewDetailsState extends State<CompanyLogoReviewDetails> {
             : Image.network(
                 link.toString(),
                 fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const Center(
-                  child: Text('Image unavailable. Refresh images.'),
+                errorBuilder: (_, _, _) => Center(
+                  child: TextButton(
+                    onPressed: _loading ? null : _load,
+                    child: const Text('Retry image'),
+                  ),
                 ),
               ),
       ),
@@ -138,10 +141,11 @@ class _CompanyLogoReviewDetailsState extends State<CompanyLogoReviewDetails> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                TextButton(
-                  onPressed: _loading ? null : _load,
-                  child: const Text('Refresh images'),
-                ),
+                if (_error != null)
+                  TextButton(
+                    onPressed: _loading ? null : _load,
+                    child: const Text('Retry images'),
+                  ),
                 FilledButton(
                   onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Close'),

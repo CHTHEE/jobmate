@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:jobmate/features/admin/admin_activity_gateway.dart';
 import 'package:jobmate/features/admin/company_management_gateway.dart';
 import 'package:jobmate/features/admin/company_management_page.dart';
 import 'package:jobmate/shared/widgets/operational_records.dart';
@@ -33,6 +34,7 @@ class _CompanyGateway implements CompanyManagementGateway {
   bool canManage = true;
   Completer<bool>? permissionCompleter;
   Completer<void>? detailsCompleter;
+  Completer<void>? historyCompleter;
   bool failHistory = false;
 
   @override
@@ -129,7 +131,8 @@ class _CompanyGateway implements CompanyManagementGateway {
   @override
   Future<List<Map<String, dynamic>>> history(String companyId) async {
     historyLoaded = true;
-    if (failHistory) throw StateError('History unavailable');
+    await historyCompleter?.future;
+    if (failHistory) throw TimeoutException('History unavailable');
     return calls
         .map(
           (call) => {
@@ -152,6 +155,20 @@ class _CompanyGateway implements CompanyManagementGateway {
     status = action == 'restrict' ? 'restricted' : 'active';
     this.reason = status == 'restricted' ? reason : null;
   }
+}
+
+class _CompanyActivityProbe implements AdminActivityGateway {
+  int reads = 0;
+
+  @override
+  Future<AdminCompanyActivity> companyActivity(String companyId) async {
+    reads++;
+    throw StateError('Activity unavailable in this fixture');
+  }
+
+  @override
+  Future<AdminUserActivity> userActivity(String targetUserId) async =>
+      throw UnsupportedError('Only company activity is expected');
 }
 
 void main() {
@@ -202,45 +219,109 @@ void main() {
   });
 
   testWidgets(
-    'history failure allows retry while the earlier detail read finishes',
+    'company directory finishes before details and defers private reads',
     (tester) async {
-      final pending = Completer<void>();
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final activity = _CompanyActivityProbe();
       final gateway = _CompanyGateway()
-        ..detailsCompleter = pending
-        ..failHistory = true;
+        ..permissionCompleter = Completer<bool>()
+        ..detailsCompleter = Completer<void>();
       await tester.pumpWidget(
         MaterialApp(
           home: CompanyManagementPage(
-            companyId: 'company-1',
-            dialogMode: true,
             gateway: gateway,
+            activityGateway: activity,
+            scoringEnabledForTesting: true,
           ),
         ),
       );
+      await tester.pump();
+      expect(gateway.directoryCalls, hasLength(1));
+      expect(gateway.detailsLoaded, isTrue);
+      expect(gateway.historyLoaded, isFalse);
+      expect(activity.reads, 0);
+      expect(find.text('Example Works'), findsWidgets);
+      expect(find.byTooltip('Refresh companies'), findsNothing);
+      gateway.detailsCompleter!.complete();
       await tester.pumpAndSettle();
+      expect(gateway.historyLoaded, isFalse);
+
+      gateway.detailsCompleter = Completer<void>();
+      await tester.tap(find.text('View company details'));
+      await tester.pump();
+      expect(gateway.historyLoaded, isFalse);
+      gateway.permissionCompleter!.complete(true);
+      await tester.pump();
+      expect(gateway.historyLoaded, isTrue);
+      expect(activity.reads, 0);
+
+      gateway.detailsCompleter!.complete();
+      await tester.pumpAndSettle();
+      expect(activity.reads, 1);
+    },
+  );
+
+  testWidgets(
+    'slow and failed history does not hide confirmed company details',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final pending = Completer<void>();
+      final gateway = _CompanyGateway()
+        ..historyCompleter = pending
+        ..failHistory = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CompanyManagementPage(companyId: 'company-1', gateway: gateway),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Example Works'), findsOneWidget);
       expect(gateway.managementDetailsLoaded, isTrue);
       expect(gateway.historyLoaded, isTrue);
-      final error = find.text(
-        'We could not load company details. Please retry.',
-      );
-      expect(error, findsOneWidget);
-      expect(find.text('A synthetic company profile.'), findsNothing);
-
-      gateway
-        ..detailsCompleter = null
-        ..failHistory = false
-        ..description = 'Updated company profile';
-      await tester.tap(find.text('Retry').hitTestable());
-      await tester.pumpAndSettle();
-      expect(find.text('Updated company profile'), findsOneWidget);
-      expect(error, findsNothing);
+      expect(find.text('A synthetic company profile.'), findsOneWidget);
       expect(pending.isCompleted, isFalse);
 
       pending.complete();
       await tester.pumpAndSettle();
+      expect(find.text('Example Works'), findsOneWidget);
+      final warning = find.text(
+        'Restriction history is unavailable. Please retry.',
+      );
+      final scrollable = find
+          .descendant(
+            of: find.byKey(const ValueKey('company-details-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(warning, 250, scrollable: scrollable);
+      expect(warning, findsOneWidget);
+      gateway
+        ..failHistory = false
+        ..description = 'Updated company profile';
+      final retry = find.widgetWithText(TextButton, 'Retry');
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      expect(retry.hitTestable(), findsOneWidget);
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(warning, findsNothing);
+      expect(
+        find.text('No restriction actions have been recorded.'),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(
+        find.text('Updated company profile'),
+        -250,
+        scrollable: scrollable,
+      );
       expect(find.text('Updated company profile'), findsOneWidget);
       expect(find.text('A synthetic company profile.'), findsNothing);
-      expect(error, findsNothing);
       expect(tester.takeException(), isNull);
     },
   );

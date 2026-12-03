@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/jobmate_theme.dart';
@@ -175,22 +177,59 @@ class WorkspaceBranch extends InheritedWidget {
 mixin RefreshOnWorkspaceReturn<T extends StatefulWidget> on State<T> {
   bool? _wasActive;
   late final AppLifecycleListener _lifecycle;
+  Timer? _workspaceRefreshTimer;
 
   bool get refreshBeforeBuild => false;
+  Duration? get workspaceRefreshInterval => null;
+
+  void _syncWorkspaceTimer() {
+    final interval = workspaceRefreshInterval;
+    if (interval == null) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!WorkspaceBranch.isVisible(context) ||
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+      _stopWorkspaceTimer();
+      return;
+    }
+    _workspaceRefreshTimer ??= Timer.periodic(
+      interval,
+      (_) => _refreshVisibleWorkspace(),
+    );
+  }
+
+  void _stopWorkspaceTimer() {
+    _workspaceRefreshTimer?.cancel();
+    _workspaceRefreshTimer = null;
+  }
+
+  void _refreshVisibleWorkspace() {
+    if (!mounted || !WorkspaceBranch.isVisible(context)) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle == null || lifecycle == AppLifecycleState.resumed) {
+      refreshOnReturn();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
       onResume: () {
-        if (_wasActive == true) refreshOnReturn();
+        if (workspaceRefreshInterval != null) {
+          _syncWorkspaceTimer();
+          _refreshVisibleWorkspace();
+        } else if (_wasActive == true) {
+          refreshOnReturn();
+        }
       },
+      onInactive: _stopWorkspaceTimer,
     );
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncWorkspaceTimer();
     if (!WorkspaceBranch.isHosted(context)) return;
     final active = WorkspaceBranch.isActive(context);
     final returning = active && _wasActive == false;
@@ -207,6 +246,7 @@ mixin RefreshOnWorkspaceReturn<T extends StatefulWidget> on State<T> {
 
   @override
   void dispose() {
+    _stopWorkspaceTimer();
     _lifecycle.dispose();
     super.dispose();
   }

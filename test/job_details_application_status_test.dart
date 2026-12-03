@@ -80,6 +80,33 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'performance: job details show retained content while rechecking eligibility',
+    (tester) async {
+      await module.browse.load();
+      final result = Completer<List<Map<String, dynamic>>>();
+      jobs.fetch = () => result.future;
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pump();
+      expect(find.text('Flutter Developer'), findsOneWidget);
+      final checking = find.widgetWithText(
+        FilledButton,
+        'Checking application status…',
+      );
+      expect(tester.widget<FilledButton>(checking).onPressed, isNull);
+      result.complete(jobs.rows);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Apply Now'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+    },
+  );
+
   Future<void> tap(WidgetTester tester, String label) async {
     await tester.ensureVisible(find.text(label));
     await tester.tap(find.text(label));

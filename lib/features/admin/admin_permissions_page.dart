@@ -12,6 +12,7 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'admin_internal_trust_permission_control.dart';
@@ -35,10 +36,12 @@ class AdminPermissionsPage extends StatefulWidget {
   State<AdminPermissionsPage> createState() => _AdminPermissionsPageState();
 }
 
-class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
+class _AdminPermissionsPageState extends State<AdminPermissionsPage>
+    with RefreshOnWorkspaceReturn<AdminPermissionsPage> {
   final _supabase = Supabase.instance.client;
   final _actorId = Supabase.instance.client.auth.currentUser?.id;
   StreamSubscription<dynamic>? _authStateSubscription;
+  Timer? _searchDebounce;
 
   static const _pageSize = 5;
 
@@ -87,6 +90,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _authStateSubscription?.cancel();
     _listController
       ..removeListener(_onListScroll)
@@ -102,6 +106,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
       _selectedAdmin = null;
       _offset = 0;
       _hasMore = false;
+      _isLoading = _isLoadingMore = false;
       _canInviteAdmins = false;
       _superadminListAuthorized = false;
       _delegatedManagementAuthorized = false;
@@ -130,8 +135,65 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
     }
   }
 
-  Future<void> _loadAdmins({bool loadMore = false}) async {
+  @override
+  Duration get workspaceRefreshInterval => workspaceFreshness;
+
+  @override
+  void refreshOnReturn() {
+    if (_actorId == null ||
+        _isUpdating ||
+        _isLoading ||
+        _isLoadingMore ||
+        (_searchDebounce?.isActive ?? false)) {
+      return;
+    }
+    unawaited(_loadAdmins(keepWindow: true));
+    unawaited(_loadInvitePermission());
+  }
+
+  Future<void> _loadAdmins({
+    bool loadMore = false,
+    bool keepWindow = false,
+  }) async {
     if (_isLoading || _isLoadingMore || (loadMore && !_hasMore)) return;
+    final requestGeneration = ++_adminListRequestGeneration;
+    final search = _searchText.trim();
+    final requestOffset = loadMore ? _offset : 0;
+    final window = keepWindow && _offset > _pageSize ? _offset : _pageSize;
+    bool current() =>
+        mounted && requestGeneration == _adminListRequestGeneration;
+
+    Future<List<dynamic>> readWindow(
+      String rpc, {
+      bool acceptsSearch = false,
+      int maxBatch = _pageSize + 1,
+    }) async {
+      final rows = <dynamic>[];
+      do {
+        final limit = (window + 1 - rows.length).clamp(1, maxBatch);
+        final batch = await _supabase
+            .rpc(
+              rpc,
+              params: {
+                if (acceptsSearch) 'p_search': search.isEmpty ? null : search,
+                'p_limit': limit,
+                'p_offset': requestOffset + rows.length,
+              },
+            )
+            .timeout(workspaceFreshness);
+        _checkSession();
+        if (batch is! List) {
+          throw const FormatException('Unexpected administrator list.');
+        }
+        rows.addAll(batch);
+        if (batch.length < limit ||
+            !current() ||
+            (acceptsSearch && search != _searchText.trim())) {
+          break;
+        }
+      } while (rows.length <= window);
+      return rows;
+    }
 
     setState(() {
       if (loadMore) {
@@ -145,9 +207,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
     });
 
     try {
-      final requestGeneration = ++_adminListRequestGeneration;
       _checkSession();
-      final requestOffset = loadMore ? _offset : 0;
 
       dynamic data;
       Map<String, dynamic>? managementAccess;
@@ -157,9 +217,9 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
       // been deployed; never use a Superadmin-only list as an ordinary-Admin
       // directory.
       try {
-        final access = await _supabase.rpc(
-          'get_my_administrator_management_access_v1',
-        );
+        final access = await _supabase
+            .rpc('get_my_administrator_management_access_v1')
+            .timeout(workspaceFreshness);
         if (access is! List || access.length != 1 || access.first is! Map) {
           throw const FormatException(
             'Unexpected administrator access response.',
@@ -176,15 +236,10 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         // and read-only Administrators, where permission columns must not be
         // disclosed.
         if (managementAccess['is_active_superadmin'] != true) {
-          data = await _supabase.rpc(
+          data = await readWindow(
             'list_administrator_directory_v1',
-            params: {
-              'p_search': _searchText.trim().isEmpty
-                  ? null
-                  : _searchText.trim(),
-              'p_limit': _pageSize + 1,
-              'p_offset': requestOffset,
-            },
+            acceptsSearch: true,
+            maxBatch: 101,
           );
           schemaVersion = 11;
         }
@@ -199,9 +254,11 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         );
         for (var index = 0; index < versions.length; index++) {
           try {
-            data = await _supabase.rpc(
+            data = await readWindow(
               versions[index].name,
-              params: {'p_limit': _pageSize + 1, 'p_offset': requestOffset},
+              maxBatch: versions[index].schemaVersion >= 9
+                  ? 101
+                  : _pageSize + 1,
             );
             schemaVersion = versions[index].schemaVersion;
             break;
@@ -218,7 +275,9 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
       var userReportsAvailable = schemaVersion == 6;
       var jobModerationAvailable = schemaVersion >= 7;
 
-      if (!mounted || requestGeneration != _adminListRequestGeneration) return;
+      if (!current() || (schemaVersion == 11 && search != _searchText.trim())) {
+        return;
+      }
 
       _checkSession();
 
@@ -253,7 +312,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         // locally during rollout; v8 also filters before pagination.
         final page = rows
             .where((row) => row['can_manage_admin_permissions'] != true)
-            .take(_pageSize)
+            .take(window)
             .toList();
         if (loadMore) {
           final existingIds = _admins.map((row) => row['user_id']).toSet();
@@ -263,9 +322,8 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         } else {
           _admins = page;
         }
-        _offset =
-            requestOffset + (rows.length > _pageSize ? _pageSize : rows.length);
-        _hasMore = rows.length > _pageSize;
+        _offset = requestOffset + (rows.length > window ? window : rows.length);
+        _hasMore = rows.length > window;
         final selectedId = _selectedAdmin?['user_id'];
         Map<String, dynamic>? selected;
         for (final row in _admins) {
@@ -289,12 +347,18 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         _internalTrustPermissionProjectionAvailable = schemaVersion == 10;
       });
     } on PostgrestException catch (error) {
-      if (!mounted) return;
+      if (!current()) return;
       setState(() {
         _superadminListAuthorized = false;
         _delegatedManagementAuthorized = false;
         _administratorManagementBackendAvailable = false;
         _internalTrustPermissionProjectionAvailable = false;
+        if (workspaceAccessDenied(error)) {
+          _admins = [];
+          _selectedAdmin = null;
+          _offset = 0;
+          _hasMore = false;
+        }
         if (loadMore) {
           _loadMoreError = 'Could not load more administrators. Retry.';
         } else {
@@ -304,7 +368,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         }
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!current()) return;
 
       debugPrint('Admin list loading failed: $error');
 
@@ -329,11 +393,15 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
         }
       });
     } finally {
-      if (mounted) {
+      if (current()) {
         setState(() {
           _isLoading = false;
           _isLoadingMore = false;
         });
+        if (search != _searchText.trim() &&
+            !(_searchDebounce?.isActive ?? false)) {
+          unawaited(_loadAdmins());
+        }
       }
     }
   }
@@ -342,10 +410,8 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
     final actorId = _actorId;
     if (actorId == null) return;
     try {
-      final response = await _supabase.functions.invoke(
-        'admin-invitations',
-        body: const {'action': 'check_access'},
-      );
+      final response = await checkWorkspaceAdminAccess(_supabase)
+          .timeout(workspaceFreshness);
       if (!mounted || _supabase.auth.currentUser?.id != actorId) return;
       final data = response.data;
       if (data is! Map ||
@@ -553,7 +619,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
     } finally {
       // 不在本地猜测开关结果，重新读取 Database。
       if (mounted) {
-        await _loadAdmins();
+        await _loadAdmins(keepWindow: true);
 
         if (mounted) {
           setState(() {
@@ -625,7 +691,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
     } finally {
       if (mounted) {
         // Never retain an optimistic or stale sensitive-permission value.
-        await _loadAdmins();
+        await _loadAdmins(keepWindow: true);
         if (mounted) setState(() => _isUpdating = false);
       }
     }
@@ -697,7 +763,7 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
       message = 'Unable to confirm the delegated access update.';
     } finally {
       if (mounted) {
-        await _loadAdmins();
+        await _loadAdmins(keepWindow: true);
         if (mounted) setState(() => _isUpdating = false);
       }
     }
@@ -1097,7 +1163,10 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
       }
     });
     if (_administratorManagementBackendAvailable) {
-      unawaited(_loadAdmins());
+      _searchDebounce?.cancel();
+      _searchDebounce = Timer(const Duration(milliseconds: 280), () {
+        if (mounted) unawaited(_loadAdmins());
+      });
     }
   }
 
@@ -1234,11 +1303,6 @@ class _AdminPermissionsPageState extends State<AdminPermissionsPage> {
                                   children: [
                                     const Expanded(
                                       child: Text('Administrators'),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Refresh administrators',
-                                      onPressed: _isBusy ? null : _loadAdmins,
-                                      icon: const Icon(Icons.refresh),
                                     ),
                                   ],
                                 ),

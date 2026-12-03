@@ -294,7 +294,17 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_isAdminQueue || _queueInitialized) return;
+    if (!_isAdminQueue) return;
+    if (_queueInitialized) {
+      if (widget.changes == null && gateway is SupabaseDisputeGateway) {
+        if (!WorkspaceBranch.isActive(context)) {
+          _stopChanges();
+        } else if (_changeChannel == null && !loading && error == null) {
+          _listenForChanges();
+        }
+      }
+      return;
+    }
     _queueInitialized = true;
     _queueView = WorkspaceViewScope.of(context);
     if (_queueView?.fields case (
@@ -425,7 +435,8 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     }
     if (!mediationMessagesEnabled ||
         activeGateway is! SupabaseDisputeGateway ||
-        actor == null) {
+        actor == null ||
+        (_isAdminQueue && !WorkspaceBranch.isActive(context))) {
       return;
     }
     final channel = activeGateway.client.channel(
@@ -494,17 +505,13 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
             : Supabase.instance.client;
         final id = client.auth.currentUser?.id;
         if (id == null) throw StateError('Sign in to view disputes.');
-        final profile = await client
-            .from('users')
-            .select('role,status')
-            .eq('user_id', id)
-            .single()
+        final profile = await loadWorkspaceAccount(client)
             .timeout(_readTimeout);
-        if (client.auth.currentUser?.id != id) {
+        if (profile == null || client.auth.currentUser?.id != id) {
           throw StateError('Your account changed.');
         }
-        nextRole = profile['role'] as String;
-        nextStatus = profile['status'] as String;
+        nextRole = profile.role;
+        nextStatus = profile.status;
       }
       if (!current()) return;
       final id = requestedId;
@@ -1686,11 +1693,6 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                 _rememberQueueView();
               },
             ),
-          ),
-          IconButton(
-            tooltip: 'Refresh disputes',
-            onPressed: _loadInFlight ? null : _reconcile,
-            icon: const Icon(Icons.refresh),
           ),
         ],
       ),

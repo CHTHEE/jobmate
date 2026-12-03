@@ -18,40 +18,57 @@ import 'work_attendance_repository_test.dart' show FakeSource, assignment;
 
 void main() {
   _jobSeekerDashboardTests();
-  for (final role in ['job_seeker', 'employer']) {
-    testWidgets('$role presents completed profile appropriately', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: DashboardContent(
-                profile: {
-                  'role': role,
-                  'name': 'Test User',
-                  'phone_num': '0123456789',
-                  'profile_image_url': 'https://example.com/photo.jpg',
-                  'status': 'active',
-                },
-                email: 'test@example.com',
-                onProfile: () {},
-                onCompany: () {},
-                onVerification: () {},
+  testWidgets(
+    'Employer shows completion only for a loaded incomplete profile',
+    (tester) async {
+      Future<void> show({required String photo, bool loading = false}) =>
+          tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: DashboardContent(
+                    profile: {
+                      'role': 'employer',
+                      'name': 'Test User',
+                      'phone_num': '0123456789',
+                      'profile_image_url': photo,
+                      'status': 'active',
+                    },
+                    email: 'test@example.com',
+                    refreshingAccount: loading,
+                    onProfile: () {},
+                    onCompany: () {},
+                    onVerification: () {},
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
+          );
+
+      final prompt = find.text('Profile completion: 75%');
+      final progress = find.byWidgetPredicate(
+        (widget) => widget is LinearProgressIndicator && widget.value == .75,
       );
-      await tester.pump();
-      expect(
-        find.text('Complete your profile'),
-        role == 'job_seeker' ? findsOneWidget : findsNothing,
-      );
-      if (role == 'job_seeker') expect(find.text('100%'), findsOneWidget);
-      expect(find.textContaining('Profile completion:'), findsNothing);
-    });
-  }
+      await show(photo: '', loading: true);
+      expect(prompt, findsNothing);
+      expect(progress, findsNothing);
+
+      await show(photo: '');
+      expect(prompt, findsOneWidget);
+      expect(progress, findsOneWidget);
+
+      await show(photo: 'https://example.com/photo.jpg');
+      expect(prompt, findsNothing);
+      expect(find.textContaining('100%'), findsNothing);
+      expect(find.text('Edit profile'), findsNothing);
+      expect(find.text('Add a profile photo'), findsNothing);
+      expect(find.text('Verification documents'), findsOneWidget);
+
+      await show(photo: '');
+      expect(prompt, findsOneWidget);
+      expect(progress, findsOneWidget);
+    },
+  );
 }
 
 class _SnapshotSource extends TestMyApplicationsSource
@@ -107,6 +124,83 @@ void _jobSeekerDashboardTests() {
     await work.changes.close();
   });
 
+  testWidgets(
+    'Job Seeker completion waits for saved About Me and verified email',
+    (tester) async {
+      var pending = Completer<Map<String, List<Map<String, dynamic>>>>();
+      var verified = false;
+      Future<void> showProfile({bool refreshing = false}) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: JobSeekerDashboard(
+                name: 'New graduate',
+                email: 'seeker@example.invalid',
+                emailVerified: verified,
+                phone: '0123456789',
+                photo: 'saved-photo',
+                refreshingProfile: refreshing,
+                onProfile: () {},
+                createData: () => JobSeekerDashboardData(
+                  applications: MyApplicationsRepository(applications),
+                  jobs: PublishedJobsRepository(jobs),
+                  work: WorkAttendanceRepository(work),
+                  loadProfile: (_) => pending.future,
+                  loadReputation: reputation,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await showProfile();
+      expect(find.text('Complete your profile'), findsNothing);
+      pending.complete({
+        'about': [
+          {'headline': 'New graduate', 'bio': '   '},
+        ],
+        'skills': [
+          {'skill_name': 'Excel'},
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('60%'), findsOneWidget);
+      expect(find.text('Verify your email'), findsOneWidget);
+      expect(find.text('Add an About Me bio'), findsOneWidget);
+      expect(find.text('Add at least one skill'), findsNothing);
+
+      verified = true;
+      await showProfile();
+      expect(find.text('80%'), findsOneWidget);
+
+      pending = Completer();
+      await showProfile(refreshing: true);
+      await showProfile();
+      expect(find.text('Complete your profile'), findsNothing);
+      pending.complete({
+        'about': [
+          {'bio': ' I '},
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Complete your profile'), findsNothing);
+      expect(find.text('Edit profile'), findsNothing);
+
+      pending = Completer();
+      await showProfile(refreshing: true);
+      await showProfile();
+      pending.complete({
+        'about': [
+          {'bio': ''},
+        ],
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Complete your profile'), findsOneWidget);
+      expect(find.text('80%'), findsOneWidget);
+    },
+  );
+
   Future<void> show(
     WidgetTester tester, {
     double width = 1060,
@@ -134,6 +228,7 @@ void _jobSeekerDashboardTests() {
                     child: JobSeekerDashboard(
                       name: 'Real Seeker',
                       email: 'seeker@example.invalid',
+                      emailVerified: true,
                       phone: '',
                       photo: '',
                       onProfile: () {},
@@ -277,7 +372,7 @@ void _jobSeekerDashboardTests() {
       await show(tester);
       await tester.pumpAndSettle();
       expect(find.text('Real Seeker'), findsOneWidget);
-      expect(find.text('50%'), findsOneWidget);
+      expect(find.text('40%'), findsOneWidget);
       expect(applications.calls, 1);
       expect(jobs.calls, 1);
       expect(find.text('Current application statuses'), findsOneWidget);

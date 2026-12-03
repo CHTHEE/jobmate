@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jobmate/shared/widgets/loading_feedback.dart';
 import 'package:jobmate/features/work_attendance/engagement_closure_controls.dart';
 
 import 'work_assignment_creation_dialog_test.dart'
@@ -32,6 +33,26 @@ Widget controls(
 );
 
 void main() {
+  testWidgets('closure status timeout ends loading and permits a fresh retry', (
+    tester,
+  ) async {
+    final pending = Completer<Map<String, dynamic>>();
+    final gateway = FakeEngagementClosureGateway()
+      ..statusHandler = (_) => pending.future;
+    await tester.pumpWidget(controls(gateway));
+    expect(find.byType(LoadingProgress), findsOneWidget);
+    await tester.pump(const Duration(seconds: 20));
+    expect(find.byType(LoadingProgress), findsNothing);
+    gateway.statusHandler = (_) async => {
+      'closure_status': 'closed',
+      'eligible': false,
+    };
+    await tester.tap(find.text('Refresh engagement status'));
+    await tester.pumpAndSettle();
+    pending.complete({'closure_status': 'open', 'eligible': true});
+    await tester.pumpAndSettle();
+    expect(find.text('Engagement status: Closed'), findsOneWidget);
+  });
   testWidgets(
     'closure eligibility is separate from the open engagement status',
     (tester) async {

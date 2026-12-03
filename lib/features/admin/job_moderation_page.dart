@@ -64,6 +64,7 @@ class _JobModerationPageState extends State<JobModerationPage>
   bool _refreshing = false;
   bool _hasMore = false;
   bool _reviewDialogOpen = false;
+  DateTime? _loadedAt;
 
   bool get _usesCompleteSnapshot =>
       _search.isNotEmpty ||
@@ -101,7 +102,11 @@ class _JobModerationPageState extends State<JobModerationPage>
 
   @override
   void refreshOnReturn() {
-    if (widget.jobId == null && !(_searchDebounce?.isActive ?? false)) {
+    if (widget.jobId == null &&
+        !_reviewDialogOpen &&
+        !(_searchDebounce?.isActive ?? false) &&
+        (_loadedAt == null ||
+            DateTime.now().difference(_loadedAt!) >= workspaceFreshness)) {
       unawaited(_load(silent: _jobs.isNotEmpty));
     }
   }
@@ -166,11 +171,9 @@ class _JobModerationPageState extends State<JobModerationPage>
         final ids = <Object?>{};
         var cursor = 0;
         while (true) {
-          final rows = await _gateway.list(
-            status: status,
-            limit: _snapshotBatchSize,
-            offset: cursor,
-          );
+          final rows = await _gateway
+              .list(status: status, limit: _snapshotBatchSize, offset: cursor)
+              .timeout(workspaceFreshness);
           if (!current()) return;
           if (rows.any((row) => !ids.add(row['job_id']))) {
             throw const FormatException(
@@ -184,11 +187,9 @@ class _JobModerationPageState extends State<JobModerationPage>
         _completeRows = all;
         _applyCompleteSnapshot(generation);
       } else {
-        final rows = await _gateway.list(
-          status: status,
-          limit: _pageSize + 1,
-          offset: offset,
-        );
+        final rows = await _gateway
+            .list(status: status, limit: _pageSize + 1, offset: offset)
+            .timeout(workspaceFreshness);
         if (!current()) return;
         setState(() {
           _completeRows = [];
@@ -197,6 +198,7 @@ class _JobModerationPageState extends State<JobModerationPage>
           _totalResults = null;
         });
       }
+      if (current()) _loadedAt = DateTime.now();
     } catch (error) {
       if (current()) {
         setState(() {
@@ -599,8 +601,6 @@ class _JobModerationPageState extends State<JobModerationPage>
               const Text('Filtered from the complete authorized directory'),
           ],
         ),
-        if (_refreshing)
-          const LoadingProgress(label: 'Refreshing job moderation'),
         if (_error != null) _errorPanel(),
         if (_loading && _jobs.isEmpty)
           const Padding(
@@ -925,7 +925,7 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
   }
 
   Future<void> _load({bool silent = false}) async {
-    if (!mounted || _closing || (_loading && !silent) || _refreshing) return;
+    if (!mounted || _closing || _loading || _refreshing) return;
     setState(() {
       if (silent) {
         _refreshing = true;
@@ -938,17 +938,21 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
       final result = await Future.wait([
         widget.gateway.details(widget.jobId),
         widget.gateway.history(widget.jobId),
-      ]);
+      ], eagerError: true).timeout(workspaceFreshness);
       if (!mounted) return;
       setState(() {
         _job = result[0] as Map<String, dynamic>;
         _history = result[1] as List<Map<String, dynamic>>;
       });
-    } catch (_) {
+    } catch (failure) {
       if (mounted) {
-        setState(
-          () => _error = 'We could not load this job review. Please retry.',
-        );
+        setState(() {
+          if (workspaceAccessDenied(failure) || failure is StateError) {
+            _job = null;
+            _history = [];
+          }
+          _error = 'We could not load this job review. Please retry.';
+        });
       }
     } finally {
       if (mounted) {
@@ -961,7 +965,7 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
   }
 
   void _closeReview() {
-    if (!mounted || _busy || _closing) return;
+    if (!mounted || _busy || _closing || _loading || _refreshing) return;
     _closing = true;
     widget.onClose(_changed);
   }
@@ -984,7 +988,7 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
       _changed = true;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(_success(action))));
-      await _load();
+      await _load(silent: true);
     } catch (_) {
       if (mounted) {
         setState(
@@ -1114,8 +1118,6 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
             ),
           ),
           const Divider(height: 1),
-          if (_refreshing)
-            const LoadingProgress(label: 'Refreshing job review'),
           Expanded(
             child: _loading && job == null
                 ? const LoadingStatus(label: 'Loading job review')
@@ -1225,7 +1227,9 @@ class _JobModerationReviewPanelState extends State<_JobModerationReviewPanel>
                       children: [
                         for (final action in _actions(status)) ...[
                           OutlinedButton.icon(
-                            onPressed: _busy ? null : () => _act(action.$1),
+                            onPressed: _busy || _refreshing
+                                ? null
+                                : () => _act(action.$1),
                             icon: Icon(action.$3),
                             label: Text(action.$2),
                           ),

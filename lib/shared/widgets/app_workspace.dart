@@ -1700,7 +1700,10 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
                           destination(item)
                       else
                         ExpansionTile(
-                          key: ValueKey(group.key),
+                          key: PageStorageKey((
+                            'workspace-sidebar-section',
+                            group.key,
+                          )),
                           controller: _controllers.putIfAbsent(
                             group.key,
                             ExpansibleController.new,

@@ -155,6 +155,7 @@ class ChatFixtureSource implements ChatSource {
 class ChatFixtureStorage extends GotrueAsyncStorage {
   final values = <String, String>{};
   final pending = <String, List<PendingChatSend>>{};
+  Future<void>? pendingRecovery;
   bool fail = false;
   @override
   Future<String?> getItem({required String key}) async {
@@ -178,6 +179,7 @@ class ChatFixturePendingStore implements ChatPendingStore {
   final ChatFixtureStorage storage;
   @override
   Future<List<PendingChatSend>> load(String actorId) async {
+    await storage.pendingRecovery;
     if (storage.fail) throw StateError('storage unavailable');
     return [...storage.pending[actorId] ?? []];
   }

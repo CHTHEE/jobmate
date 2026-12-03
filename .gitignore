@@ -72,6 +72,7 @@ supabase/.temp/
 /supabase/patches/*
 !/supabase/patches/dispute_mediation_candidate.sql
 !/supabase/patches/dispute_mediation_messages_integration_candidate.sql
+!/supabase/patches/payment_temporary_hourly_eligibility_candidate.sql
 !/supabase/patches/profile_schema_extension_local.sql
 /supabase/migrations/20261120000100_allow_temporary_job_postings.sql
 

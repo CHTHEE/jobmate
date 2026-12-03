@@ -5,21 +5,105 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 // ignore: depend_on_referenced_packages
 import 'package:http/http.dart' as http;
 // ignore: depend_on_referenced_packages
 import 'package:http/testing.dart';
 import 'package:jobmate/features/chat/workforce_chat_source.dart';
+import 'package:jobmate/features/admin/admin_trust_eligibility_gateway.dart';
+import 'package:jobmate/features/admin/admin_users_page.dart';
+import 'package:jobmate/features/applications/module2_repository.dart';
+import 'package:jobmate/features/applications/my_applications_repository.dart';
+import 'package:jobmate/features/home/home_page.dart';
+import 'package:jobmate/features/recommendations/recommendations_page.dart';
 import 'package:jobmate/main.dart';
 import 'package:jobmate/shared/navigation/app_routes.dart';
+import 'package:jobmate/shared/navigation/workspace_branches.dart';
 import 'package:jobmate/shared/navigation/workspace_memory.dart';
 import 'package:jobmate/shared/navigation/workspace_session.dart';
+import 'package:jobmate/shared/widgets/app_workspace.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'fixtures/chat_ui.dart';
 import 'fixtures/notifications_source.dart';
 import 'fixtures/offline_realtime.dart';
+import 'fixtures/my_applications_source.dart';
+import 'published_jobs_test.dart' show publishedRow;
+
+Future<SupabaseClient> _navigationSession(
+  WidgetTester tester,
+  Future<http.Response> Function(http.Request) respond,
+) async {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const preferences = MethodChannel('plugins.flutter.io/shared_preferences');
+  messenger.setMockMethodCallHandler(
+    preferences,
+    (call) async => call.method == 'getAll' ? <String, Object>{} : true,
+  );
+  addTearDown(() => messenger.setMockMethodCallHandler(preferences, null));
+  return (await tester.runAsync(() async {
+    await Supabase.initialize(
+      url: 'https://example.supabase.co',
+      publishableKey: 'fixture-key',
+      authOptions: const FlutterAuthClientOptions(
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUri: false,
+        localStorage: EmptyLocalStorage(),
+      ),
+      realtimeClientOptions: offlineRealtimeOptions,
+      httpClient: MockClient(respond),
+    );
+    addTearDown(() => Supabase.instance.dispose());
+    final client = Supabase.instance.client;
+    await client.auth.setInitialSession(
+      jsonEncode({
+        'access_token': 'eyJhbGciOiJub25lIn0.eyJyb2xlIjoiYXV0aGVudGljYXRlZCJ9.',
+        'token_type': 'bearer',
+        'user': {
+          'id': 'navigation-fixture',
+          'email': 'fixture@example.invalid',
+        },
+      }),
+    );
+    return client;
+  }))!;
+}
+
+http.Response _jsonResponse(
+  http.Request request,
+  Object? body, {
+  String? range,
+}) => http.Response(
+  jsonEncode(body),
+  200,
+  headers: {'content-type': 'application/json', 'content-range': ?range},
+  request: request,
+);
+
+class _RadarProbe implements AdminTrustEligibilityGateway {
+  int reads = 0;
+
+  @override
+  Future<AdminReputationBreakdown> jobSeekerBreakdown(
+    String targetUserId,
+  ) async {
+    reads++;
+    return AdminReputationBreakdown(
+      targetUserId: targetUserId,
+      publishedCount: 1,
+      eligibleCount: 1,
+      excludedCount: 0,
+      criteria: const [],
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   testWidgets(
@@ -463,6 +547,235 @@ void main() {
     );
   }
 
+  for (final role in ['employer', 'job_seeker']) {
+    testWidgets(
+      '$role dashboard stays mounted on return during an account read',
+      (tester) async {
+        Completer<void>? accountRead;
+        await _navigationSession(tester, (request) async {
+          final endpoint = request.url.pathSegments.last;
+          if (endpoint == 'users') await accountRead?.future;
+          return _jsonResponse(request, switch (endpoint) {
+            'users' => {'role': role, 'status': 'active', 'name': 'Fixture'},
+            'company_memberships' => [
+              {
+                'company_id': 'company-a',
+                'member_role': 'owner',
+                'membership_status': 'active',
+              },
+            ],
+            'companies' => {
+              'company_id': 'company-a',
+              'company_name': 'Company A',
+              'verification_status': 'verified',
+            },
+            _ => [],
+          }, range: '*/0');
+        });
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: AppRoutes.home,
+              builder: (_, _) => HomePage(
+                email: 'fixture@example.invalid',
+                account: (
+                  id: 'navigation-fixture',
+                  role: role,
+                  status: 'active',
+                  name: 'Fixture',
+                  phone: null,
+                  verificationStatus: null,
+                  avatarUrl: null,
+                ),
+              ),
+            ),
+            GoRoute(
+              path: AppRoutes.documentSubmission,
+              builder: (_, _) => const Scaffold(body: Text('Second route')),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpAndSettle();
+        final heading = role == 'employer'
+            ? 'Recruiting and workforce operations'
+            : 'Your working day';
+        expect(find.text(heading), findsOneWidget);
+        final home = tester.state(find.byType(HomePage));
+        tester.widget<AppWorkspace>(find.byType(AppWorkspace)).onNavigate!(
+          AppRoutes.documentSubmission,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Second route'), findsOneWidget);
+
+        accountRead = Completer<void>();
+        router.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('Loading dashboard...'), findsNothing);
+        expect(find.text(heading), findsOneWidget);
+        expect(tester.state(find.byType(HomePage)), same(home));
+        if (role == 'employer') {
+          expect(find.text('Active job posts'), findsNothing);
+        }
+        accountRead.complete();
+        await tester.pumpAndSettle();
+        expect(find.text(heading), findsOneWidget);
+        expect(tester.state(find.byType(HomePage)), same(home));
+      },
+    );
+  }
+
+  testWidgets('For You reuses warm lists while the profile is pending', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    const shellReads = {
+      'list_my_notifications',
+      'list_my_workforce_chat_groups',
+      'list_jobmate_messages_v1',
+    };
+    Iterable<String> recommendationReads() => calls.where(
+      (rpc) => rpc.startsWith('list_') && !shellReads.contains(rpc),
+    );
+    Completer<void>? applicationRead;
+    final client = await _navigationSession(tester, (request) async {
+      final rpc = request.url.pathSegments.last;
+      calls.add(rpc);
+      if (rpc == 'list_my_job_applications') await applicationRead?.future;
+      return switch (rpc) {
+        'users' => _jsonResponse(request, {'name': 'Fixture'}),
+        'list_published_jobs' => _jsonResponse(request, [
+          publishedRow('real-job-id')..['title'] = 'Previously applied job',
+          publishedRow('open-job')..['title'] = 'Available job',
+        ], range: '0-1/2'),
+        'list_my_job_applications' => _jsonResponse(request, [
+          applicationRow('application-1'),
+        ]),
+        'list_my_notifications' ||
+        'list_my_workforce_chat_groups' ||
+        'list_jobmate_messages_v1' => _jsonResponse(request, []),
+        _ => throw StateError('Unexpected fixture request: $rpc'),
+      };
+    });
+    final module = Module2Repository(
+      publishedSource: SupabasePublishedJobsSource(client),
+      myApplicationsSource: SupabaseMyApplicationsSource(client),
+    );
+    addTearDown(module.dispose);
+    await tester.runAsync(() async {
+      await Future.wait([module.browse.load(), module.myApplications.load()]);
+    });
+    final profile = Completer<Map<String, List<Map<String, dynamic>>>>();
+    Widget page() => MaterialApp(
+      home: RecommendationsPage(
+        repository: module,
+        loadProfile: (_) => profile.future,
+      ),
+    );
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    expect(find.text('Recommended for you'), findsOneWidget);
+    expect(find.text('Loading recommendations...'), findsOneWidget);
+    expect(
+      recommendationReads(),
+      unorderedEquals(['list_published_jobs', 'list_my_job_applications']),
+    );
+    profile.complete({});
+    await tester.pumpAndSettle();
+    expect(find.text('Available job'), findsOneWidget);
+    expect(find.text('Previously applied job'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(page());
+    await tester.pumpAndSettle();
+    expect(find.text('Available job'), findsOneWidget);
+    expect(recommendationReads(), hasLength(2));
+
+    applicationRead = Completer<void>();
+    final recheck = module.myApplications.load();
+    await tester.pump();
+    expect(find.text('Recommended for you'), findsOneWidget);
+    expect(find.text('Available job'), findsNothing);
+    applicationRead.complete();
+    await recheck;
+    await tester.pumpAndSettle();
+    expect(find.text('Available job'), findsOneWidget);
+    expect(find.text('Previously applied job'), findsNothing);
+  });
+
+  testWidgets(
+    'Admin radar stays mounted and hidden while permission refreshes',
+    (tester) async {
+      Completer<void>? permission;
+      var allowed = true;
+      final client = await _navigationSession(tester, (request) async {
+        final endpoint = request.url.pathSegments.last;
+        if (endpoint == 'administrator_profiles') {
+          await permission?.future;
+          return _jsonResponse(request, {'can_manage_user_accounts': allowed});
+        }
+        return _jsonResponse(request, switch (endpoint) {
+          'list_user_accounts_page_v1' => {
+            'accounts': [
+              {
+                'user_id': 'worker',
+                'name': 'Worker Fixture',
+                'role': 'job_seeker',
+              },
+            ],
+            'total_count': 1,
+            'has_more': false,
+          },
+          'admin-invitations' => {
+            'isAdmin': true,
+            'canInviteAdmins': false,
+            'canManageAdminPermissions': false,
+          },
+          _ => [],
+        });
+      });
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final radar = _RadarProbe();
+      final memory = workspaceSession(client);
+      Widget workspace(int index) => MaterialApp(
+        home: WorkspaceBranches(
+          index: index,
+          children: [
+            SessionWorkspacePage(
+              memory: memory,
+              path: AppRoutes.adminUsers,
+              child: AdminUsersPage(trustEligibilityGateway: radar),
+            ),
+            const Scaffold(body: Text('Other workspace')),
+          ],
+        ),
+      );
+      await tester.pumpWidget(workspace(0));
+      await tester.pumpAndSettle();
+      expect(find.text('Soft skill profile'), findsOneWidget);
+      expect(radar.reads, 1);
+      await tester.pumpWidget(workspace(1));
+      permission = Completer<void>();
+      await tester.pumpWidget(workspace(0));
+      expect(find.text('Soft skill profile'), findsNothing);
+      expect(find.text('Worker Fixture'), findsWidgets);
+      permission.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Soft skill profile'), findsOneWidget);
+      expect(radar.reads, 1);
+      await tester.pumpWidget(workspace(1));
+      allowed = false;
+      await tester.pumpWidget(workspace(0));
+      await tester.pumpAndSettle();
+      expect(find.text('Soft skill profile'), findsNothing);
+      expect(radar.reads, 1);
+    },
+  );
+
   for (final role in ['employer', 'administrator']) {
     testWidgets('$role dashboard reads only the data it needs', (tester) async {
       final messenger =
@@ -479,6 +792,7 @@ void main() {
       var accountName = 'Fixture';
       Completer<void>? pendingAccount;
       Completer<void>? pendingDirectory;
+      Completer<void>? pendingCompanyDetails;
       await tester.runAsync(() async {
         await Supabase.initialize(
           url: 'https://example.supabase.co',
@@ -496,6 +810,9 @@ void main() {
             if (endpoint == 'users') await pendingAccount?.future;
             if (endpoint == 'list_user_accounts_page_v1') {
               await pendingDirectory?.future;
+            }
+            if (endpoint == 'get_admin_company_directory_details') {
+              await pendingCompanyDetails?.future;
             }
             final Object? result = switch (endpoint) {
               'list_my_notifications' => [
@@ -528,6 +845,13 @@ void main() {
                 'accounts': [],
                 'total_count': 0,
                 'has_more': false,
+              },
+              'list_admin_company_directory_v2' => [
+                {'company_id': 'company-a', 'company_name': 'Company A'},
+              ],
+              'get_admin_company_directory_details' => {
+                'company_id': 'company-a',
+                'company_name': 'Company A',
               },
               _ => [],
             };
@@ -620,6 +944,17 @@ void main() {
         expect(reads('get_admin_dashboard_summary'), 1);
         expect(reads('list_user_accounts_page_v1'), 0);
         expect(reads('list_admin_company_directory_v2'), 0);
+        final client = Supabase.instance.client;
+        final accessReads = reads('admin-invitations');
+        await tester.runAsync(() async {
+          await Future.wait([
+            checkWorkspaceAdminAccess(client),
+            checkWorkspaceAdminAccess(client),
+          ]);
+          expect(reads('admin-invitations'), accessReads + 1);
+          await checkWorkspaceAdminAccess(client);
+          expect(reads('admin-invitations'), accessReads + 2);
+        });
 
         invalidateWorkspaceAccount(
           Supabase.instance.client,
@@ -641,6 +976,7 @@ void main() {
         }
         pendingAccount.complete();
         await tester.pumpAndSettle();
+        expect(find.text('User management'), findsOneWidget);
         expect(find.text('Loading accounts'), findsOneWidget);
         expect(reads('list_user_accounts_page_v1'), 1);
         router.go(AppRoutes.home);
@@ -657,6 +993,19 @@ void main() {
         router.go(AppRoutes.adminCompanies);
         await tester.pumpAndSettle();
         expect(reads('list_admin_company_directory_v2'), 1);
+        expect(find.text('View company details'), findsOneWidget);
+        expect(reads('get_admin_company_directory_details'), 1);
+        router.go(AppRoutes.adminUsers);
+        await tester.pumpAndSettle();
+        pendingCompanyDetails = Completer<void>();
+        router.go(AppRoutes.adminCompanies);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text('View company details'), findsOneWidget);
+        expect(reads('list_admin_company_directory_v2'), 1);
+        expect(reads('get_admin_company_directory_details'), 2);
+        pendingCompanyDetails.complete();
+        await tester.pumpAndSettle();
       }
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(milliseconds: 300));
@@ -751,7 +1100,7 @@ void main() {
   });
 
   testWidgets(
-    'postings recheck company access before showing cached records on route return',
+    'postings coalesce pending checks and reauthorize cached records on return',
     (tester) async {
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -768,6 +1117,8 @@ void main() {
       var companyChecks = 0;
       final postingReads = <String>[];
       Completer<void>? membershipCheck;
+      final pendingLogo = Completer<void>();
+      var logoReads = 0;
       await tester.runAsync(() async {
         await Supabase.initialize(
           url: 'https://example.supabase.co',
@@ -801,7 +1152,13 @@ void main() {
                   'company_id': requestedId,
                   'company_name': requestedId,
                   'verification_status': 'verified',
+                  if (requestedId == 'company-a')
+                    'logo_storage_path': 'posting-logo.png',
                 };
+              case 'posting-logo.png':
+                logoReads++;
+                await pendingLogo.future;
+                return http.Response('Unavailable', 404, request: request);
               case 'list_employer_job_postings':
                 final params = jsonDecode(request.body) as Map<String, dynamic>;
                 final requestedId = params['p_company_id'] as String;
@@ -851,6 +1208,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Posting for company-a'), findsOneWidget);
       expect(postingReads, ['company-a']);
+      expect(logoReads, 1);
+      expect(pendingLogo.isCompleted, isFalse);
       if (kIsWeb) {
         expect(
           find.byKey(const ValueKey('workspace-navigation')).hitTestable(),
@@ -867,11 +1226,25 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(companyChecks, greaterThan(checksBeforeReturn));
       expect(find.text('Posting for company-a'), findsNothing);
+      expect(
+        find.text('Manage job opportunities for your company.'),
+        findsOneWidget,
+      );
       expect(find.text('Loading job postings...'), findsOneWidget);
+      router.push<void>(AppRoutes.terms);
+      await tester.pump(const Duration(milliseconds: 400));
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(companyChecks, checksBeforeReturn + 1);
+      expect(find.text('Posting for company-a'), findsNothing);
       membershipCheck.complete();
       await tester.pumpAndSettle();
       expect(find.text('Posting for company-a'), findsOneWidget);
       expect(postingReads, ['company-a']);
+      expect(logoReads, 1);
+      pendingLogo.complete();
+      await tester.pumpAndSettle();
 
       router.go(AppRoutes.terms);
       await tester.pumpAndSettle();

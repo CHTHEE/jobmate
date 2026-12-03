@@ -13,6 +13,7 @@ import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import '../applications/module2_widgets.dart';
+import '../jobs/job_display.dart';
 import 'application_payment_repository.dart';
 import 'payment_feature_gate.dart';
 import 'payment_models.dart';
@@ -705,11 +706,11 @@ class _ApplicationPaymentPageState extends State<ApplicationPaymentPage>
               _row('Job', row.jobTitle),
               _row('Company', row.companyName),
               _row('Worker', row.workerName),
-              _row('Employment type', 'Part-time'),
+              _row('Employment type', jobLabel(row.employmentType)),
               const SizedBox(height: 12),
               _row(
                 'Accepted Offer',
-                'Version ${row.offerVersion} · Part-time · Hourly',
+                'Version ${row.offerVersion} · ${jobLabel(row.employmentType)} · ${jobLabel(row.salaryPeriod)}',
               ),
               const Divider(height: 32),
               Text(

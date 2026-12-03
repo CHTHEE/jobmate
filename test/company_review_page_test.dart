@@ -7,6 +7,7 @@ import 'package:jobmate/features/admin/company_rejection_dialog.dart';
 import 'package:jobmate/features/admin/company_review_details.dart';
 import 'package:jobmate/features/admin/company_review_gateway.dart';
 import 'package:jobmate/features/admin/company_review_page.dart';
+import 'package:jobmate/shared/navigation/workspace_branches.dart';
 
 Map<String, dynamic> request(int index) => {
   'request_id': 'request-$index',
@@ -112,6 +113,37 @@ void main() {
     );
   }
 
+  testWidgets('a retained verification queue does not poll offscreen', (
+    tester,
+  ) async {
+    final data = ReviewFixture(1);
+    var active = true;
+    late StateSetter setVisibility;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            setVisibility = setState;
+            return WorkspaceBranch(
+              active: active,
+              selected: active,
+              child: CompanyReviewPage(gateway: data),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(data.offsets, [0]);
+    setVisibility(() => active = false);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 95));
+    expect(data.offsets, [0]);
+    setVisibility(() => active = true);
+    await tester.pumpAndSettle();
+    expect(data.offsets, [0, 0]);
+  });
+
   for (final width in [320.0, 1440.0]) {
     testWidgets(
       'Logo preview and permission retry adapt at $width with large text',
@@ -147,7 +179,7 @@ void main() {
           findsOneWidget,
         );
         logos.documentDenied = false;
-        await tester.tap(find.text('Refresh images'));
+        await tester.tap(find.text('Retry images'));
         await tester.pumpAndSettle();
         expect(find.text('Current photo at submission'), findsOneWidget);
         expect(find.text('Proposed photo'), findsOneWidget);
@@ -237,6 +269,11 @@ void main() {
     );
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(
+      find.text('Review supporting documents and company logo changes.'),
+      findsOneWidget,
+    );
+    expect(find.byType(ChoiceChip), findsNWidgets(2));
     data.listError = const PostgrestException(
       message: 'Review permission required',
     );
@@ -251,27 +288,29 @@ void main() {
       findsOneWidget,
     );
   });
-  testWidgets('Queue paginates using 21-row lookahead and refreshes', (
-    tester,
-  ) async {
-    final data = ReviewFixture(21);
-    await mount(tester, data);
-    await tester.scrollUntilVisible(find.text('Next'), 600);
-    await tester.ensureVisible(find.text('Next'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Next'));
-    await tester.pumpAndSettle();
-    expect(data.offsets, [0, 20]);
-    expect(find.text('Company 20'), findsOneWidget);
-    await tester.tap(find.byTooltip('Refresh verification queue'));
-    await tester.pumpAndSettle();
-    expect(data.offsets.last, 20);
-    await tester.scrollUntilVisible(find.text('Previous'), 200);
-    await tester.ensureVisible(find.text('Previous'));
-    await tester.tap(find.text('Previous'));
-    await tester.pumpAndSettle();
-    expect(data.offsets.last, 0);
-  });
+  testWidgets(
+    'Queue paginates using 21-row lookahead and reconciles silently',
+    (tester) async {
+      final data = ReviewFixture(21);
+      await mount(tester, data);
+      await tester.scrollUntilVisible(find.text('Next'), 600);
+      await tester.ensureVisible(find.text('Next'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+      expect(data.offsets, [0, 20]);
+      expect(find.text('Company 20'), findsOneWidget);
+      expect(find.byTooltip('Refresh verification queue'), findsNothing);
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(data.offsets, [0, 20, 20]);
+      await tester.scrollUntilVisible(find.text('Previous'), 200);
+      await tester.ensureVisible(find.text('Previous'));
+      await tester.tap(find.text('Previous'));
+      await tester.pumpAndSettle();
+      expect(data.offsets.last, 0);
+    },
+  );
   testWidgets(
     'Approve supports an optional comment and prevents duplicate submission',
     (tester) async {

@@ -174,6 +174,8 @@ void main() {
     );
     await tester.pump();
     expect(find.bySemanticsLabel('Loading jobs'), findsOneWidget);
+    expect(find.text('Find your next role'), findsOneWidget);
+    expect(find.byTooltip('Refresh jobs'), findsOneWidget);
     pending.completeError(StateError('Service unavailable'));
     await tester.pumpAndSettle();
     expect(find.text('Unable to load jobs'), findsOneWidget);

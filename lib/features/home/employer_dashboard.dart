@@ -947,16 +947,14 @@ class _EmployerDashboardState extends State<EmployerDashboard> {
               WorkspaceStatus(widget.profile['status'] as String? ?? ''),
             ],
           ),
-          Text(
-            completed == 4
-                ? 'Profile complete · 100%'
-                : 'Profile completion: ${completed * 25}%',
-          ),
-          LinearProgressIndicator(
-            value: completed / 4,
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(6),
-          ),
+          if (!widget.checkingCompanyContext && completed < 4) ...[
+            Text('Profile completion: ${completed * 25}%'),
+            LinearProgressIndicator(
+              value: completed / 4,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ],
           Wrap(
             spacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,

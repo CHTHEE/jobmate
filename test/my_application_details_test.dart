@@ -14,6 +14,39 @@ import 'package:jobmate/shared/theme/jobmate_theme.dart';
 import 'fixtures/my_applications_source.dart';
 
 void main() {
+  test('performance: owned application publishes while Offer and history are pending', () async {
+    final source = TestMyApplicationsSource();
+    final repo = MyApplicationDetailsRepository(source, 'selected');
+    addTearDown(() async {
+      repo.dispose();
+      await source.changes.close();
+    });
+    final primary = Completer<List<Map<String, dynamic>>>();
+    final offer = Completer<Map<String, dynamic>?>();
+    final history = Completer<List<Map<String, dynamic>>>();
+    source.fetch = () => primary.future;
+    source.fetchOffer = (_) => offer.future;
+    source.fetchHistory = (_) => history.future;
+    final first = repo.load();
+    final overlap = repo.load(quietly: true);
+    expect(source.calls, 1);
+    expect(source.offerReads, isEmpty);
+    expect(source.historyCalls, isEmpty);
+    primary.complete([applicationRow('selected', status: 'offered')]);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.application?.id, 'selected');
+    expect(repo.loading, isFalse);
+    expect(repo.canAcceptOffer, isFalse);
+    expect(source.offerReads, ['selected']);
+    expect(source.historyCalls, ['selected']);
+    history.complete([historyRow('status-event')]);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.events, hasLength(1));
+    expect(repo.offerLoading, isTrue);
+    offer.complete(null);
+    await Future.wait([first, overlap]);
+    expect(repo.offerLoading, isFalse);
+  });
   _polishedDetailsTests();
   const id = 'bc697799-463f-4251-b6be-8888551c3712';
   late TestMyApplicationsSource source;

@@ -100,15 +100,7 @@ class AuthLayout extends StatelessWidget {
                                     const Expanded(child: AuthWordmark()),
                                   ],
                                 ),
-                                if (showRegistrationLink)
-                                  Align(
-                                    alignment: AlignmentDirectional.centerEnd,
-                                    child: TextButton(
-                                      onPressed: () =>
-                                          context.push<void>(AppRoutes.signUp),
-                                      child: const Text('Create account'),
-                                    ),
-                                  ),
+                                
                               ],
                             )
                           else
@@ -119,12 +111,6 @@ class AuthLayout extends StatelessWidget {
                                   const SizedBox(width: 8),
                                 ],
                                 const Expanded(child: AuthWordmark()),
-                                if (showRegistrationLink)
-                                  TextButton(
-                                    onPressed: () =>
-                                        context.push<void>(AppRoutes.signUp),
-                                    child: const Text('Create account'),
-                                  ),
                               ],
                             ),
                           SizedBox(height: wide ? 56 : JobMateTheme.space16),

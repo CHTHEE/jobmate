@@ -14,14 +14,12 @@ class CompanyInternalTrustDetails extends StatelessWidget {
     super.key,
     required this.trust,
     required this.history,
-    required this.onRefresh,
     this.historyError,
     this.reassessment,
   });
 
   final AdminCompanyTrustScore trust;
   final List<AdminCompanyTrustAssessment> history;
-  final VoidCallback? onRefresh;
   final String? historyError;
   final Widget? reassessment;
 
@@ -87,22 +85,11 @@ class CompanyInternalTrustDetails extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                trust.isV2 || trust.isV3
-                    ? _versionLabel(trust.formulaVersion)
-                    : 'Internal Trust Score',
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            IconButton(
-              onPressed: onRefresh,
-              tooltip: 'Refresh assessment status',
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
+        Text(
+          trust.isV2 || trust.isV3
+              ? _versionLabel(trust.formulaVersion)
+              : 'Internal Trust Score',
+          style: theme.textTheme.titleMedium,
         ),
         Text(
           'Provisional assessment · Not certified',
@@ -396,6 +383,7 @@ class CompanyInternalTrustDetails extends StatelessWidget {
     String field(Map<String, dynamic> factor, String key) =>
         _number(factor[key] as num?);
     return ExpansionTile(
+      key: const PageStorageKey('company-trust-factor-breakdown'),
       tilePadding: EdgeInsets.zero,
       title: const Text('Score Breakdown'),
       children: [
@@ -434,6 +422,7 @@ class CompanyInternalTrustDetails extends StatelessWidget {
     String count(String key) => _number(trust.factorScores[key] as num?);
 
     return ExpansionTile(
+      key: const PageStorageKey('company-trust-event-breakdown'),
       tilePadding: EdgeInsets.zero,
       title: const Text('Score Breakdown'),
       children: [
@@ -481,6 +470,7 @@ class CompanyInternalTrustDetails extends StatelessWidget {
   }
 
   Widget _history(BuildContext context) => ExpansionTile(
+    key: const PageStorageKey('company-trust-assessment-history'),
     tilePadding: EdgeInsets.zero,
     title: Text('Assessment history (${history.length})'),
     subtitle: historyError == null ? null : Text(historyError!),

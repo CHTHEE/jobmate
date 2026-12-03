@@ -11,7 +11,6 @@ Future<void> _showDetails(
   num? score,
   num? coverage,
   List<AdminCompanyTrustAssessment> history = const [],
-  VoidCallback? onRefresh,
   double scale = 1,
 }) => tester.pumpWidget(
   MaterialApp(
@@ -49,7 +48,6 @@ Future<void> _showDetails(
             },
           ),
           history: history,
-          onRefresh: onRefresh,
         ),
       ),
     ),
@@ -87,13 +85,11 @@ void main() {
   testWidgets('shows actual score and readiness at the eligibility boundary', (
     tester,
   ) async {
-    var refreshes = 0;
     await _showDetails(
       tester,
       state: 'valid',
       score: 50,
       coverage: 80,
-      onRefresh: () => refreshes++,
       history: [
         AdminCompanyTrustAssessment(
           companyId: 'company',
@@ -124,8 +120,7 @@ void main() {
     expect(find.text('3 closed · 3 required'), findsOneWidget);
     expect(find.textContaining('Automatic · Recorded'), findsOneWidget);
     expect(find.text('Eligible for aggregates'), findsOneWidget);
-    await tester.tap(find.byTooltip('Refresh assessment status'));
-    expect(refreshes, 1);
+    expect(find.byTooltip('Refresh assessment status'), findsNothing);
     final history = find.text('Assessment history (1)');
     await tester.ensureVisible(history);
     await tester.tap(history);

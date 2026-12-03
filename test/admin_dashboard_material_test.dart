@@ -60,6 +60,43 @@ void main() {
   });
   tearDownAll(() => Supabase.instance.dispose());
 
+  testWidgets('an unkeyed expansion reads the parent scroll slot', (
+    tester,
+  ) async {
+    final bucket = PageStorageBucket();
+    var separate = false;
+    Widget tree() => MaterialApp(
+      home: Scaffold(
+        body: PageStorage(
+          bucket: bucket,
+          child: KeyedSubtree(
+            key: const PageStorageKey('stored-scroll'),
+            child: Builder(
+              builder: (context) {
+                bucket.writeState(context, 480);
+                return ExpansionTile(
+                  key: separate
+                      ? const PageStorageKey('separate-expansion')
+                      : null,
+                  title: const Text('Details'),
+                  children: const [Text('Expanded details')],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(tree());
+    expect(tester.takeException(), isA<TypeError>());
+    separate = true;
+    await tester.pumpWidget(tree());
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Expanded details'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Admin dashboard has one shared account control', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: AdminDashboardPage(email: 'fixture@example.com')),
@@ -67,14 +104,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byTooltip('Notifications'), findsOneWidget);
-    final refresh = find.widgetWithText(OutlinedButton, 'Refresh dashboard');
-    expect(refresh, findsOneWidget);
-    final originalButton = tester.widget<OutlinedButton>(refresh);
-    expect(originalButton.onPressed, isNotNull);
-    await tester.ensureVisible(refresh);
-    await tester.tap(refresh);
-    await tester.pumpAndSettle();
-    expect(tester.widget<OutlinedButton>(refresh), isNot(same(originalButton)));
+    expect(find.text('Refresh dashboard'), findsNothing);
     expect(
       find.text('Sign in to view the administrator workspace.'),
       findsOneWidget,
@@ -129,10 +159,10 @@ void main() {
       expect(find.text('Company Verification'), findsOneWidget);
       expect(find.text('Open disputes'), findsNothing);
       expect(find.text('User Reports'), findsNothing);
-      expect(find.text('Demonstration workspaces'), findsOneWidget);
+      expect(find.text('Demonstration workspaces'), findsNothing);
       expect(
         find.text('Sample records, separate from platform totals'),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.text('Retry'), findsNothing);
       expect(source.requestedActors, ['admin-a', 'admin-a']);
@@ -152,6 +182,33 @@ void main() {
       expect(find.text('UI Sandbox (demo)'), findsNothing);
     },
   );
+
+  testWidgets('warm dashboard keeps confirmed totals during a poll', (
+    tester,
+  ) async {
+    final source = _DashboardSource();
+    addTearDown(source.changes.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AdminDashboardPage(email: 'fixture@example.com', source: source),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('12'), findsOneWidget);
+    source.pending = Completer<AdminDashboardSnapshot?>();
+    await tester.pump(const Duration(seconds: 30));
+    expect(source.requestedActors, ['admin-a', 'admin-a']);
+    expect(find.text('12'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    source.pending!.complete((
+      permissions: {'can_review_companies': true},
+      registeredUsers: 19,
+      pendingCompanyReviews: 3,
+      administratorAccounts: 1,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('19'), findsOneWidget);
+  });
 
   testWidgets(
     'polling does not overlap and a late response cannot restore signed out data',

@@ -43,6 +43,12 @@ Structured finalization and text-only dispute mediation are enabled by default.
 The existing VS Code Chrome Debug profile uses these application defaults.
 See [Dispute Resolution deployment and acceptance](#dispute-resolution-phase-2c-deployed-and-accepted).
 
+The Administrator Dashboard shows server totals and administrative tools.
+Admin directories and review queues reconcile automatically while visible.
+Disputes and Messages use their scoped Realtime signals with repair reads.
+The other Admin pages use authorized polling and refresh on return or resume.
+Recoverable failures provide contextual Retry actions.
+
 Option B defers automatic hourly attachment cleanup for the university demo.
 No cleanup Cron job is registered according to CH's checks. pg_net queue access
 and unconfirmed safe http 1.6 redirects remain blockers; the existing authorized
@@ -366,12 +372,12 @@ Employer and Job Seeker payment routes do not fall back to legacy Sandbox checko
 
 Employers issue immutable terms from Applicants. Workers accept the exact Offer
 version from Application Details. Versioned Offers cover Part-time/Temporary
-Hourly/Daily jobs. Settlement currently covers Part-time Hourly engagements
-with both salary bounds, verified effective Attendance, Engagement Closure
-and no unresolved related Dispute. Confirmed absence adds zero payable time
-and does not block otherwise eligible work. Nonpositive verified overlap and
-all-zero payable work block settlement. Existing hired Applications without
-accepted versioned terms remain ineligible.
+Hourly/Daily jobs. Deployed settlement covers Part-time Hourly and Temporary
+Hourly engagements with both salary bounds, verified effective Attendance,
+Engagement Closure and no unresolved related Dispute. Confirmed absence adds
+zero payable time and does not block otherwise eligible work. Nonpositive
+verified overlap and all-zero payable work block settlement. Existing hired
+Applications without accepted versioned terms remain ineligible.
 
 Payments shows the latest salary proposal, decision and recorded payment.
 Workers can reject a pending proposal with blocked evidence. Confirmation
@@ -379,6 +385,26 @@ requires valid current bounds. An Employer can record a simulated payment
 after eligible confirmation and can include a voluntary bonus.
 `demo_recorded` is a persisted simulation. It makes no Billplz request and
 transfers no wages or payout.
+
+The owner confirmed successful deployment of the formatting-safe Temporary
+Hourly expansion to Shared Supabase. Temporary Hourly uses the same eligibility
+checks and simulated payment workflow as Part-time Hourly. Live end-to-end
+verification of the expanded scope is pending. Use a Flutter client that
+supports Temporary settlement rows.
+
+The repository retains the
+[formatting-safe Temporary Hourly eligibility candidate](supabase/patches/payment_temporary_hourly_eligibility_candidate.sql)
+with its deployment approval guard set to `false`. The Stage 3 and Stage 4
+release artifacts remain historical records of their original function
+fingerprints. The Temporary Hourly candidate records the updated fingerprints
+for the two changed settlement functions.
+
+The Job Seeker application form can suggest setting up a payment method for
+Part-time or Temporary Hourly jobs with both public salary bounds and no
+saved method. Payment Details opens while the application draft stays open.
+When the hourly terms are private until an offer is made, the reminder can
+check at acceptance of the eligible recorded offer. Employer checkout reads
+the currently saved methods.
 
 The normal Payment UI presents a compact settlement summary, a responsive
 six-step progress timeline, human-readable payable time, and focused actions.
@@ -889,9 +915,30 @@ Gemini API keys must remain server-side in **Supabase Edge Function Secrets**. N
 
 ### Run Flutter Web
 
+Use port 3000 for local Chrome development so email links targeting
+`http://localhost:3000` open the running app. The VS Code Chrome Debug and
+Profile launch configurations use the same port.
+
 ```sh
-flutter run -d chrome
+flutter run -d chrome --web-port=3000
+flutter run -d chrome --profile --web-port=3000
 ```
+
+Run one mode at a time. Open email links on the same machine as the running app.
+
+Administrator invitation emails get their destination from the deployed sender
+and Supabase Auth configuration. Flutter handles the resulting Auth session and
+looks up the signed-in user's invitation. Sign-up verification and password
+recovery use in-app email codes and supply no redirect override. Flutter has no
+email-change request flow in this checkout.
+
+For local email links, check the **Authentication → URL Configuration →
+Redirect URLs** allowlist for `http://localhost:3000` and any exact callback
+path the deployed sender already uses. Keep the production **Site URL** and
+production redirect entries intact. Supabase uses the Site URL as a fallback
+when a request supplies no redirect, so adding an allowlist entry alone does
+not change where links are sent.
+[Supabase redirect URL documentation](https://supabase.com/docs/guides/auth/redirect-urls)
 
 ### Run Flutter Android
 
@@ -914,6 +961,13 @@ remains available. The dashboard makes no recommendation insight requests.
 My Work and My Reputation load independently from their existing authorized
 sources. The worker reputation card uses released evaluations and verified
 completed shifts. Dashboard demo state remains available to the legacy demo routes.
+
+The profile completion card uses the saved full name, verified email, phone
+number, profile photo and About Me bio. A blank or whitespace-only bio is
+incomplete. The card disappears once all five criteria are met. Skills, work
+experience, résumé, job preferences and payment details are optional for profile
+completion. The For You employment type and location controls filter
+recommendations for the open session.
 
 ### Real-data Employer dashboard
 
@@ -959,7 +1013,7 @@ return actions; they do not get a second workspace shell.
 - Use the shared left sidebar on Web: persistent from 840 logical pixels, an off-canvas left drawer below that. Never render Android bottom navigation on Web. General content can grow to 1280 logical pixels; forms retain their narrower feature-specific limits.
 - All three roles use static Web sidebar sections, a rounded active indicator and a session-scoped compact icon rail. Sibling transitions animate the content panel and indicator for 180 ms and respect reduced motion. First-time access checks use a content placeholder. User Management loads additional rows as the list scrolls and opens account details on an Overview tab, with deeper activity and scoring fetched when their sections are opened.
 - Job Seeker and Employer workspace pages place the account avatar/menu at the top right of the AppBar, matching the Admin dashboard. Wide layouts show the person's name and role; compact layouts show the avatar and chevron. The menu opens Personal profile, Account settings and Sign out. The Job Seeker's clearly labeled reputation demo is embedded alongside the real personal profile on wide layouts and below it on compact layouts; the existing reputation URL remains available. Employer company reputation remains a separate demo reachable from the account menu. Payments (sandbox) stays in the sidebar/More menu for both roles. Dashboard remains directly available. Admin also reaches Personal profile and Account settings from its top-right menu.
-- The Job Seeker dashboard keeps search beside notifications in the top bar, a compact profile-completion checklist, demo applied-company cards, and a future-evaluations placeholder. The checklist disappears when name, email, phone and photo are all present; the Employer's completion progress also disappears at 100%. Demo applications remain clearly labeled and separate from real account data; no evaluation score is shown until that feature exists. On Web and Android, the dashboard search button opens a panel near the top center with a light background dim, without changing the URL; Web notifications open a compact panel at the upper right. The Admin dashboard uses the same Web notification panel. Search history is kept only while that panel is open; it starts empty. Android notifications retain the existing focused page. The Jobs action opens the real Browse Jobs catalogue at `/jobs` with the optional keyword in the URL. The old `/search` URL redirects to Browse Jobs, and `/notifications` remains available. Companies calls `search_public_companies` for verified company name, industry and location only, once the new migration is reviewed and applied; People shows no results until public/private profile controls exist. The company function does not expose documents or private logos.
+- The Job Seeker dashboard keeps search beside notifications in the top bar, a compact profile-completion checklist, demo applied-company cards, and a future-evaluations placeholder. The checklist disappears at 100% under the [Job Seeker profile criteria](#real-data-job-seeker-dashboard). The Employer's completion progress also disappears at 100%. Demo applications remain clearly labeled and separate from real account data; no evaluation score is shown until that feature exists. On Web and Android, the dashboard search button opens a panel near the top center with a light background dim, without changing the URL; Web notifications open a compact panel at the upper right. The Admin dashboard uses the same Web notification panel. Search history is kept only while that panel is open; it starts empty. Android notifications retain the existing focused page. The Jobs action opens the real Browse Jobs catalogue at `/jobs` with the optional keyword in the URL. The old `/search` URL redirects to Browse Jobs, and `/notifications` remains available. Companies calls `search_public_companies` for verified company name, industry and location only, once the new migration is reviewed and applied; People shows no results until public/private profile controls exist. The company function does not expose documents or private logos.
 - Do not stretch mobile-style full-width forms across large desktop screens. Size forms and dialogs appropriately for desktop.
 - Job Details centers its content within the workspace. It uses a description column and an application and facts column when space allows. Stacked views bring the application and summary ahead of the description.
 - Avoid redundant top-left AppBar back arrows when clear in-app navigation exists. Provide Cancel, Back to Job Postings, breadcrumbs or sidebar navigation as appropriate. Never rely exclusively on browser Back.

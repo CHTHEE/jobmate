@@ -4,13 +4,19 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+const hourlySettlementEmploymentTypes = {'part_time', 'temporary'};
+
 class ApplicationPaymentSummary {
   ApplicationPaymentSummary.fromJson(Map<String, dynamic> row)
     : applicationId = _uuid(row, 'application_id'),
       jobTitle = _text(row, 'job_title'),
       companyName = _text(row, 'company_name'),
       workerName = _text(row, 'worker_name'),
-      employmentType = _oneOf(row, 'employment_type', const {'part_time'}),
+      employmentType = _oneOf(
+        row,
+        'employment_type',
+        hourlySettlementEmploymentTypes,
+      ),
       salaryPeriod = _oneOf(row, 'salary_period', const {'hourly'}),
       offerId = _uuid(row, 'offer_id'),
       offerVersion = _positiveInt(row, 'offer_version'),

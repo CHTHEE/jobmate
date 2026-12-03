@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
@@ -72,6 +73,8 @@ class JobSeekerDashboard extends StatefulWidget {
     required this.phone,
     required this.photo,
     required this.onProfile,
+    this.emailVerified = false,
+    this.onAccountSecurity,
     this.refreshingProfile = false,
     this.client,
     this.createData,
@@ -79,7 +82,9 @@ class JobSeekerDashboard extends StatefulWidget {
   });
 
   final String name, email, phone, photo;
+  final bool emailVerified;
   final VoidCallback onProfile;
+  final VoidCallback? onAccountSecurity;
   final bool refreshingProfile;
   final SupabaseClient? client;
   final JobSeekerDashboardData Function()? createData;
@@ -89,7 +94,8 @@ class JobSeekerDashboard extends StatefulWidget {
   State<JobSeekerDashboard> createState() => _JobSeekerDashboardState();
 }
 
-class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
+class _JobSeekerDashboardState extends State<JobSeekerDashboard>
+    with RefreshOnWorkspaceReturn<JobSeekerDashboard> {
   JobSeekerDashboardData? _data;
   late final String? _actor;
   StreamSubscription<String?>? _accounts;
@@ -134,6 +140,20 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
       !_sessionChanged &&
       _actor != null &&
       _data?.applications.source.userId == _actor;
+
+  @override
+  void refreshOnReturn() {
+    final client = widget.client;
+    if (client == null || !_current || _loadingProfile) return;
+    final snapshot = SupabaseJobSeekerProfileRepository.cachedMatchingProfile(
+      client,
+    );
+    if (snapshot == null) {
+      unawaited(_loadRecommendations(reuseFresh: true));
+    } else if (!identical(_profile, snapshot)) {
+      setState(() => _profile = snapshot);
+    }
+  }
 
   void _loadApplications() {
     if (_current) unawaited(_data!.applications.load());
@@ -236,15 +256,22 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
   }
 
   Widget _profileCompletion(BuildContext context) {
+    final profile = _profile;
+    if (widget.refreshingProfile || _loadingProfile || profile == null) {
+      return const SizedBox.shrink();
+    }
+    final bio = profile['about']?.firstOrNull?['bio'];
+    final verifiedEmail =
+        widget.emailVerified && widget.email.trim().isNotEmpty;
     final checks = [
-      ('Add your name', widget.name),
-      ('Email on account', widget.email),
-      ('Add a phone number', widget.phone),
-      ('Add a profile photo', widget.photo),
+      ('Add your full name', widget.name.trim().isNotEmpty),
+      ('Verify your email', verifiedEmail),
+      ('Add a phone number', widget.phone.trim().isNotEmpty),
+      ('Add a profile photo', widget.photo.trim().isNotEmpty),
+      ('Add an About Me bio', bio is String && bio.trim().isNotEmpty),
     ];
-    final completed = checks
-        .where((check) => check.$2.trim().isNotEmpty)
-        .length;
+    final completed = checks.where((check) => check.$2).length;
+    if (completed == checks.length) return const SizedBox.shrink();
     return _DashboardCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -259,7 +286,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
               ),
               const SizedBox(width: 8),
               Text(
-                '${completed * 25}%',
+                '${completed * 100 ~/ checks.length}%',
                 style: Theme.of(context).textTheme.titleMedium
                     ?.copyWith(color: JobMateTheme.darkTeal),
               ),
@@ -278,17 +305,15 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
             maxColumns: 2,
             spacing: 6,
             children: [
-              for (final (label, value) in checks)
+              for (final (label, done) in checks)
                 Row(
                   children: [
                     Icon(
-                      value.trim().isEmpty
+                      !done
                           ? Icons.radio_button_unchecked
                           : Icons.check_circle_outline,
                       size: 18,
-                      color: value.trim().isEmpty
-                          ? JobMateTheme.body
-                          : JobMateTheme.darkTeal,
+                      color: !done ? JobMateTheme.body : JobMateTheme.darkTeal,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -296,9 +321,7 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
                         label,
                         style: TextStyle(
                           color: JobMateTheme.body,
-                          decoration: value.trim().isEmpty
-                              ? null
-                              : TextDecoration.lineThrough,
+                          decoration: !done ? null : TextDecoration.lineThrough,
                         ),
                       ),
                     ),
@@ -315,6 +338,14 @@ class _JobSeekerDashboardState extends State<JobSeekerDashboard> {
               iconAlignment: IconAlignment.end,
             ),
           ),
+          if (!verifiedEmail && widget.onAccountSecurity != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: widget.onAccountSecurity,
+                child: const Text('Account & security'),
+              ),
+            ),
         ],
       ),
     );

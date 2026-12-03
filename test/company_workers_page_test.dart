@@ -5,12 +5,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:jobmate/features/jobs/job_postings_repository.dart';
 import 'package:jobmate/features/work_attendance/company_workers_page.dart';
 import 'package:jobmate/features/work_attendance/company_workers_repository.dart';
 import 'package:jobmate/features/work_attendance/work_assignment_creation_repository.dart';
 import 'package:jobmate/shared/navigation/app_routes.dart';
 import 'package:jobmate/shared/navigation/workspace_destinations.dart';
 import 'package:jobmate/shared/widgets/design_primitives.dart';
+import 'package:jobmate/shared/navigation/workspace_branches.dart';
 
 import 'company_workers_repository_test.dart' show hired, workerShift;
 import 'work_assignment_creation_repository_test.dart'
@@ -51,6 +53,68 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('warm worker navigation restores the roster after live access', (
+    tester,
+  ) async {
+    Widget workspace(int index) => MaterialApp(
+      home: WorkspaceBranches(
+        index: index,
+        children: [
+          CompanyWorkersPage(repository: repository),
+          const Scaffold(body: Text('Other workspace')),
+        ],
+      ),
+    );
+    await tester.pumpWidget(workspace(0));
+    await tester.pumpAndSettle();
+    expect(find.text('Alex Worker'), findsOneWidget);
+    final state = tester.state(find.byType(CompanyWorkersPage));
+    await tester.pumpWidget(workspace(1));
+
+    final access = Completer<JobAccess>();
+    final records = Completer<WorkAssignmentCandidateRead>();
+    source.access = () => access.future;
+    source.jobs = (_) => records.future;
+    final accessReads = source.calls
+        .where((call) => call.$1 == 'access')
+        .length;
+    await tester.pumpWidget(workspace(0));
+    expect(tester.state(find.byType(CompanyWorkersPage)), same(state));
+    expect(find.text('Company Workers'), findsWidgets);
+    expect(find.text('Alex Worker'), findsNothing);
+    expect(
+      source.calls.where((call) => call.$1 == 'access'),
+      hasLength(accessReads + 1),
+    );
+
+    access.complete(
+      JobAccess({
+        'company_id': source.company,
+        'company_name': 'Authorized company',
+      }, null),
+    );
+    await tester.pump();
+    expect(find.text('Alex Worker'), findsOneWidget);
+    expect(find.text('Refreshing company workers'), findsOneWidget);
+    expect(records.isCompleted, isFalse);
+
+    final denied = Completer<JobAccess>();
+    source.access = () => denied.future;
+    await tester.pumpWidget(workspace(1));
+    await tester.pumpWidget(workspace(0));
+    expect(find.text('Alex Worker'), findsNothing);
+    records.complete(complete([]));
+    await tester.pump();
+    denied.complete(const JobAccess(null, 'Membership revoked'));
+    await tester.pumpAndSettle();
+    expect(find.text('Alex Worker'), findsNothing);
+    expect(find.text('Company workers unavailable'), findsOneWidget);
+    expect(
+      source.calls.where((call) => call.$1 == 'access'),
+      hasLength(accessReads + 2),
+    );
+  });
 
   test('workers navigation points to the existing real workers path', () {
     final workers = workspaceDestinations('employer').values
@@ -121,6 +185,7 @@ void main() {
     expect(find.text('Loading company workers'), findsOneWidget);
     expect(find.text('No hired workers yet'), findsNothing);
     expect(find.text('Company workers unavailable'), findsNothing);
+    expect(find.text('Company Workers'), findsWidgets);
     pending.completeError(Exception('offline'));
     await tester.pumpAndSettle();
     expect(find.text('Company workers unavailable'), findsOneWidget);

@@ -716,7 +716,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Complete your profile'), findsOneWidget);
+    expect(find.text('Complete your profile'), findsNothing);
     expect(find.text('My Resume'), findsNothing);
     expect(find.text('Personal verification'), findsNothing);
   });

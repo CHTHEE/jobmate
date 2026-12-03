@@ -210,6 +210,7 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     bool reuseFresh = false,
     bool keepPhotos = false,
     bool keepRadar = false,
+    bool reconcile = false,
   }) async {
     if (_loading || _loadingMore || (loadMore && !_hasMore)) return;
     final generation = loadMore ? _requestGeneration : ++_requestGeneration;
@@ -233,14 +234,43 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       final status = _status == 'all' ? null : _status;
       final search = _search;
       final key = adminUserDirectoryKey(role, status, search);
-      Future<AdminAccountsPage> fetch() => _directory.fetchPage(
-        role: role,
-        status: status,
-        search: search,
-        limit: _pageSize,
-        offset: offset,
-      );
-      final memory = widget.directoryRepository == null && !loadMore
+      Future<AdminAccountsPage> page(int from, int limit) => _directory
+          .fetchPage(
+            role: role,
+            status: status,
+            search: search,
+            limit: limit,
+            offset: from,
+          )
+          .timeout(workspaceFreshness);
+      Future<AdminAccountsPage> fetch() async {
+        if (!reconcile || _nextOffset <= _pageSize) {
+          return page(offset, _pageSize);
+        }
+        // Revalidate the loaded window in bounded batches. Keep later pages
+        // and the selected record available while the replacement is in flight.
+        final count = _nextOffset;
+        final rows = <Map<String, dynamic>>[];
+        late AdminAccountsPage result;
+        do {
+          result = await page(rows.length, (count - rows.length).clamp(1, 100));
+          rows.addAll(result.accounts);
+        } while (rows.length < count &&
+            result.hasMore &&
+            result.accounts.isNotEmpty &&
+            mounted &&
+            generation == _requestGeneration);
+        return AdminAccountsPage(
+          accounts: rows,
+          totalCount: result.totalCount,
+          hasMore: result.hasMore,
+        );
+      }
+
+      final memory =
+          widget.directoryRepository == null &&
+              !loadMore &&
+              (!reconcile || _nextOffset <= _pageSize)
           ? workspaceSession(_supabase)
           : null;
       if (reuseFresh && memory?.peek<AdminAccountsPage>(key) != null) {
@@ -290,7 +320,19 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         _nextOffset = offset + result.accounts.length;
         _hasMore = result.hasMore && result.accounts.isNotEmpty;
       });
-      unawaited(_loadProfileImages(added, generation));
+      unawaited(
+        _loadProfileImages(
+          keepPhotos
+              ? added
+                    .where(
+                      (row) =>
+                          !_profileImages.value.containsKey(row['user_id']),
+                    )
+                    .toList()
+              : added,
+          generation,
+        ),
+      );
     } on PostgrestException catch (error) {
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
@@ -346,20 +388,17 @@ class _AdminUsersPageState extends State<AdminUsersPage>
   bool get refreshBeforeBuild => true;
 
   @override
+  Duration? get workspaceRefreshInterval =>
+      widget.directoryRepository == null ? workspaceFreshness : null;
+
+  @override
   void refreshOnReturn() {
-    if (widget.directoryRepository != null) return;
-    unawaited(_loadAccountManagementPermission());
-    if (_nextOffset > _pageSize) return;
-    final key = adminUserDirectoryKey(
-      _role == 'all' ? null : _role,
-      _status == 'all' ? null : _status,
-      _search,
-    );
-    if (workspaceSession(_supabase)
-            .peek<AdminAccountsPage>(key, maxAge: workspaceFreshness) ==
-        null) {
-      unawaited(_loadUsers(keepPhotos: true, keepRadar: true));
+    if (widget.directoryRepository != null ||
+        (_searchDebounce?.isActive ?? false)) {
+      return;
     }
+    unawaited(_loadAccountManagementPermission());
+    unawaited(_loadUsers(keepPhotos: true, keepRadar: true, reconcile: true));
   }
 
   void _clearDirectory() {
@@ -480,20 +519,31 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     }
     final memory = workspaceSession(_supabase);
     final revision = memory.revision;
-    final breakdown = await _trustEligibilityGateway!.jobSeekerBreakdown(userId);
+    final breakdown = await _trustEligibilityGateway!.jobSeekerBreakdown(
+      userId,
+    );
     if (!mounted || !_canKeepRadar || memory.revision != revision) {
       throw StateError('Administrator access changed.');
     }
     return [
       for (final criterion in breakdown.criteria)
-        _radarCriterion(criterion['skill_id'], criterion['label'],
-            criterion['average']),
+        _radarCriterion(
+          criterion['skill_id'],
+          criterion['label'],
+          criterion['average'],
+        ),
     ];
   }
 
-  RadarChartCriterion _radarCriterion(Object? id, Object? label, Object? value) {
-    if (id is! String || label is! String ||
-        (value != null && (value is! num || !value.isFinite || value < 0 || value > 5))) {
+  RadarChartCriterion _radarCriterion(
+    Object? id,
+    Object? label,
+    Object? value,
+  ) {
+    if (id is! String ||
+        label is! String ||
+        (value != null &&
+            (value is! num || !value.isFinite || value < 0 || value > 5))) {
       throw const FormatException('Invalid reputation criterion.');
     }
     return RadarChartCriterion(
@@ -517,8 +567,8 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     final name = user['name']?.toString() ?? 'Unnamed user';
     final imageUrl = _photoFor(user, _profileImages.value);
     final userId = user['user_id'];
-    final keepRadar = user['role'] == 'job_seeker' &&
-        userId is String && _canKeepRadar;
+    final keepRadar =
+        user['role'] == 'job_seeker' && userId is String && _canKeepRadar;
     final showRadar = keepRadar && _permissionLoaded;
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -648,7 +698,9 @@ class _AdminUsersPageState extends State<AdminUsersPage>
         ),
       ),
     );
-    if (mounted && changed) await _loadUsers(keepPhotos: true);
+    if (mounted && changed) {
+      await _loadUsers(keepPhotos: true, reconcile: true);
+    }
   }
 
   Widget _buildFilters(BuildContext context) {
@@ -748,8 +800,6 @@ class _AdminUsersPageState extends State<AdminUsersPage>
       ),
       if (_loading && _users.isEmpty)
         const WorkspaceLoadingRows(label: 'Loading accounts'),
-      if (_loading && _users.isNotEmpty)
-        const LoadingProgress(label: 'Refreshing accounts'),
       if (_error case final error?)
         Padding(
           padding: const EdgeInsets.all(JobMateTheme.space16),
@@ -830,13 +880,6 @@ class _AdminUsersPageState extends State<AdminUsersPage>
     titleWidget: const SizedBox.shrink(),
     path: AppRoutes.adminUsers,
     role: 'administrator',
-    actions: [
-      IconButton(
-        tooltip: 'Refresh accounts',
-        onPressed: _loading ? null : _loadUsers,
-        icon: const Icon(Icons.refresh),
-      ),
-    ],
     child: LayoutBuilder(
       builder: (context, box) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
@@ -880,7 +923,6 @@ class _AdminUsersPageState extends State<AdminUsersPage>
   );
 }
 
-
 /// A selected-user preview owns its request so photo updates, scrolling, and
 /// unrelated rebuilds do not issue another RPC. A new user/session/revision
 /// creates a new preview; an old request cannot update its replacement.
@@ -923,8 +965,10 @@ class _UserRadarPreviewState extends State<_UserRadarPreview> {
       children: [
         Text('Soft skill profile', style: theme.textTheme.titleSmall),
         const SizedBox(height: JobMateTheme.space4),
-        Text('Eligible reputation ratings · out of 5',
-            style: theme.textTheme.bodySmall),
+        Text(
+          'Eligible reputation ratings · out of 5',
+          style: theme.textTheme.bodySmall,
+        ),
         FutureBuilder<List<RadarChartCriterion>>(
           future: _request,
           builder: (context, snapshot) {

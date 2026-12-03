@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -7,6 +9,8 @@ import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/operational_records.dart';
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/responsive_layout.dart';
 import 'admin_queue_notice.dart';
@@ -25,7 +29,8 @@ class CompanyReviewPage extends StatefulWidget {
   State<CompanyReviewPage> createState() => _CompanyReviewPageState();
 }
 
-class _CompanyReviewPageState extends State<CompanyReviewPage> {
+class _CompanyReviewPageState extends State<CompanyReviewPage>
+    with RefreshOnWorkspaceReturn<CompanyReviewPage> {
   static const _pageSize = 20;
   late final CompanyReviewGateway _documentGateway;
   final _queueScroll = ScrollController();
@@ -39,10 +44,11 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
   bool _loading = false;
   bool _working = false;
   bool _confirming = false;
+  bool _reconcileAfterRead = false;
   bool _hasMore = false;
   int _offset = 0;
   String? _error;
-  bool get _busy => _loading || _working || _confirming;
+  bool get _busy => (_loading && _requests.isEmpty) || _working || _confirming;
 
   @override
   void initState() {
@@ -59,6 +65,14 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
     super.dispose();
   }
 
+  @override
+  Duration get workspaceRefreshInterval => workspaceFreshness;
+
+  @override
+  void refreshOnReturn() {
+    unawaited(_loadRequests());
+  }
+
   String _message(Object error) {
     if (error is PostgrestException) return error.message;
     if (error is StateError) return error.message.toString();
@@ -67,17 +81,19 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
   }
 
   Future<void> _loadRequests() async {
-    if (_busy) return;
+    if (_loading || _working || _confirming) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final rows = await _gateway.pending(
-        limit: _pageSize + 1,
-        offset: _offset,
-      );
+      final gateway = _gateway;
+      final rows = await gateway
+          .pending(limit: _pageSize + 1, offset: _offset)
+          .timeout(workspaceFreshness);
       if (!mounted) return;
+      gateway.checkSession();
+      if (_reconcileAfterRead) return;
       setState(() {
         _requests = rows.take(_pageSize).toList();
         _hasMore = rows.length > _pageSize;
@@ -85,13 +101,21 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
     } catch (error) {
       if (mounted) {
         setState(() {
-          _requests = [];
-          _hasMore = false;
+          if (workspaceAccessDenied(error) || error is StateError) {
+            _requests = [];
+            _hasMore = false;
+          }
           _error = _message(error);
         });
       }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() => _loading = false);
+        if (_reconcileAfterRead) {
+          _reconcileAfterRead = false;
+          unawaited(_loadRequests());
+        }
+      }
     }
   }
 
@@ -146,7 +170,13 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
             : 'Company rejected. The reason has been saved for the owner.',
       );
       if (_requests.length == 1 && _offset > 0) _offset -= _pageSize;
-      setState(() => _working = false);
+      setState(() {
+        _requests = _requests
+            .where((row) => row['request_id'] != request['request_id'])
+            .toList();
+        _working = false;
+      });
+      if (_loading) _reconcileAfterRead = true;
       await _loadRequests();
     } catch (error) {
       if (!mounted) return;
@@ -176,7 +206,12 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
   }
 
   void _changePage(int amount) {
-    if (_busy || _offset + amount < 0 || (amount > 0 && !_hasMore)) return;
+    if (_loading ||
+        _busy ||
+        _offset + amount < 0 ||
+        (amount > 0 && !_hasMore)) {
+      return;
+    }
     if (_queueScroll.hasClients) _queueScroll.jumpTo(0);
     setState(() {
       _offset += amount;
@@ -186,7 +221,7 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
   }
 
   void _selectQueue(bool logo) {
-    if (_busy || logo == _isLogo) return;
+    if (_loading || _busy || logo == _isLogo) return;
     if (_queueScroll.hasClients) _queueScroll.jumpTo(0);
     setState(() {
       _isLogo = logo;
@@ -333,20 +368,16 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
                 ChoiceChip(
                   label: const Text('Company documents'),
                   selected: !_isLogo,
-                  onSelected: _busy ? null : (_) => _selectQueue(false),
+                  onSelected: _busy || _loading
+                      ? null
+                      : (_) => _selectQueue(false),
                 ),
                 ChoiceChip(
                   label: const Text('Logo changes'),
                   selected: _isLogo,
-                  onSelected: _busy ? null : (_) => _selectQueue(true),
-                ),
-                Tooltip(
-                  message: 'Refresh verification queue',
-                  child: TextButton.icon(
-                    onPressed: _busy ? null : _loadRequests,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Refresh'),
-                  ),
+                  onSelected: _busy || _loading
+                      ? null
+                      : (_) => _selectQueue(true),
                 ),
               ],
             ),
@@ -362,7 +393,7 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
                       : 'Pending company applications',
                   style: text.titleMedium,
                 ),
-                if (!_loading && _error == null && _requests.isNotEmpty)
+                if (_requests.isNotEmpty)
                   Text(
                     '${_requests.length} on this page',
                     style: text.labelMedium,
@@ -395,72 +426,70 @@ class _CompanyReviewPageState extends State<CompanyReviewPage> {
           children: [
             ResponsiveContent(
               maxWidth: 1060,
-              child: RefreshIndicator(
-                onRefresh: _loadRequests,
-                child: ListView(
-                  controller: _queueScroll,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: ResponsiveLayout.pagePadding(context),
-                  children: [
-                    const PageHeading(
-                      title: 'Company Verification',
-                      description: 'Review supporting documents and company logo changes.',
-                    ),
-                    _queueToolbar(),
-                    const SizedBox(height: JobMateTheme.space12),
-                    if (_loading)
-                      const Padding(
-                        padding: EdgeInsets.all(JobMateTheme.space16),
-                        child: Center(
-                          child: LoadingIndicator(
-                            label: 'Loading verification requests',
-                          ),
+              child: ListView(
+                controller: _queueScroll,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: ResponsiveLayout.pagePadding(context),
+                children: [
+                  const PageHeading(
+                    title: 'Company Verification',
+                    description:
+                        'Review supporting documents and company logo changes.',
+                  ),
+                  _queueToolbar(),
+                  const SizedBox(height: JobMateTheme.space12),
+                  if (_loading && _requests.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(JobMateTheme.space16),
+                      child: Center(
+                        child: LoadingIndicator(
+                          label: 'Loading verification requests',
                         ),
-                      )
-                    else if (_error != null)
-                      Card.outlined(
-                        margin: EdgeInsets.zero,
-                        child: AdminQueueNotice(
-                          icon: Icons.error_outline,
-                          title: 'Could not load the verification queue',
-                          description: _error!,
-                          action: OutlinedButton(
-                            onPressed: _busy ? null : _loadRequests,
-                            child: const Text('Retry'),
-                          ),
-                        ),
-                      )
-                    else if (_requests.isEmpty)
-                      Card.outlined(
-                        margin: EdgeInsets.zero,
-                        child: AdminQueueNotice(
-                          icon: _isLogo
-                              ? Icons.image_outlined
-                              : Icons.fact_check_outlined,
-                          title: _isLogo
-                              ? 'No logo changes are waiting on this page.'
-                              : 'No company applications are waiting on this page.',
-                          description: _offset > 0
-                              ? 'Go to the previous page to check earlier requests.'
-                              : _isLogo
-                              ? 'Submitted logo changes will appear here for review.'
-                              : 'Submitted company profiles and supporting documents will appear here for review.',
-                        ),
-                      )
-                    else
-                      for (final request in _requests) _requestCard(request),
-                    if (!_loading && (_hasMore || _offset > 0))
-                      ResponsivePagination(
-                        page: _offset ~/ _pageSize + 1,
-                        onPrevious: _busy || _offset == 0
-                            ? null
-                            : () => _changePage(-_pageSize),
-                        onNext: _busy || _error != null || !_hasMore
-                            ? null
-                            : () => _changePage(_pageSize),
                       ),
-                  ],
-                ),
+                    )
+                  else if (_error != null)
+                    Card.outlined(
+                      margin: EdgeInsets.zero,
+                      child: AdminQueueNotice(
+                        icon: Icons.error_outline,
+                        title: 'Could not load the verification queue',
+                        description: _error!,
+                        action: OutlinedButton(
+                          onPressed: _busy ? null : _loadRequests,
+                          child: const Text('Retry'),
+                        ),
+                      ),
+                    ),
+                  if (!_loading && _error == null && _requests.isEmpty)
+                    Card.outlined(
+                      margin: EdgeInsets.zero,
+                      child: AdminQueueNotice(
+                        icon: _isLogo
+                            ? Icons.image_outlined
+                            : Icons.fact_check_outlined,
+                        title: _isLogo
+                            ? 'No logo changes are waiting on this page.'
+                            : 'No company applications are waiting on this page.',
+                        description: _offset > 0
+                            ? 'Go to the previous page to check earlier requests.'
+                            : _isLogo
+                            ? 'Submitted logo changes will appear here for review.'
+                            : 'Submitted company profiles and supporting documents will appear here for review.',
+                      ),
+                    )
+                  else
+                    for (final request in _requests) _requestCard(request),
+                  if (_hasMore || _offset > 0)
+                    ResponsivePagination(
+                      page: _offset ~/ _pageSize + 1,
+                      onPrevious: _busy || _loading || _offset == 0
+                          ? null
+                          : () => _changePage(-_pageSize),
+                      onNext: _busy || _loading || _error != null || !_hasMore
+                          ? null
+                          : () => _changePage(_pageSize),
+                    ),
+                ],
               ),
             ),
             if (_working)

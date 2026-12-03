@@ -35,15 +35,14 @@ class CompanyDetailsDialog extends StatefulWidget {
 
 class _CompanyDetailsDialogState extends State<CompanyDetailsDialog> {
   _CompanyDetailSection _section = _CompanyDetailSection.overview;
-  // Keep scroll offsets out of PageStorage: ExpansionTiles may save booleans
-  // there. Each tab also has its own bucket for descendant widget state.
+  // Each tab owns a bucket. Scroll and expansion widgets use distinct keys.
   final _buckets = {
     for (final section in _CompanyDetailSection.values)
       section: PageStorageBucket(),
   };
   final _controllers = {
     for (final section in _CompanyDetailSection.values)
-      section: ScrollController(keepScrollOffset: false),
+      section: ScrollController(),
   };
 
   @override
@@ -123,6 +122,10 @@ class _CompanyDetailsDialogState extends State<CompanyDetailsDialog> {
                               key: ValueKey(selected),
                               bucket: _buckets[selected]!,
                               child: SingleChildScrollView(
+                                key: PageStorageKey((
+                                  'company-detail-scroll',
+                                  selected,
+                                )),
                                 controller: _controllers[selected],
                                 primary: false,
                                 padding: const EdgeInsets.only(

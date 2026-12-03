@@ -18,6 +18,30 @@ import 'work_attendance_repository_test.dart'
 import 'work_assignment_creation_repository_test.dart' show uid;
 import 'work_attendance_resolution_test.dart' show auditFor, resolutionContext;
 import 'work_verification_grouping_test.dart' show FakeEngagementClosureGateway;
+import 'fixtures/dispute_gateway_fixture.dart';
+
+class _ShiftDisputeGateway extends DisputeListFixture {
+  final submitted = <String>[];
+
+  @override
+  Future<String> submit(
+    String category,
+    String relatedId,
+    String description,
+  ) async {
+    submitted.add('$category|$relatedId|$description');
+    return 'dispute-1';
+  }
+}
+
+class _DisputeClosureStatus extends FakeEngagementClosureGateway {
+  int reads = 0;
+  @override
+  Future<Map<String, dynamic>> status(String applicationId) async => {
+    'closure_status': ++reads == 1 ? 'open' : 'ineligible',
+    'eligible': reads == 1,
+  };
+}
 
 void main() {
   late FakeSource source;
@@ -74,6 +98,51 @@ void main() {
     await tester.tap(scoped);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'shift dispute refreshes only the affected engagement and Done keeps the shift',
+    (tester) async {
+      var shiftReads = 0;
+      source.workerRead = () async {
+        shiftReads++;
+        return [assignment()..['attendance_as_of'] = '2026-11-04T22:00:00Z'];
+      };
+      final closure = _DisputeClosureStatus();
+      final disputes = _ShiftDisputeGateway();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WorkAttendancePage(
+            repository: repository,
+            closureGateway: closure,
+            disputeGateway: disputes,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await expand(tester);
+      await tap(tester, 'Engagement status & closure');
+      expect(closure.reads, 1);
+      final more = find.byTooltip('More actions');
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      await tap(tester, 'Report a dispute');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Describe the dispute'),
+        'My shift details',
+      );
+      await tester.tap(find.byKey(const ValueKey('submit-dispute-form')));
+      await tester.pumpAndSettle();
+      expect(find.text('Dispute submitted successfully'), findsOneWidget);
+      expect(disputes.submitted, hasLength(1));
+      await tap(tester, 'Done');
+      expect(closure.reads, 2);
+      expect(shiftReads, 1);
+      expect(find.text('Loading closure status'), findsNothing);
+      expect(find.text('Engagement status: Open'), findsOneWidget);
+      expect(find.byTooltip('More actions'), findsOneWidget);
+    },
+  );
 
   testWidgets('shift grid keeps normal column widths after filtering', (
     tester,

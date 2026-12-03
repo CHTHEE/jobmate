@@ -1,17 +1,43 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../shared/widgets/loading_overlay.dart';
+import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/mobile_back_action.dart';
 import 'admin_invitation_gateway.dart';
+import 'admin_record_presentation.dart';
+
+final _openInvitationDialogs = <NavigatorState>{};
 
 Future<void> showAdminInvitationDialog(
   BuildContext context, {
   AdminInvitationGateway? gateway,
-}) => showDialog<void>(
-  context: context,
-  builder: (_) => _AdminInvitationDialog(gateway: gateway),
-);
+}) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  if (!_openInvitationDialogs.add(navigator)) return;
+  try {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _AdminInvitationDialog(gateway: gateway),
+    );
+  } finally {
+    _openInvitationDialogs.remove(navigator);
+  }
+}
+
+enum _InvitationState {
+  form,
+  submitting,
+  sent,
+  failed,
+  uncertain,
+  sessionChanged,
+}
+
+typedef _InvitationAttempt = ({String id, String name, String email});
 
 class _AdminInvitationDialog extends StatefulWidget {
   const _AdminInvitationDialog({this.gateway});
@@ -27,85 +53,124 @@ class _AdminInvitationDialogState extends State<_AdminInvitationDialog> {
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _client = Supabase.instance.client;
-  late final String? _actorId = _client.auth.currentUser?.id;
-  Map<String, String>? _attempt;
+  late final String? _actorId;
+  late final StreamSubscription<AuthState> _authChanges;
+  _InvitationAttempt? _attempt;
   AdminInvitationReceipt? _receipt;
   String? _error;
-  var _submitting = false;
-  var _sessionChanged = false;
+  var _state = _InvitationState.form;
+  var _confirmingClose = false;
+
+  bool get _sessionIsCurrent =>
+      _actorId != null && _client.auth.currentUser?.id == _actorId;
+
+  @override
+  void initState() {
+    super.initState();
+    _actorId = _client.auth.currentUser?.id;
+    _authChanges = _client.auth.onAuthStateChange.listen((_) {
+      if (mounted && !_sessionIsCurrent) _invalidateSession();
+    });
+    if (!_sessionIsCurrent) _state = _InvitationState.sessionChanged;
+  }
 
   @override
   void dispose() {
+    unawaited(_authChanges.cancel());
     _name.dispose();
     _email.dispose();
     super.dispose();
   }
 
-  void _checkSession() {
-    if (_actorId == null || _client.auth.currentUser?.id != _actorId) {
-      throw StateError(
-        'Your signed-in account has changed. Close and sign in again.',
-      );
-    }
+  void _invalidateSession() {
+    if (_state == _InvitationState.sessionChanged) return;
+    setState(() {
+      _state = _InvitationState.sessionChanged;
+      _attempt = null;
+      _receipt = null;
+      _error = null;
+      _name.clear();
+      _email.clear();
+    });
+  }
+
+  bool _canHandleResponse() {
+    if (!mounted || _state != _InvitationState.submitting) return false;
+    if (_sessionIsCurrent) return true;
+    _invalidateSession();
+    return false;
   }
 
   Future<void> _submit() async {
-    if (_submitting || _receipt != null || _sessionChanged) return;
-    if (_attempt == null && !(_formKey.currentState?.validate() ?? false)) {
+    if (_state == _InvitationState.submitting ||
+        _state == _InvitationState.sent ||
+        _state == _InvitationState.sessionChanged) {
       return;
     }
+    if (!_sessionIsCurrent) {
+      _invalidateSession();
+      return;
+    }
+    final reconciling = _state == _InvitationState.uncertain;
+    if (!reconciling && !(_formKey.currentState?.validate() ?? false)) return;
+
     final attempt =
         _attempt ??
-        Map<String, String>.unmodifiable({
-          'id': const Uuid().v4(),
-          'name': _name.text.trim(),
-          'email': _email.text.trim().toLowerCase(),
-        });
+        (
+          id: const Uuid().v4(),
+          name: _name.text.trim(),
+          email: _email.text.trim().toLowerCase(),
+        );
+    FocusScope.of(context).unfocus();
     setState(() {
       _attempt = attempt;
-      _submitting = true;
+      _state = _InvitationState.submitting;
       _error = null;
     });
+
     try {
-      _checkSession();
       final receipt =
           await (widget.gateway ?? SupabaseAdminInvitationGateway(_client))
               .sendInvitation(
-                invitationId: attempt['id']!,
-                name: attempt['name']!,
-                email: attempt['email']!,
+                invitationId: attempt.id,
+                name: attempt.name,
+                email: attempt.email,
               );
-      if (!mounted) return;
-      _checkSession();
-      setState(() => _receipt = receipt);
-    } on FunctionException catch (error) {
-      if (!mounted) return;
-      final details = error.details;
-      final message = details is Map
-          ? (details['error'] ?? 'Unable to send invitation.').toString()
-          : 'Request failed (${error.status}).';
+      if (!_canHandleResponse()) return;
       setState(() {
-        _error = message;
-        if (error.status == 400 || error.status == 403 || error.status == 409) {
-          _attempt = null;
-        }
+        _receipt = receipt;
+        _state = _InvitationState.sent;
       });
-    } on StateError catch (error) {
-      if (mounted) {
+    } on FunctionException catch (error) {
+      if (!_canHandleResponse()) return;
+      final failure = switch (error.status) {
+        400 => 'Check the recipient details and try again.',
+        403 => 'Your current account cannot send this invitation.',
+        409 => 'Check whether this email already has an invitation or account.',
+        _ => null,
+      };
+      if (failure == null || reconciling) {
+        // A failure during reconciliation cannot confirm the earlier outcome.
+        _markUncertain();
+      } else {
         setState(() {
-          _sessionChanged = true;
-          _error = error.message.toString();
+          _attempt = null;
+          _error = failure;
+          _state = _InvitationState.failed;
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'Unable to confirm the result. Check your connection and retry the same invitation.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (_canHandleResponse()) _markUncertain();
     }
+  }
+
+  void _markUncertain() {
+    setState(() {
+      _state = _InvitationState.uncertain;
+      _error =
+          'We couldn’t confirm whether the invitation was sent. '
+          'Try again to check the same invitation.';
+    });
   }
 
   void _startAnother() {
@@ -115,138 +180,158 @@ class _AdminInvitationDialogState extends State<_AdminInvitationDialog> {
       _error = null;
       _name.clear();
       _email.clear();
+      _state = _InvitationState.form;
     });
+  }
+
+  Future<void> _cancel() async {
+    if (_state == _InvitationState.submitting || _confirmingClose) return;
+    _confirmingClose = true;
+    try {
+      final discard = await confirmDiscardChanges(
+        context,
+        _name.text.isNotEmpty || _email.text.isNotEmpty,
+      );
+      if (mounted && discard && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop();
+      }
+    } finally {
+      _confirmingClose = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final receipt = _receipt;
-    return Dialog(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: LoadingOverlay(
-          isLoading: _submitting,
-          message: 'Sending invitation...',
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: receipt == null
-                ? Form(
-                    key: _formKey,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          'Invite Administrator',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _name,
-                          enabled:
-                              !_submitting &&
-                              !_sessionChanged &&
-                              _attempt == null,
-                          maxLength: 100,
-                          decoration: const InputDecoration(
-                            labelText: 'Full Name',
-                          ),
-                          validator: (value) => (value?.trim().isEmpty ?? true)
-                              ? 'Please enter a name.'
-                              : (value!.runes.length > 100
-                                    ? 'Name must not exceed 100 characters.'
-                                    : null),
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _email,
-                          enabled:
-                              !_submitting &&
-                              !_sessionChanged &&
-                              _attempt == null,
-                          maxLength: 254,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
-                            labelText: 'Email Address',
-                          ),
-                          validator: (value) {
-                            final email = value?.trim() ?? '';
-                            return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                                        .hasMatch(email) &&
-                                    email.length <= 254
-                                ? null
-                                : 'Please enter a valid email.';
-                          },
-                        ),
-                        if (_error != null) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            _error!,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            TextButton(
-                              onPressed: _submitting
-                                  ? null
-                                  : () => Navigator.pop(context),
-                              child: const Text('Cancel'),
-                            ),
-                            const SizedBox(width: 8),
-                            FilledButton(
-                              onPressed: _submitting || _sessionChanged
-                                  ? null
-                                  : _submit,
-                              child: Text(
-                                _attempt == null
-                                    ? 'Send Invitation'
-                                    : 'Retry same invitation',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  )
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Invitation sent',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Invitation expires: ${receipt.expiresAt.toLocal().toString().split('.').first}',
-                      ),
-                      const SizedBox(height: 4),
-                      SelectableText('Invitation ID: ${receipt.invitationId}'),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(context),
-                            child: const Text('Close'),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton(
-                            onPressed: _startAnother,
-                            child: const Text('Invite another'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+    return PopScope(
+      canPop:
+          _state == _InvitationState.sent ||
+          _state == _InvitationState.sessionChanged,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_cancel());
+      },
+      child: switch (_state) {
+        _InvitationState.sent => _buildSuccess(context, _receipt!, _attempt!),
+        _InvitationState.sessionChanged => AlertDialog(
+          title: const Text('Sign in again'),
+          content: const Text(
+            'Your signed-in account has changed. Close this dialog and sign in again.',
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
         ),
-      ),
+        _ => _buildForm(context),
+      },
     );
   }
+
+  Widget _buildForm(BuildContext context) {
+    final submitting = _state == _InvitationState.submitting;
+    final canEdit = !submitting && _state != _InvitationState.uncertain;
+    final actionLabel = switch (_state) {
+      _InvitationState.submitting => 'Sending invitation...',
+      _InvitationState.failed || _InvitationState.uncertain => 'Try again',
+      _ => 'Send Invitation',
+    };
+    return AlertDialog(
+      constraints: const BoxConstraints(maxWidth: 520),
+      scrollable: true,
+      title: const Text('Invite Administrator'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              controller: _name,
+              enabled: canEdit,
+              maxLength: 100,
+              decoration: const InputDecoration(labelText: 'Full Name'),
+              validator: (value) => (value?.trim().isEmpty ?? true)
+                  ? 'Please enter a name.'
+                  : (value!.runes.length > 100
+                        ? 'Name must not exceed 100 characters.'
+                        : null),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _email,
+              enabled: canEdit,
+              maxLength: 254,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email Address'),
+              validator: (value) {
+                final email = value?.trim() ?? '';
+                return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email) &&
+                        email.length <= 254
+                    ? null
+                    : 'Please enter a valid email.';
+              },
+            ),
+            if (_error case final error?) ...[
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: submitting ? null : _cancel,
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: submitting ? null : _submit,
+          child: ActionButtonLabel(label: actionLabel, loading: submitting),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSuccess(
+    BuildContext context,
+    AdminInvitationReceipt receipt,
+    _InvitationAttempt attempt,
+  ) => AlertDialog(
+    constraints: const BoxConstraints(maxWidth: 520),
+    scrollable: true,
+    icon: Icon(
+      Icons.check_circle_outline,
+      color: Theme.of(context).colorScheme.primary,
+    ),
+    title: const Text('Invitation sent successfully'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        const Text(
+          'The recipient must accept the invitation before administrator access begins.',
+        ),
+        if (attempt.name.isNotEmpty) Text('Name: ${attempt.name}'),
+        Text('Email: ${attempt.email}'),
+        const Text('Role: Administrator'),
+        const Text('Assigned permissions: Not included in the confirmation'),
+        const Text('Status: Pending acceptance'),
+        Text('Expires: ${adminRecordDate(context, receipt.expiresAt)}'),
+      ],
+    ),
+    actions: [
+      TextButton(onPressed: _startAnother, child: const Text('Invite another')),
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Done'),
+      ),
+    ],
+  );
 }

@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/navigation/workspace_session.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../notifications/notifications_feed.dart';
+import 'chat_download.dart';
 import 'chat_models.dart';
 import 'chat_source.dart';
 import 'chat_realtime.dart';
@@ -84,9 +85,10 @@ class ChatUnreadController extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh() {
+  Future<void> refresh({bool reconcile = true}) {
+    if (_disposed) return Future.value();
     if (_refreshing case final active?) {
-      _refreshAgain = true;
+      if (reconcile) _refreshAgain = true;
       return active;
     }
     final request = ++_request;
@@ -261,8 +263,14 @@ class ChatUnreadCounts extends ChangeNotifier with WidgetsBindingObserver {
       feed.repository.addListener(_invitationRefresh);
       _invitationRefresh();
     }
-    // Read-state changes in another browser tab are not published by SQL.
-    _repair = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
+    // Repair missed events and ordinary Chat receipts with the shared timer.
+    _repair = Timer.periodic(workspaceFreshness, (_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if ((lifecycle == null || lifecycle == AppLifecycleState.resumed) &&
+          chatDocumentVisible()) {
+        _refresh();
+      }
+    });
   }
 
   void _invitationRefresh() {
@@ -297,7 +305,7 @@ class ChatUnreadCounts extends ChangeNotifier with WidgetsBindingObserver {
 
   void _refresh() {
     for (final controller in _controllers) {
-      unawaited(controller.refresh());
+      unawaited(controller.refresh(reconcile: false));
     }
   }
 

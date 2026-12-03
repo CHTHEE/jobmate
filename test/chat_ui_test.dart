@@ -31,6 +31,45 @@ void main() {
     if (!pageOwns) ui.dispose();
     await source.accounts.close();
   });
+  test(
+    'performance: inbox can load while saved sends are recovering',
+    () async {
+      final recovery = Completer<void>();
+      storage.pendingRecovery = recovery.future;
+      final startup = ui.start();
+      await ui.loadConversations();
+      expect(ui.conversations, hasLength(1));
+      expect(ui.recovering, isTrue);
+      await ui.open(chatConversation);
+      ui.setDraft('A message');
+      await ui.send();
+      expect(source.sends, isEmpty);
+      expect(ui.draft, isEmpty);
+      recovery.complete();
+      await startup;
+      expect(ui.recovering, isFalse);
+      ui.setDraft('A message');
+      expect(ui.draft, 'A message');
+    },
+  );
+
+  test(
+    'performance: overlapping thread refreshes share the authorized read',
+    () async {
+      await ui.start(chatConversation);
+      final previousReads = source.reads;
+      final pending = Completer<Object?>();
+      source.hold = pending;
+      final first = ui.refreshThread();
+      final second = ui.refreshThread();
+      expect(source.reads, previousReads + 1);
+      expect(ui.messages, hasLength(2));
+      pending.complete(source.inbox);
+      await Future.wait([first, second]);
+      expect(source.reads, previousReads + 2);
+      expect(ui.messages, hasLength(2));
+    },
+  );
   test('production page factories share one pending-store queue per project origin', () async {
     const channel = MethodChannel('plugins.flutter.io/shared_preferences');
     final messenger =

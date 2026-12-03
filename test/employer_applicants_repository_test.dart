@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,40 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'fixtures/employer_applicants_source.dart';
 
 void main() {
+  test(
+    'performance: cold and warm applicants reads join equivalent refreshes',
+    () async {
+      final source = TestEmployerApplicantsSource();
+      final repo = EmployerApplicantsRepository(source, 'real-job-id');
+      addTearDown(() async {
+        repo.dispose();
+        await source.changes.close();
+      });
+      final cold = Completer<List<Map<String, dynamic>>>();
+      source.fetchApplicants = (_) => cold.future;
+      final first = repo.load(quietly: true);
+      final overlap = repo.load();
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.loading, isTrue);
+      expect(source.contextLoads, 1);
+      expect(source.requests, ['real-job-id']);
+      cold.complete([applicantRow('first')]);
+      await Future.wait([first, overlap]);
+
+      final warm = Completer<List<Map<String, dynamic>>>();
+      source.fetchApplicants = (_) => warm.future;
+      final refresh = repo.load(quietly: true);
+      final overlappingPoll = repo.load(quietly: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.loading, isFalse);
+      expect(repo.applicants.single.id, 'first');
+      expect(source.contextLoads, 2);
+      expect(source.requests, ['real-job-id', 'real-job-id']);
+      warm.complete([applicantRow('new')]);
+      await Future.wait([refresh, overlappingPoll]);
+      expect(repo.applicants.single.id, 'new');
+    },
+  );
   WidgetsFlutterBinding.ensureInitialized();
   test(
     'Resume function POST uses application_id and the SDK session JWT',

@@ -767,8 +767,8 @@ void main() {
           ),
         );
         if (role == 'job_seeker') {
-          expect(find.text('Complete your profile'), findsOneWidget);
-          expect(find.text('50%'), findsOneWidget);
+          expect(find.text('Complete your profile'), findsNothing);
+          expect(find.text('50%'), findsNothing);
           expect(find.text('Applied companies'), findsNothing);
           expect(find.text('Evaluations from others'), findsNothing);
           expect(find.text('Personal profile'), findsNothing);

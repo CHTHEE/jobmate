@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../shared/widgets/auth_layout.dart';
 import '../../shared/widgets/auth_style.dart';
+import '../../shared/widgets/design_primitives.dart';
 import '../../shared/widgets/loading_overlay.dart';
 import '../../shared/widgets/mobile_back_action.dart';
 import 'admin_invitation_gateway.dart';
@@ -279,7 +280,7 @@ class _InviteAdminPageState extends State<InviteAdminPage> {
                   return null;
                 },
               ),
-              if (_attempt != null) ...[
+              if (!_isSending && !_sessionChanged && _attempt != null) ...[
                 const SizedBox(height: 12),
                 const Text(
                   'These details are locked while the request '
@@ -294,15 +295,17 @@ class _InviteAdminPageState extends State<InviteAdminPage> {
                 ),
               ],
               const SizedBox(height: 24),
-              FilledButton.icon(
+              FilledButton(
                 onPressed: _isSending || _sessionChanged
                     ? null
                     : _sendInvitation,
-                icon: const Icon(Icons.send_outlined),
-                label: Text(
-                  _attempt == null
+                child: ActionButtonLabel(
+                  loading: _isSending,
+                  label: _isSending
+                      ? 'Sending invitation...'
+                      : _errorMessage == null
                       ? 'Send invitation'
-                      : 'Retry same invitation',
+                      : 'Try again',
                 ),
               ),
             ],
@@ -317,6 +320,7 @@ class _InviteAdminPageState extends State<InviteAdminPage> {
     return LoadingOverlay(
       isLoading: _isSending,
       message: 'Sending invitation...',
+      inline: true,
       child: Scaffold(
         appBar: ResponsivePageAppBar(
           enabled: !_isSending,

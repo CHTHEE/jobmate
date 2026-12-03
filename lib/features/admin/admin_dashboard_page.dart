@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -11,9 +12,7 @@ import '../../shared/navigation/workspace_destinations.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
-import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/widgets/responsive_layout.dart';
-import '../phase4/phase4_store.dart';
 import 'admin_invitation_dialog.dart';
 
 typedef AdminDashboardSnapshot = ({
@@ -44,7 +43,8 @@ class _SupabaseDashboardSource implements AdminDashboardSource {
 
   @override
   Future<AdminDashboardSnapshot?> load(String actor) async {
-    final access = await checkWorkspaceAdminAccess(client);
+    final access = await checkWorkspaceAdminAccess(client)
+        .timeout(workspaceFreshness);
     final data = access.data;
     if (actorId != actor) return null;
     if (data is! Map || data['isAdmin'] is! bool) {
@@ -59,9 +59,18 @@ class _SupabaseDashboardSource implements AdminDashboardSource {
       throw const FormatException('Invalid admin access response');
     }
 
-    final profile = superadmin
-        ? null
-        : await loadWorkspaceAdminProfile(client, actor);
+    final reads = await Future.wait<Object?>([
+      if (superadmin)
+        Future.value(null)
+      else
+        loadWorkspaceAdminProfile(client, actor),
+      memory.read<Object>(
+        ('administrator', 'dashboard-summary'),
+        () async => (await client.rpc('get_admin_dashboard_summary')) as Object,
+        storeResult: false,
+      ),
+    ], eagerError: true).timeout(workspaceFreshness);
+    final profile = reads[0] as Map<String, dynamic>?;
     if (actorId != actor) return null;
     if (!superadmin && profile == null) {
       throw const FormatException('Administrator profile is unavailable');
@@ -77,8 +86,7 @@ class _SupabaseDashboardSource implements AdminDashboardSource {
       profile?['can_manage_user_reports'],
       profile?['can_manage_disputes'],
     ));
-    final result = await client.rpc('get_admin_dashboard_summary');
-    if (actorId != actor) return null;
+    final result = reads[1];
     if (result is! List || result.length != 1 || result.single is! Map) {
       throw const FormatException('Invalid dashboard summary');
     }
@@ -148,10 +156,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
       onError: (_, _) => _onActor(null),
     );
     unawaited(_load());
-    _timer = Timer.periodic(
-      const Duration(seconds: 90),
-      (_) => _refreshVisible(),
-    );
+    _timer = Timer.periodic(workspaceFreshness, (_) => _refreshVisible());
   }
 
   @override
@@ -199,15 +204,29 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
       return;
     }
     final revision = ++_revision;
-    setState(() => _loading = true);
+    _loading = true;
+    if (_snapshot == null) setState(() {});
     try {
       final result = await _source!.load(actor);
       if (!mounted || revision != _revision || _source?.actorId != actor) {
         return;
       }
+      final previous = _snapshot;
+      final nextError = result == null
+          ? 'Administrator access is required.'
+          : null;
+      if (previous != null &&
+          result != null &&
+          _error == nextError &&
+          previous.registeredUsers == result.registeredUsers &&
+          previous.pendingCompanyReviews == result.pendingCompanyReviews &&
+          previous.administratorAccounts == result.administratorAccounts &&
+          mapEquals(previous.permissions, result.permissions)) {
+        return;
+      }
       setState(() {
         _snapshot = result;
-        _error = result == null ? 'Administrator access is required.' : null;
+        _error = nextError;
       });
     } catch (error) {
       if (!mounted || revision != _revision || _source?.actorId != actor) {
@@ -218,7 +237,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
         _error = 'The administrator workspace could not be loaded.';
       });
     } finally {
-      if (mounted && revision == _revision) setState(() => _loading = false);
+      if (mounted && revision == _revision) {
+        _loading = false;
+        if (_snapshot == null) setState(() {});
+      }
     }
   }
 
@@ -251,64 +273,17 @@ class _AdminDashboardPageState extends State<AdminDashboardPage>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            PageHeading(
+            const PageHeading(
               title: 'Platform overview',
               description:
                   'Manage accounts, company verification and moderation.',
-              actions: [
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : _load,
-                  icon: const Icon(Icons.refresh_outlined, size: 18),
-                  label: const Text('Refresh dashboard'),
-                ),
-              ],
             ),
             if (_error != null) _buildError(),
-            if (_loading)
-              const LoadingProgress(
-                label: 'Refreshing administrator dashboard',
-              ),
             _buildOverview(snapshot),
             const SizedBox(height: JobMateTheme.space24),
             Text('Admin tools', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: JobMateTheme.space12),
             if (snapshot != null) _buildTools(permissions),
-            const SizedBox(height: JobMateTheme.space24),
-            if ((snapshot != null || !_loading) && _error == null)
-              ListenableBuilder(
-                listenable: Phase4Store.session,
-                builder: (context, _) => ExpansionTile(
-                  title: const Text('Demonstration workspaces'),
-                  subtitle: const Text(
-                    'Sample records, separate from platform totals',
-                  ),
-                  children: [
-                    StatGrid(
-                      children: [
-                        StatTile(
-                          label: 'Job moderation',
-                          value: '${Phase4Store.session.jobs.length}',
-                          icon: Icons.work_outline,
-                          note: 'DEMO posts',
-                        ),
-                        StatTile(
-                          label: 'Open disputes',
-                          value:
-                              '${Phase4Store.session.disputes.where((d) => !d.state.terminal).length}',
-                          icon: Icons.gavel_outlined,
-                          note: 'DEMO cases',
-                        ),
-                        StatTile(
-                          label: 'Review history',
-                          value: '${Phase4Store.session.audit.length}',
-                          icon: Icons.history,
-                          note: 'DEMO local actions',
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
           ],
         ),
       ),

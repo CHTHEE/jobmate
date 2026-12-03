@@ -53,6 +53,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    final user = Supabase.instance.client.auth.currentUser;
     return LoadingOverlay(
       isLoading: _isLoadingOut,
       message: 'Logging out...',
@@ -109,11 +110,16 @@ class _HomePageState extends State<HomePage> {
                           'profile_image_url': _account.avatarUrl,
                         },
                         email: widget.email,
+                        emailVerified:
+                            user?.id == _account.id &&
+                            user?.emailConfirmedAt != null,
                         company: _company,
                         companyError: _companyError,
                         refreshingAccount: _loading,
                         memberRole: _memberRole,
                         onProfile: () => _openSection(AppRoutes.profile),
+                        onAccountSecurity: () =>
+                            _openSection(AppRoutes.settings),
                         onCompany: _openCompanyPage,
                         onVerification: () =>
                             _openSection(AppRoutes.documentSubmission),

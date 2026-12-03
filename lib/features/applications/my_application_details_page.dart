@@ -14,6 +14,7 @@ import '../../shared/widgets/responsive_layout.dart';
 import '../chat/chat_application_button.dart';
 import '../disputes/dispute_context_action.dart';
 import '../disputes/dispute_submission_context.dart';
+import '../payments/payment_setup_reminder.dart';
 import 'compensation_offer.dart';
 import 'module2_widgets.dart';
 import 'my_application_presentation.dart';
@@ -26,9 +27,11 @@ class MyApplicationDetailsPage extends StatefulWidget {
     super.key,
     required this.applicationId,
     required this.source,
+    this.paymentSetupReminder,
   });
   final String applicationId;
   final MyApplicationsSource source;
+  final PaymentSetupReminder? paymentSetupReminder;
   @override
   State<MyApplicationDetailsPage> createState() =>
       _MyApplicationDetailsPageState();
@@ -38,6 +41,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     with WidgetsBindingObserver {
   late MyApplicationDetailsRepository repo;
   bool confirming = false;
+  bool checkingPaymentSetup = false;
   Timer? _refreshTimer;
 
   Future<void> respond(
@@ -52,7 +56,57 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     }
     final current = repo;
     final version = current.sessionVersion;
-    setState(() => confirming = true);
+    final offer = current.compensationOffer;
+    final reminder =
+        action == ApplicationResponseAction.acceptOffer &&
+            offer != null &&
+            hasSettlementPaymentTerms(
+              employmentType: offer.employmentType,
+              salaryPeriod: offer.salaryPeriod,
+              hasSalaryBounds:
+                  offer.minimumSen != null && offer.maximumSen != null,
+            )
+        ? widget.paymentSetupReminder ??
+              switch (widget.source) {
+                SupabaseMyApplicationsSource(:final client) =>
+                  PaymentSetupReminder.forClient(client),
+                _ => null,
+              }
+        : null;
+    bool offerIsCurrent() =>
+        identical(repo, current) &&
+        current.currentSession(version) &&
+        current.application?.id == application.id &&
+        current.application?.status == application.status &&
+        current.canAcceptOffer &&
+        current.compensationOffer?.offerId == offer?.offerId &&
+        current.compensationOffer?.version == offer?.version;
+
+    setState(() {
+      confirming = true;
+      checkingPaymentSetup = reminder != null;
+    });
+    if (reminder != null) {
+      var paused = true;
+      try {
+        paused = await reminder.pauseForSetupIfNeeded(
+          context,
+          stage: PaymentSetupStage.offer,
+          actor: current.source.userId,
+          isCurrent: offerIsCurrent,
+          onReminderShown: () => setState(() => checkingPaymentSetup = false),
+        );
+      } finally {
+        if (mounted) {
+          setState(() {
+            checkingPaymentSetup = false;
+            if (paused || !offerIsCurrent()) confirming = false;
+          });
+        }
+      }
+      if (!mounted || !confirming) return;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => ListenableBuilder(
@@ -64,7 +118,8 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
               current.application?.status == application.status &&
               action.allowed(application.status) &&
               (action != ApplicationResponseAction.acceptOffer ||
-                  current.canAcceptOffer) &&
+                  current.canAcceptOffer &&
+                      (reminder == null || offerIsCurrent())) &&
               !current.responding &&
               !current.loading;
           return AlertDialog(
@@ -114,6 +169,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     setState(() => confirming = false);
     if (confirmed != true ||
         !identical(repo, current) ||
+        (reminder != null && !offerIsCurrent()) ||
         !current.currentSession(version)) {
       return;
     }
@@ -436,6 +492,8 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
             const LoadingProgress(label: 'Updating application'),
             const Text('Updating application…'),
           ],
+          if (checkingPaymentSetup)
+            const LoadingProgress(label: 'Checking payment setup'),
           if (offerNotice != null) ...[
             Text(offerNotice),
             const SizedBox(height: 12),
