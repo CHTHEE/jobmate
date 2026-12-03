@@ -36,6 +36,8 @@ class ResumeDocumentCard extends StatelessWidget {
     super.key,
     required ResumeFile file,
     required this.actions,
+    this.uploadDateLabel,
+    this.attachment,
   }) : name = file.name,
        size = file.size,
        uploadedAt = file.uploadedAt,
@@ -47,13 +49,17 @@ class ResumeDocumentCard extends StatelessWidget {
     required this.size,
     required this.status,
     required this.actions,
-  }) : uploadedAt = null;
+  }) : uploadedAt = null,
+       uploadDateLabel = null,
+       attachment = null;
 
   final String name;
   final int size;
   final DateTime? uploadedAt;
   final String? status;
   final List<Widget> actions;
+  final String? uploadDateLabel;
+  final Widget? attachment;
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +72,7 @@ class ResumeDocumentCard extends StatelessWidget {
         else
           '${(size / 1024).toStringAsFixed(1)} KiB',
       if (date != null)
-        'Uploaded ${MaterialLocalizations.of(context).formatMediumDate(date.toLocal())}',
+        'Uploaded ${uploadDateLabel ?? MaterialLocalizations.of(context).formatMediumDate(date.toLocal())}',
     ];
     return WorkspaceCard(
       child: Column(
@@ -118,6 +124,10 @@ class ResumeDocumentCard extends StatelessWidget {
             const SizedBox(height: 12),
             Wrap(spacing: 8, runSpacing: 8, children: actions),
           ],
+          if (attachment case final controls?) ...[
+            const Divider(height: 24),
+            controls,
+          ],
         ],
       ),
     );
@@ -132,6 +142,7 @@ class ViewPersonalResumeButton extends StatefulWidget {
     required this.checkSession,
     this.enabled = true,
     this.openUrl,
+    this.showIcon = false,
   });
 
   final ResumeFile file;
@@ -139,6 +150,7 @@ class ViewPersonalResumeButton extends StatefulWidget {
   final VoidCallback checkSession;
   final bool enabled;
   final Future<bool> Function(Uri)? openUrl;
+  final bool showIcon;
 
   @override
   State<ViewPersonalResumeButton> createState() =>
@@ -207,22 +219,30 @@ class _ViewPersonalResumeButtonState extends State<ViewPersonalResumeButton> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      OutlinedButton(
-        onPressed: widget.enabled && !_busy ? _view : null,
-        child: ActionButtonLabel(label: 'View PDF', loading: _busy),
-      ),
-      if (_error case final error?)
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            error,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+  Widget build(BuildContext context) {
+    final action = widget.enabled && !_busy ? _view : null;
+    final label = ActionButtonLabel(label: 'View PDF', loading: _busy);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.showIcon)
+          OutlinedButton.icon(
+            onPressed: action,
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            label: label,
+          )
+        else
+          OutlinedButton(onPressed: action, child: label),
+        if (_error case final error?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 }

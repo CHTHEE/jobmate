@@ -7,6 +7,7 @@ import 'package:jobmate/features/applications/job_details_page.dart';
 import 'package:jobmate/features/applications/module2_repository.dart';
 import 'package:jobmate/features/applications/my_applications_repository.dart';
 import 'package:jobmate/features/profile/resume_page.dart';
+import 'package:jobmate/features/profile/resume_repository.dart';
 
 import 'fixtures/published_jobs_source.dart';
 import 'fixtures/my_applications_source.dart';
@@ -224,6 +225,40 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'Returning after a profile replacement keeps the checked resume and note',
+    (tester) async {
+      const original = ResumeFile(
+        id: 'original-id',
+        path: 'owner/original/document.pdf',
+        name: 'Original CV.pdf',
+        size: 512,
+        bucket: 'jobmate-resumes',
+        uploadedAt: null,
+      );
+      resumes.versions.add(original);
+      await show(tester);
+      await tap(tester, 'Apply Now');
+      await tap(tester, 'Attach this resume to my application');
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'Preserve my application');
+      await tap(tester, 'Visit My Resume');
+      await tap(tester, 'Replace Resume');
+      await tap(tester, 'Save resume');
+      expect(find.text('updated.pdf'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(find.text(original.name), findsOneWidget);
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isTrue,
+      );
+      await tap(tester, 'Submit application');
+      expect(gateway.sentResume, original.id);
+      expect(gateway.sentNote, 'Preserve my application');
+    },
+  );
 
   testWidgets(
     'Returning from My Resume after a switch does not reopen the old draft',

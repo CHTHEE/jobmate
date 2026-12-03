@@ -80,6 +80,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  const attachLabel = 'Attach this resume to my application';
+  const attachedStatus = 'This resume will be included in your application.';
+  const unattachedStatus =
+      'This application will be submitted without a resume.';
+  bool? attached(WidgetTester tester) =>
+      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value;
+
   testWidgets('Cancel selected PDF restores the empty state on a narrow screen', (
     tester,
   ) async {
@@ -131,19 +138,14 @@ void main() {
       expect(find.text('Ready to upload'), findsOneWidget);
       expect(find.text(resume.name), findsNothing);
       await tap(tester, 'Cancel selection');
-      expect(
-        tester
-            .widget<DropdownButtonFormField<String>>(
-              find.byType(DropdownButtonFormField<String>),
-            )
-            .initialValue,
-        resume.id,
-      );
+      expect(attached(tester), isTrue);
+      expect(find.text(resume.name), findsOneWidget);
       expect(resumes.uploads, 0);
       await tap(tester, 'Replace Resume');
       await tap(tester, 'Save and attach');
       expect(find.text('Ready to upload'), findsNothing);
       expect(find.text('View PDF'), findsOneWidget);
+      expect(attached(tester), isTrue);
       expect(
         find.descendant(
           of: find.byType(ResumeDocumentCard),
@@ -212,6 +214,7 @@ void main() {
         findsOneWidget,
       );
       expect(gateway.submissions, 0);
+      expect(attached(tester), isTrue);
       await tap(tester, 'Submit application');
       expect(gateway.sentResume, resumes.versions.single.id);
       expect(gateway.sentNote, 'Keep my note');
@@ -236,10 +239,7 @@ void main() {
       expect(gateway.submissions, 0);
       resumes.listError = null;
       await tap(tester, 'Retry resumes');
-      expect(
-        find.text('The selected PDF will be attached to this application.'),
-        findsOneWidget,
-      );
+      expect(find.text(attachedStatus), findsOneWidget);
       await tap(tester, 'Submit application');
       expect(gateway.sentResume, resumes.versions.single.id);
       expect(resumes.saves, hasLength(1));
@@ -330,10 +330,14 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       gateway.files = [resume];
       await open(tester);
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(resume.name).last);
-      await tester.pumpAndSettle();
+      expect(attached(tester), isFalse);
+      expect(find.text(unattachedStatus), findsOneWidget);
+      expect(find.text(resume.name), findsOneWidget);
+      expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+      expect(find.text('Choose a different resume'), findsNothing);
+      await tap(tester, attachLabel);
+      expect(attached(tester), isTrue);
+      expect(find.text(attachedStatus), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'My cover note');
       final pending = Completer<String>();
       gateway.send = () => pending.future;
@@ -369,6 +373,55 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Unchecking a saved resume sends a null attachment ID', (
+    tester,
+  ) async {
+    gateway.files = [resume];
+    await open(tester);
+    await tap(tester, attachLabel);
+    expect(attached(tester), isTrue);
+    await tap(tester, attachLabel);
+    expect(attached(tester), isFalse);
+    expect(find.text(unattachedStatus), findsOneWidget);
+    expect(find.text(resume.name), findsOneWidget);
+    await tap(tester, 'Submit application');
+    expect(gateway.submissions, 1);
+    expect(gateway.sentResume, isNull);
+  });
+
+  testWidgets(
+    'An older eligible resume can be selected and submitted by its own ID',
+    (tester) async {
+      final older = ResumeFile(
+        id: 'older-id',
+        path: 'owner/older/document.pdf',
+        name: 'Earlier CV.pdf',
+        size: 2048,
+        bucket: 'jobmate-resumes',
+        uploadedAt: DateTime(2026, 11, 4),
+      );
+      final resumes = TestResumes()..versions.addAll([resume, older]);
+      gateway.load = resumes.list;
+      await open(tester, resumes: resumes);
+      expect(find.text(older.name), findsNothing);
+      await tap(tester, 'Choose a different resume');
+      await tap(tester, older.name);
+      expect(attached(tester), isTrue);
+      expect(find.text(older.name), findsOneWidget);
+      expect(find.text('Uploaded 4 Nov 2026'), findsOneWidget);
+      expect(find.text('2.0 KiB'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'View PDF'), findsOneWidget);
+      expect(
+        find.widgetWithText(OutlinedButton, 'Replace Resume'),
+        findsOneWidget,
+      );
+      expect(find.text(resume.name), findsNothing);
+      await tap(tester, 'Submit application');
+      expect(gateway.submissions, 1);
+      expect(gateway.sentResume, older.id);
+    },
+  );
 
   testWidgets('No resume is optional; server errors retain cover note', (
     tester,
@@ -419,7 +472,8 @@ void main() {
     gateway.load = () async => [resume];
     await tester.tap(find.text('Retry resumes'));
     await tester.pumpAndSettle();
-    expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+    expect(find.byType(CheckboxListTile), findsOneWidget);
+    expect(attached(tester), isFalse);
   });
 
   testWidgets('Visiting My Resume keeps the draft for reopening Apply', (

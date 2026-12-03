@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
@@ -12,6 +13,7 @@ import '../profile/resume_repository.dart';
 import '../profile/resume_upload.dart';
 import '../profile/resume_widgets.dart';
 import 'job_application_repository.dart';
+import 'job_marketplace_format.dart' show marketplaceDate;
 import 'module2_repository.dart';
 import 'module2_widgets.dart';
 
@@ -59,6 +61,7 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
   late String? selectedResume = widget.initialResumeId;
   String? applicationId, error, resumeError, uploadFeedback, pendingAttachment;
   bool uploadFailed = false, confirmingClose = false;
+  bool choosingResume = false;
   bool loading = true, busy = false, leaving = false, invalidSession = false;
   String? uploadActivity;
   ({String name, int size})? savingDocument;
@@ -279,9 +282,10 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
         ? null
         : () => editResume(saving: false);
     if (replacing) {
-      return FilledButton.tonal(
+      return OutlinedButton.icon(
         onPressed: action,
-        child: const Text('Replace Resume'),
+        icon: const Icon(Icons.upload_file_outlined),
+        label: const Text('Replace Resume'),
       );
     }
     return FilledButton.tonalIcon(
@@ -324,6 +328,92 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
     ],
   );
 
+  void selectResume(String? id) {
+    if (locked || loading || !checkSession()) return;
+    setState(() {
+      selectedResume = id;
+      choosingResume = false;
+      uploadFeedback = null;
+    });
+  }
+
+  Widget savedDocument(BuildContext context, ResumeFile current) {
+    final theme = Theme.of(context);
+    final attached = selectedResume == current.id;
+    final enabled = !locked && !loading;
+    final date = current.uploadedAt;
+    return ResumeDocumentCard(
+      file: current,
+      uploadDateLabel: date == null ? null : marketplaceDate(date.toLocal()),
+      actions: [
+        if (resumeGateway case final gateway?)
+          ViewPersonalResumeButton(
+            key: ValueKey(current.id),
+            file: current,
+            gateway: gateway,
+            checkSession: checkUploadSession,
+            enabled: enabled,
+            showIcon: true,
+          ),
+        if (resumeGateway != null) resumeChangeButton(replacing: true),
+      ],
+      attachment: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: attached,
+            onChanged: enabled
+                ? (value) => selectResume(value == true ? current.id : null)
+                : null,
+            title: const Text('Attach this resume to my application'),
+            subtitle: Text(
+              attached
+                  ? 'This resume will be included in your application.'
+                  : 'This application will be submitted without a resume.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: attached
+                    ? JobMateTheme.success
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (resumes.length > 1) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Semantics(
+                expanded: choosingResume,
+                child: TextButton.icon(
+                  onPressed: enabled
+                      ? () => setState(() => choosingResume = !choosingResume)
+                      : null,
+                  icon: Icon(
+                    choosingResume ? Icons.expand_less : Icons.expand_more,
+                  ),
+                  label: const Text('Choose a different resume'),
+                ),
+              ),
+            ),
+            if (choosingResume)
+              for (final version in resumes)
+                if (version.id != current.id)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(version.name),
+                    subtitle: version.uploadedAt == null
+                        ? null
+                        : Text(
+                            'Uploaded ${marketplaceDate(version.uploadedAt!.toLocal())}',
+                          ),
+                    onTap: enabled ? () => selectResume(version.id) : null,
+                  ),
+          ],
+        ],
+      ),
+    );
+  }
+
   List<Widget> resumeSection(BuildContext context) {
     final theme = Theme.of(context);
     final current =
@@ -355,52 +445,9 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
         ),
       ] else if (selected != null)
         selectedDocument(selected.name, selected.size)
-      else if (current != null) ...[
-        ResumeDocumentCard(
-          file: current,
-          actions: [
-            if (resumeGateway case final gateway?)
-              ViewPersonalResumeButton(
-                key: ValueKey(current.id),
-                file: current,
-                gateway: gateway,
-                checkSession: checkUploadSession,
-                enabled: !locked && !loading,
-              ),
-            if (resumeGateway != null) resumeChangeButton(replacing: true),
-          ],
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<String>(
-          key: ValueKey(selectedResume),
-          initialValue: selectedResume ?? '',
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: 'Application attachment',
-          ),
-          items: [
-            const DropdownMenuItem(value: '', child: Text('No resume')),
-            for (final resume in resumes)
-              DropdownMenuItem(
-                value: resume.id,
-                child: Text(resume.name, overflow: TextOverflow.ellipsis),
-              ),
-          ],
-          onChanged: locked || loading
-              ? null
-              : (value) => setState(() {
-                  selectedResume = value == '' ? null : value;
-                  uploadFeedback = null;
-                }),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          selectedResume == null
-              ? 'This application will be submitted without a resume.'
-              : 'The selected PDF will be attached to this application.',
-          style: theme.textTheme.bodySmall,
-        ),
-      ] else if (!loading)
+      else if (current != null)
+        savedDocument(context, current)
+      else if (!loading)
         WorkspaceCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -436,7 +483,9 @@ class _JobApplicationFormState extends State<JobApplicationForm> {
         Text(resumeRequirements, style: theme.textTheme.bodySmall),
         if (resumeGateway != null && selected == null)
           Text(
-            'Uploading or replacing a PDF updates your saved resume in My Resume.',
+            current == null
+                ? 'Uploading or replacing a PDF updates your saved resume in My Resume.'
+                : 'Replacing a resume updates My Resume.',
             style: theme.textTheme.bodySmall,
           ),
         if (selected == null)
