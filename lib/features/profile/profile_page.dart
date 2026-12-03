@@ -879,6 +879,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         owner: _profileActor!,
                         gateway: _peopleGateway,
                         enabled: _canEdit,
+                        canShareAchievementsAndReputation: _role == 'job_seeker',
                       )
                     : const SizedBox.shrink(),
               MyAccountSection.notifications => _buildNotificationsSection(),

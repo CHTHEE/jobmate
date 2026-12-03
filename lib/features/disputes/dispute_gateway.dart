@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:mime/mime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../shared/navigation/workspace_session.dart';
+import 'dispute_system_records_source.dart';
+
 const structuredDisputeFinalizationEnabled = bool.fromEnvironment(
   'ENABLE_STRUCTURED_DISPUTE_FINALIZATION',
   defaultValue: true,
@@ -24,7 +27,7 @@ const historicalClassificationEnabled =
       defaultValue: false,
     );
 
-// Grouped Admin pagination requires the separately reviewed Step 11B RPC.
+// Grouped Admin pagination requires the separately reviewed grouped queue RPC.
 // Keep it opt-in until that additive read-only contract is deployed.
 const groupedDisputeListEnabled =
     kDebugMode &&
@@ -130,10 +133,20 @@ Map<String, dynamic> historicalClassificationRpcParams({
   };
 }
 
-Map<String, dynamic> groupedDisputeListRpcParams({
+enum AdminDisputeSort {
+  attention('Needs attention first'),
+  newest('Newest first'),
+  oldest('Oldest first');
+
+  const AdminDisputeSort(this.label);
+  final String label;
+}
+
+Map<String, dynamic> adminDisputeQueueRpcParams({
   required String? search,
   required String? category,
   required String? status,
+  required AdminDisputeSort sort,
   required int limit,
   required int offset,
 }) {
@@ -152,7 +165,7 @@ Map<String, dynamic> groupedDisputeListRpcParams({
             'resolved',
             'rejected',
           }.contains(status))) {
-    throw const FormatException('Invalid grouped Dispute list filters.');
+    throw const FormatException('Invalid Dispute queue filters.');
   }
   return {
     'p_search': trimmedSearch == null || trimmedSearch.isEmpty
@@ -160,6 +173,7 @@ Map<String, dynamic> groupedDisputeListRpcParams({
         : trimmedSearch,
     'p_category': category,
     'p_status': status,
+    'p_sort': sort.name,
     'p_limit': limit,
     'p_offset': offset,
   };
@@ -312,10 +326,12 @@ abstract interface class DisputeGateway {
     required int limit,
     required int offset,
   });
-  Future<List<Map<String, dynamic>>> groupedAdminList({
+  Future<List<Map<String, dynamic>>> adminQueue({
+    required bool grouped,
     required String? search,
     required String? category,
     required String? status,
+    required AdminDisputeSort sort,
     required int limit,
     required int offset,
   });
@@ -387,7 +403,8 @@ String validateDisputeEvidence(String name, Uint8List bytes) {
   return mime!;
 }
 
-class SupabaseDisputeGateway implements DisputeGateway {
+class SupabaseDisputeGateway
+    implements DisputeGateway, DisputeSystemRecordsSource {
   SupabaseDisputeGateway(this.client) : _actor = client.auth.currentUser?.id;
   final SupabaseClient client;
   final String? _actor;
@@ -430,27 +447,32 @@ class SupabaseDisputeGateway implements DisputeGateway {
   );
 
   @override
-  Future<List<Map<String, dynamic>>> groupedAdminList({
+  Future<List<Map<String, dynamic>>> adminQueue({
+    required bool grouped,
     required String? search,
     required String? category,
     required String? status,
+    required AdminDisputeSort sort,
     required int limit,
     required int offset,
   }) async {
-    const operation = 'list_admin_dispute_groups_v1';
+    final operation = grouped
+        ? 'list_admin_dispute_groups_v2'
+        : 'list_admin_dispute_queue_v1';
     final result = await _call(
       operation,
-      groupedDisputeListRpcParams(
+      adminDisputeQueueRpcParams(
         search: search,
         category: category,
         status: status,
+        sort: sort,
         limit: limit,
         offset: offset,
       ),
       diagnose: true,
     );
     try {
-      return groupedDisputeRowsFromRpc(result);
+      return grouped ? groupedDisputeRowsFromRpc(result) : _rows(result);
     } catch (error) {
       _debugDisputeFailure('$operation response', error);
       rethrow;
@@ -474,6 +496,35 @@ class SupabaseDisputeGateway implements DisputeGateway {
       Map<String, dynamic>.from(
         await _call('get_dispute', {'p_id': id, 'p_admin': admin}) as Map,
       );
+
+  @override
+  Future<Map<String, dynamic>?> systemRecords(
+    String disputeId,
+    DisputeSystemSection section, {
+    int shiftPage = 0,
+  }) async {
+    final session = workspaceSession(client);
+    final revision = session.sessionRevision;
+    final response = await _call('get_admin_dispute_system_records_v1', {
+      'p_dispute_id': disputeId,
+      'p_section': section.name,
+      'p_shift_page': shiftPage,
+    }).timeout(const Duration(seconds: 20));
+    if (session.sessionRevision != revision) {
+      throw StateError('Your session changed.');
+    }
+    if (response
+        case {
+          'dispute_id': final String id,
+          'section': final String name,
+          'record': final Map? record,
+        }
+        when id == disputeId && name == section.name) {
+      return record == null ? null : Map<String, dynamic>.from(record);
+    }
+    throw const FormatException('Invalid dispute system records.');
+  }
+
   @override
   Future<List<Map<String, dynamic>>> history(String id, bool admin) async =>
       _rows(await _call('get_dispute_history', {'p_id': id, 'p_admin': admin}));

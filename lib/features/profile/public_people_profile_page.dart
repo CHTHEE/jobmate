@@ -351,7 +351,7 @@ class _ProfileHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ratings = profile.reputation;
-    final owner = profile.ownerStats;
+    final stats = profile.stats;
     final profileIdentity = _identity(context);
     final identity = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -360,19 +360,20 @@ class _ProfileHeader extends StatelessWidget {
         profileIdentity,
         if (profile.identity.role == 'job_seeker' &&
             (ratings != null ||
-                owner?.completedJobs != null ||
-                owner?.verifiedCompletedShifts != null))
+                stats?.ratedCount != null ||
+                stats?.completedJobs != null ||
+                stats?.verifiedCompletedShifts != null))
           Wrap(
             spacing: JobMateTheme.space24,
             runSpacing: JobMateTheme.space12,
             children: [
-              if (ratings != null) ...[
+              if (ratings != null)
                 _stat('Evaluation rating', formatRating(ratings.average)),
-                _stat('Rated applications', '${ratings.ratedCount}'),
-              ],
-              if (owner?.completedJobs case final jobs?)
-                _stat('Completed jobs', '$jobs'),
-              if (owner?.verifiedCompletedShifts case final shifts?)
+              if (ratings?.ratedCount ?? stats?.ratedCount case final rated?)
+                _stat('Rated applications', '$rated'),
+              if (stats?.completedJobs case final jobs?)
+                _stat('Closed engagements', '$jobs'),
+              if (stats?.verifiedCompletedShifts case final shifts?)
                 _stat('Verified completed shifts', '$shifts'),
             ],
           ),
@@ -468,8 +469,8 @@ class _ProfileReputation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final published = profile.ownerStats?.publishedCount;
-    final observed = profile.ownerStats?.criteria ?? const [];
+    final published = profile.stats?.hasPublishedRatings;
+    final observed = profile.stats?.criteria ?? const [];
     final axes = workerSkillRadarCriteria({
       'criteria_averages': observed
           .where((item) => item['group'] == 'core')
@@ -503,7 +504,7 @@ class _ProfileReputation extends StatelessWidget {
                 criteria: axes,
                 presentation: RadarChartPresentation.compact,
               ),
-            ] else if (published == 0 && profile.reputation == null) ...[
+            ] else if (published == false && profile.reputation == null) ...[
               const Text('No ratings yet.'),
               Text(
                 'Published evaluations will appear here when available.',
@@ -512,7 +513,14 @@ class _ProfileReputation extends StatelessWidget {
             ] else if (published != null || profile.reputation != null)
               const Text('Not enough evaluation data to display.')
             else
-              const Text('Reputation information is not available.'),
+              Text(switch (profile.reputationState) {
+                PublicReputationState.notShared =>
+                  'This profile does not share professional reputation.',
+                PublicReputationState.unavailable =>
+                  'Professional reputation sharing is currently unavailable.',
+                PublicReputationState.restricted =>
+                  'Reputation information is not available.',
+              }),
           ],
         ),
       ),

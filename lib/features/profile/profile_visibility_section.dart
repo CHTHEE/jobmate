@@ -12,11 +12,13 @@ class ProfileVisibilitySection extends StatefulWidget {
     required this.gateway,
     required this.owner,
     required this.enabled,
+    this.canShareAchievementsAndReputation = false,
   });
 
   final PeopleProfileGateway gateway;
   final String owner;
   final bool enabled;
+  final bool canShareAchievementsAndReputation;
 
   @override
   State<ProfileVisibilitySection> createState() =>
@@ -26,6 +28,7 @@ class ProfileVisibilitySection extends StatefulWidget {
 class _ProfileVisibilitySectionState extends State<ProfileVisibilitySection> {
   late final StreamSubscription<String?> _accounts;
   bool? _visibility;
+  PeopleProfileSharing? _sharing;
   String? _status;
   bool _busy = true;
   bool _invalidated = false;
@@ -41,6 +44,7 @@ class _ProfileVisibilitySectionState extends State<ProfileVisibilitySection> {
       setState(() {
         _invalidated = true;
         _visibility = null;
+        _sharing = null;
         _status = 'Your session changed. Reopen My Account.';
         _busy = false;
       });
@@ -61,8 +65,15 @@ class _ProfileVisibilitySectionState extends State<ProfileVisibilitySection> {
       _status = null;
     });
     try {
+      final sharingFuture = _loadSharing();
       final visibility = await widget.gateway.visibility();
-      if (_current) setState(() => _visibility = visibility);
+      final sharing = await sharingFuture;
+      if (_current) {
+        setState(() {
+          _visibility = visibility;
+          _sharing = sharing;
+        });
+      }
     } on PeopleSearchUnavailable {
       if (_current) {
         setState(
@@ -74,6 +85,44 @@ class _ProfileVisibilitySectionState extends State<ProfileVisibilitySection> {
         setState(
           () => _status = 'Could not load your visibility. Please retry.',
         );
+      }
+    } finally {
+      if (_current) setState(() => _busy = false);
+    }
+  }
+
+  Future<PeopleProfileSharing?> _loadSharing() async {
+    if (!widget.canShareAchievementsAndReputation) return null;
+    try {
+      return await widget.gateway.sharing();
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<void> _saveSharing(
+    PeopleProfileDisclosure disclosure,
+    bool enabled,
+  ) async {
+    if (!_current || _busy || !widget.enabled || _sharing == null) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final saved = await widget.gateway.saveSharing(disclosure, enabled);
+      if (_current) {
+        setState(() {
+          _sharing = saved;
+          _status = 'Sharing preferences saved.';
+        });
+      }
+    } catch (_) {
+      if (_current) {
+        setState(() {
+          _sharing = null;
+          _status = 'Could not confirm your sharing preferences. Reload before trying again.';
+        });
       }
     } finally {
       if (_current) setState(() => _busy = false);
@@ -139,21 +188,61 @@ class _ProfileVisibilitySectionState extends State<ProfileVisibilitySection> {
                     enabled: !_busy && widget.enabled,
                     title: const Text('Public profile'),
                     subtitle: const Text(
-                      'Share your name, role, headline or job title, eligible photo and About Me with signed-in JobMate users. Job Seekers also share skills, education and work history. Employers share department and professional experience. Reputation is shown only to viewers who already have access.',
+                      'Share your name, role, headline or job title, eligible photo and About Me with signed-in JobMate users. Job Seekers also share skills, education and work history. Employers share department and professional experience.',
                     ),
                   ),
                 ],
               ),
             ),
+          if (value != null && widget.canShareAchievementsAndReputation)
+            if (_sharing case final sharing?) ...[
+              if (!value)
+                const Text(
+                  'These preferences apply only while your profile is Public.',
+                ),
+              SwitchListTile(
+                title: const Text('Show professional reputation'),
+                subtitle: const Text(
+                  'Share your published rating, rated application count and radar chart with active JobMate users while your profile is Public.',
+                ),
+                value: sharing.reputation,
+                onChanged: _busy || !widget.enabled
+                    ? null
+                    : (enabled) => _saveSharing(
+                        PeopleProfileDisclosure.reputation,
+                        enabled,
+                      ),
+              ),
+              SwitchListTile(
+                title: const Text('Show employment achievements'),
+                subtitle: const Text(
+                  'Share your closed engagement and verified completed shift totals with active JobMate users while your profile is Public.',
+                ),
+                value: sharing.achievements,
+                onChanged: _busy || !widget.enabled
+                    ? null
+                    : (enabled) => _saveSharing(
+                        PeopleProfileDisclosure.achievements,
+                        enabled,
+                      ),
+              ),
+            ] else if (!_busy)
+              const Text(
+                'Additional sharing settings are currently unavailable.',
+              ),
           if (_busy && _current)
             LoadingStatus(
               label: value == null
                   ? 'Loading profile visibility'
-                  : 'Saving profile visibility',
+                  : 'Updating privacy settings',
             ),
           if (_status != null)
             Semantics(liveRegion: true, child: Text(_status!)),
-          if (_current && value == null && !_busy)
+          if (_current &&
+              !_busy &&
+              (value == null ||
+                  (widget.canShareAchievementsAndReputation &&
+                      _sharing == null)))
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(onPressed: _load, child: const Text('Retry')),

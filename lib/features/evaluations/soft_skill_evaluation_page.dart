@@ -195,7 +195,8 @@ class _SoftSkillEvaluationsPageState extends State<SoftSkillEvaluationsPage> {
           ),
     onNavigate: widget.applicationId == null ? null : _leaveForm,
     child: ResponsiveContent(
-      widthPolicy: ContentWidth.fluid,
+      maxWidth: 1280,
+      widthPolicy: widget.applicationId == null ? ContentWidth.fluid : null,
       alignment: Alignment.topLeft,
       child: Padding(
         padding: ResponsiveLayout.pagePadding(context),
@@ -983,7 +984,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('$answered of $responseCount responses completed'),
-        const SizedBox(height: 6),
+        const SizedBox(height: JobMateTheme.space8),
         LinearProgressIndicator(value: answered / responseCount),
       ],
     );
@@ -992,13 +993,14 @@ class _EvaluationFormState extends State<_EvaluationForm> {
       const Text(
         'Observed core skills determine the core rating. Choose Not Observed when you cannot assess a skill.',
       ),
-      const SizedBox(height: 6),
+      const SizedBox(height: JobMateTheme.space8),
       const Text(
         '1 Very Poor · 2 Poor · 3 Satisfactory · 4 Good · 5 Excellent',
       ),
-      for (final skill in _coreSkills)
+      for (final (index, skill) in _coreSkills.indexed)
         _RatingCard(
           id: skill.$1,
+          number: index + 1,
           label: skill.$2,
           explanation: switch (skill.$1) {
             'communication' =>
@@ -1068,6 +1070,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
         if (selected.length > index)
           _RatingCard(
             id: selected[index]['id'] as String,
+            number: _coreSkills.length + index + 1,
             label: selected[index]['label'] as String,
             explanation: selected[index]['explanation'] as String,
             value: responses[selected[index]['id']],
@@ -1096,8 +1099,8 @@ class _EvaluationFormState extends State<_EvaluationForm> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           );
-    final submission = <Widget>[
-      const SizedBox(height: 12),
+    final submissionFeedback = <Widget>[
+      ?submissionError,
       if (!canReview)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -1107,26 +1110,29 @@ class _EvaluationFormState extends State<_EvaluationForm> {
                 : 'Give at least one numeric rating to review.',
           ),
         ),
-      FilledButton.icon(
-        onPressed: saving || reviewing || !canReview ? null : _submit,
-        icon: saving
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: LoadingIndicator(compact: true),
-              )
-            : const Icon(Icons.send_outlined),
-        label: Text(saving ? 'Submitting...' : 'Review and submit'),
-      ),
     ];
+    final submit = FilledButton.icon(
+      onPressed: saving || reviewing || !canReview ? null : _submit,
+      icon: saving
+          ? const SizedBox.square(
+              dimension: JobMateTheme.space16,
+              child: LoadingIndicator(compact: true),
+            )
+          : const Icon(Icons.send_outlined),
+      label: Text(saving ? 'Submitting...' : 'Submit evaluation'),
+    );
     final previewHeading = Text(
       'Live rating preview',
       style: Theme.of(context).textTheme.titleMedium,
     );
-    Widget previewData({double? chartHeight}) => Column(
+    Widget previewData({required double chartHeight}) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        EvaluationRadarChart(criteria: _previewCriteria, height: chartHeight),
+        EvaluationRadarChart(
+          criteria: _previewCriteria,
+          height: chartHeight,
+          showLegend: false,
+        ),
         Text(
           _corePreviewAverage == null
               ? 'Core rating preview unavailable'
@@ -1158,9 +1164,10 @@ class _EvaluationFormState extends State<_EvaluationForm> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        // The split needs room for both the pinned form heading and the preview footer.
         final wide =
             constraints.maxWidth >= 920 * textScale &&
-            constraints.maxHeight >= 620 * textScale;
+            constraints.maxHeight >= 400 * textScale;
         if (!wide) {
           final keepBackVisible = constraints.maxHeight >= 160;
           final stack = ListView(
@@ -1185,8 +1192,9 @@ class _EvaluationFormState extends State<_EvaluationForm> {
               ),
               const SizedBox(height: 16),
               ...fields,
-              ?submissionError,
-              ...submission,
+              const SizedBox(height: JobMateTheme.space12),
+              ...submissionFeedback,
+              submit,
             ],
           );
           return keepBackVisible
@@ -1200,73 +1208,82 @@ class _EvaluationFormState extends State<_EvaluationForm> {
                 )
               : stack;
         }
+        final heading = [
+          back,
+          const SizedBox(height: JobMateTheme.space12),
+          header,
+          const SizedBox(height: 12),
+        ];
+        final columns = Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Scrollbar(
+                controller: _fieldsScroll,
+                thumbVisibility: true,
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: false),
+                  child: ListView(
+                    key: const PageStorageKey('evaluation-form-fields'),
+                    controller: _fieldsScroll,
+                    primary: false,
+                    padding: const EdgeInsets.only(right: 12, bottom: 16),
+                    children: fields,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: JobMateTheme.space24),
+            SizedBox(
+              width: 400 * textScale.clamp(1.0, 1.25),
+              child: Card.outlined(
+                key: const ValueKey('evaluation-preview-panel'),
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(JobMateTheme.space16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      previewHeading,
+                      const SizedBox(height: 8),
+                      progress,
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, pane) {
+                            final chartHeight =
+                                (pane.maxHeight - 70 * textScale).clamp(
+                                  180.0,
+                                  300.0,
+                                );
+                            return SingleChildScrollView(
+                              primary: false,
+                              padding: const EdgeInsets.only(
+                                top: JobMateTheme.space8,
+                              ),
+                              child: previewData(chartHeight: chartHeight),
+                            );
+                          },
+                        ),
+                      ),
+                      const Divider(height: 12),
+                      ...submissionFeedback,
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: submit,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            back,
-            const SizedBox(height: JobMateTheme.space12),
-            header,
-            const SizedBox(height: 12),
-            Expanded(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: Scrollbar(
-                      controller: _fieldsScroll,
-                      thumbVisibility: true,
-                      child: ScrollConfiguration(
-                        behavior: ScrollConfiguration.of(context)
-                            .copyWith(scrollbars: false),
-                        child: ListView(
-                          key: const PageStorageKey('evaluation-form-fields'),
-                          controller: _fieldsScroll,
-                          primary: false,
-                          padding: const EdgeInsets.only(right: 12, bottom: 16),
-                          children: fields,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 24),
-                  SizedBox(
-                    width: 360 * textScale.clamp(1.0, 1.25),
-                    child: Card.outlined(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: const EdgeInsets.all(JobMateTheme.space16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            previewHeading,
-                            const SizedBox(height: 8),
-                            progress,
-                            Expanded(
-                              child: LayoutBuilder(
-                                builder: (context, pane) {
-                                  final chartHeight = (pane.maxHeight - 70)
-                                      .clamp(180.0, 250.0);
-                                  return SingleChildScrollView(
-                                    primary: false,
-                                    padding: const EdgeInsets.only(top: 8),
-                                    child: previewData(
-                                      chartHeight: chartHeight,
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                            const Divider(height: 12),
-                            ?submissionError,
-                            ...submission,
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            ...heading,
+            Expanded(child: columns),
           ],
         );
       },
@@ -1277,6 +1294,7 @@ class _EvaluationFormState extends State<_EvaluationForm> {
 class _RatingCard extends StatelessWidget {
   const _RatingCard({
     required this.id,
+    required this.number,
     required this.label,
     required this.explanation,
     required this.value,
@@ -1285,6 +1303,7 @@ class _RatingCard extends StatelessWidget {
   });
 
   final String id;
+  final int number;
   final String label;
   final String explanation;
   final dynamic value;
@@ -1304,13 +1323,16 @@ class _RatingCard extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Card.outlined(
       key: ValueKey('rating-$id'),
-      margin: const EdgeInsets.symmetric(vertical: 6),
+      margin: const EdgeInsets.symmetric(vertical: JobMateTheme.space8),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              '$number. $label',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
             const SizedBox(height: 4),
             Text(explanation, style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 12),

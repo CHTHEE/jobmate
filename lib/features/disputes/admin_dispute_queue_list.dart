@@ -3,50 +3,27 @@ import 'package:material_ui/material_ui.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import 'dispute_presentation.dart';
 
-enum AdminDisputeSort {
-  attention('Needs attention first'),
-  newest('Newest first'),
-  oldest('Oldest first');
-
-  const AdminDisputeSort(this.label);
-  final String label;
-}
-
 class AdminDisputeQueueList extends StatelessWidget {
   const AdminDisputeQueueList({
     super.key,
     required this.rows,
     required this.grouped,
-    required this.sort,
     required this.onOpen,
   });
 
   final List<Map<String, dynamic>> rows;
   final bool grouped;
-  final AdminDisputeSort sort;
   final ValueChanged<Map<String, dynamic>> onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final entries = rows.map((row) => _QueueEntry(row, grouped)).toList();
-    entries.sort((a, b) {
-      if (sort == AdminDisputeSort.attention) {
-        final priority = a.priority.compareTo(b.priority);
-        if (priority != 0) return priority;
-      }
-      final dateOrder = sort == AdminDisputeSort.oldest
-          ? a.date.compareTo(b.date)
-          : b.date.compareTo(a.date);
-      return dateOrder != 0 ? dateOrder : a.key.compareTo(b.key);
-    });
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide =
             constraints.maxWidth >=
             830 * MediaQuery.textScalerOf(context).scale(14) / 14;
         final tableRows = [
-          for (final entry in entries)
+          for (final entry in rows.map((row) => _QueueEntry(row, grouped)))
             if (entry.groupId != null)
               _group(context, entry, wide)
             else
@@ -222,18 +199,4 @@ class _QueueEntry {
       '';
   List<Map<String, dynamic>> get cases =>
       grouped ? (row['children'] as List).cast<Map<String, dynamic>>() : [row];
-
-  int get priority {
-    var result = 3;
-    for (final row in cases) {
-      final rank = switch (row['status']) {
-        'open' => 0,
-        'investigating' => 1,
-        'pending_information' => 2,
-        _ => 3,
-      };
-      if (rank < result) result = rank;
-    }
-    return result;
-  }
 }

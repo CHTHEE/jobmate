@@ -146,6 +146,10 @@ successful submission refreshes the linked engagement's closure status.
 The workflow supports private case-scoped PDF and image evidence. A successful
 `respond_information` action returns a pending case to review.
 
+The Admin **System records** tab loads the most relevant section first and
+reads other sections when expanded. The read-only backend is a
+[separate deployment candidate](docs/dispute_system_records_v1.md).
+
 Messages includes participant-scoped, text-only mediation for linked incidents.
 Creation requires an eligible Administrator and a current Employer
 representative. Scoped Realtime signals prompt authorized reloads, and the
@@ -172,12 +176,22 @@ across role and account states, revocation during disconnect or reconnect, and
 concurrent creation and message retry. These are unverified security and
 concurrency edge cases.
 
-For server-side ID search and filters, verify
-`supabase/diagnostics/dispute_grouped_list_postflight.sql` and add
-`--dart-define=ENABLE_GROUPED_DISPUTE_LIST=true`. Without that define,
-search and filters cover the loaded page. Sort operates within the current
-page in both modes. Simply reloading a running build does not supply a new
-compile-time define.
+The Admin Dispute Queue applies search, filters and sort before pagination.
+**Needs attention first** shows Submitted, Under review and Information requested
+cases in that order, oldest first within each status. Resolved and Rejected
+share one group, newest first. **Newest first** and **Oldest first** ignore
+status when ordering. Equal timestamps use the dispute ID in ascending order.
+
+Before rolling out this Flutter version, review and install the additive
+[Admin queue sorting candidate](supabase/patches/admin_dispute_queue_sort_candidate.sql)
+on the confirmed target. The optional Debug flag `ENABLE_GROUPED_DISPUTE_LIST`
+also requires the separate [grouped sorting candidate](supabase/patches/admin_grouped_dispute_queue_sort_candidate.sql)
+and its existing Related Cases prerequisites. Related groups keep their cases
+together and use the first case in the selected order to position the group.
+Both candidates default to review-only and verify the new RPC's permissions in
+the installation transaction. After approval and installation, check pagination
+and all three sorts as an authorized Admin with matching cases spanning multiple
+pages. The existing Participant list and Dispute Details RPCs remain available.
 
 ### Company Management Phase 2D (prepared, not deployed)
 
@@ -1019,7 +1033,7 @@ return actions; they do not get a second workspace shell.
 - All three roles use static Web sidebar sections, a rounded active indicator and a session-scoped compact icon rail. Sibling transitions animate the content panel and indicator for 180 ms and respect reduced motion. First-time access checks use a content placeholder. User Management loads additional rows as the list scrolls and opens account details on an Overview tab, with deeper activity and scoring fetched when their sections are opened.
 - The Web workspace uses a full-height navy sidebar with the JobMate dashboard link at the top and a matching 64 px header above the light content area. The header shows the current destination and adds its section when space permits. Typing into desktop search opens a dropdown for the existing jobs and verified-company search actions. Narrow headers use the search dialog. Both presentations share recent queries in the current workspace session.
 - Job Seekers and Employers can opt into authenticated People Search from My Account after the profile visibility candidate is deployed. Profiles default to Private. See the [public projection and deployment checks](docs/people_profile_visibility_v1.md).
-- Public Profile opens inside the viewer's shared workspace. It shows the existing read-only disclosure, with an owner-only radar and verified shift count when the current Reputation RPCs authorize them. [Portfolio and completed-job totals review](docs/people_profile_visibility_v1.md#public-profile-portfolio)
+- Public Profile opens inside the viewer's shared workspace. The Professional Sharing companion adds separate opt-ins for published Reputation and system-confirmed work totals for Public Job Seeker profiles. Both are off by default. [Privacy, compatibility and deployment checks](docs/people_profile_visibility_v1.md#professional-sharing-companion)
 - The Administrator Messages item shows unread mediation messages, capped at `99+`, from the existing shared unread controller. It follows message read state and account access. [Operational queue badge review](docs/admin_sidebar_badge_counts_review.md) describes which queue totals still need a permission-scoped backend contract.
 - Job Seeker and Employer workspace pages place the account avatar/menu at the top right of the AppBar, matching the Admin dashboard. Wide layouts show the person's name and role; compact layouts show the avatar and chevron. The menu opens Personal profile, Account settings and Sign out. The Job Seeker's clearly labeled reputation demo is embedded alongside the real personal profile on wide layouts and below it on compact layouts; the existing reputation URL remains available. Employer company reputation remains a separate demo reachable from the account menu. Payments (sandbox) stays in the sidebar/More menu for both roles. Dashboard remains directly available. Admin also reaches Personal profile and Account settings from its top-right menu.
 - The Job Seeker dashboard keeps search beside notifications in the top bar, a compact profile-completion checklist, demo applied-company cards, and a future-evaluations placeholder. The checklist disappears at 100% under the [Job Seeker profile criteria](#real-data-job-seeker-dashboard). The Employer's completion progress also disappears at 100%. Demo applications remain clearly labeled and separate from real account data; no evaluation score is shown until that feature exists. On Web and Android, the dashboard search button opens a panel near the top center with a light background dim, without changing the URL; Web notifications open a compact panel at the upper right. The Admin dashboard uses the same Web notification panel. Search history is kept only while that panel is open; it starts empty. Android notifications retain the existing focused page. The Jobs action opens the real Browse Jobs catalogue at `/jobs` with the optional keyword in the URL. The old `/search` URL redirects to Browse Jobs, and `/notifications` remains available. Companies calls `search_public_companies` for verified company name, industry and location only, once the new migration is reviewed and applied; People shows no results until public/private profile controls exist. The company function does not expose documents or private logos.
@@ -2803,6 +2817,10 @@ Seeker's Evaluation Rating from Verified Work. Company Reputation shows company
 ratings and their breakdowns. Use **How ratings work** for eligibility, weighting
 and dispute exclusions, or **View received evaluations** to open the published
 history.
+
+The evaluation form numbers criteria in order. On wide layouts the live radar,
+progress and submit action stay in the right panel while ratings scroll on the
+left. Compact layouts put the preview, ratings and submit action in one scroll.
 
 ### Job Seeker Internal Trust V3 (prepared)
 

@@ -41,16 +41,23 @@ typedef PublicProfileWork = ({
   bool isCurrent,
 });
 typedef PublicProfileReputation = ({double average, int ratedCount});
+typedef PeopleProfileSharing = ({bool reputation, bool achievements});
 
-class PublicProfileOwnerStats {
-  const PublicProfileOwnerStats({
-    this.publishedCount,
+enum PeopleProfileDisclosure { reputation, achievements }
+
+enum PublicReputationState { restricted, notShared, unavailable }
+
+class PublicProfileStats {
+  const PublicProfileStats({
+    this.hasPublishedRatings,
+    this.ratedCount,
     this.verifiedCompletedShifts,
     this.completedJobs,
     this.criteria = const [],
   });
 
-  final int? publishedCount, verifiedCompletedShifts, completedJobs;
+  final bool? hasPublishedRatings;
+  final int? ratedCount, verifiedCompletedShifts, completedJobs;
   final List<Map<String, dynamic>> criteria;
 }
 
@@ -64,7 +71,8 @@ class PublicPeopleProfile {
     this.department,
     this.professionalExperience,
     this.reputation,
-    this.ownerStats,
+    this.stats,
+    this.reputationState = PublicReputationState.restricted,
   });
 
   final PeopleProfile identity;
@@ -73,7 +81,8 @@ class PublicPeopleProfile {
   final List<PublicProfileEducation> education;
   final List<PublicProfileWork> workExperience;
   final PublicProfileReputation? reputation;
-  final PublicProfileOwnerStats? ownerStats;
+  final PublicProfileStats? stats;
+  final PublicReputationState reputationState;
 }
 
 class PeopleSearchUnavailable implements Exception {
@@ -85,6 +94,11 @@ abstract interface class PeopleProfileGateway {
   Stream<String?> get accountChanges;
   Future<bool> visibility();
   Future<bool> saveVisibility(bool isPublic);
+  Future<PeopleProfileSharing?> sharing();
+  Future<PeopleProfileSharing> saveSharing(
+    PeopleProfileDisclosure disclosure,
+    bool enabled,
+  );
   Future<List<PeopleProfile>> search(String query);
   Future<PublicPeopleProfile?> read(String id);
 }
@@ -110,7 +124,11 @@ class SupabasePeopleProfileGateway implements PeopleProfileGateway {
       .map((event) => event.session?.user.id)
       .distinct();
 
-  Future<Object?> _call(String name, [Map<String, Object>? parameters]) async {
+  Future<Object?> _call(
+    String name, {
+    Map<String, Object>? parameters,
+    bool optionalEndpoint = false,
+  }) async {
     final currentActor = actor;
     final memory = workspaceSession(client);
     final revision = memory.sessionRevision;
@@ -122,6 +140,13 @@ class SupabasePeopleProfileGateway implements PeopleProfileGateway {
       }
       return response;
     } on PostgrestException catch (error) {
+      if (optionalEndpoint &&
+          const {'PGRST202', '42883'}.contains(error.code)) {
+        if (actor != currentActor || memory.sessionRevision != revision) {
+          throw const PeopleSearchUnavailable();
+        }
+        return null;
+      }
       if (const {'PGRST202', '42883', '42501'}.contains(error.code)) {
         throw const PeopleSearchUnavailable();
       }
@@ -161,29 +186,91 @@ class SupabasePeopleProfileGateway implements PeopleProfileGateway {
   Future<bool> saveVisibility(bool isPublic) async {
     final expectedActor = actor;
     if (expectedActor == null) throw const PeopleSearchUnavailable();
-    return (await _call('set_my_people_profile_visibility_v1', {
-      'p_is_public': isPublic,
-      'p_expected_actor': expectedActor,
-    })) as bool;
+    return (await _call(
+      'set_my_people_profile_visibility_v1',
+      parameters: {'p_is_public': isPublic, 'p_expected_actor': expectedActor},
+    )) as bool;
+  }
+
+  @override
+  Future<PeopleProfileSharing?> sharing() async {
+    final result = await _call(
+      'get_my_people_profile_sharing_v1',
+      optionalEndpoint: true,
+    );
+    return result == null ? null : _sharing(result);
+  }
+
+  @override
+  Future<PeopleProfileSharing> saveSharing(
+    PeopleProfileDisclosure disclosure,
+    bool enabled,
+  ) async {
+    final expectedActor = actor;
+    if (expectedActor == null) throw const PeopleSearchUnavailable();
+    return _sharing(
+      await _call(
+        'set_my_people_profile_sharing_v1',
+        parameters: {
+          'p_expected_actor': expectedActor,
+          'p_disclosure': disclosure.name,
+          'p_enabled': enabled,
+        },
+      ),
+    );
+  }
+
+  static PeopleProfileSharing _sharing(Object? value) {
+    if (value case {
+      'reputation': final bool reputation,
+      'achievements': final bool achievements,
+    }) {
+      return (reputation: reputation, achievements: achievements);
+    }
+    throw const FormatException('Invalid profile sharing preferences.');
   }
 
   @override
   Future<List<PeopleProfile>> search(String query) {
     final keyword = query.trim().toLowerCase();
-    return workspaceSession(
-      client,
-    ).read(('public-people-search', keyword), () async {
-      final data = await _call('search_public_people_v1', {'p_query': keyword});
-      return (data as List).map(_profile).toList(growable: false);
-    }, storeResult: false);
+    return workspaceSession(client)
+        .read(('public-people-search', keyword), () async {
+          final data = await _call(
+            'search_public_people_v1',
+            parameters: {'p_query': keyword},
+          );
+          return (data as List).map(_profile).toList(growable: false);
+        }, storeResult: false);
   }
 
   @override
   Future<PublicPeopleProfile?> read(String id) async {
     final viewer = actor;
     final sessionRevision = workspaceSession(client).sessionRevision;
-    final data = await _call('get_public_people_profile_v1', {'p_user_id': id});
-    final row = (data as List).singleOrNull as Map?;
+    final parameters = {'p_user_id': id};
+    final projection = await _call(
+      'get_public_people_profile_v2',
+      parameters: parameters,
+      optionalEndpoint: true,
+    );
+    final Map? row;
+    final Map? shared;
+    if (projection == null) {
+      final data = await _call(
+        'get_public_people_profile_v1',
+        parameters: parameters,
+      );
+      row = (data as List).singleOrNull as Map?;
+      shared = null;
+    } else if (projection case {
+      'profile': final Map? profile,
+      'sharing': final Map? sharing,
+    }) {
+      row = profile;
+      shared = sharing;
+    } else {
+      throw const FormatException('Invalid public profile response.');
+    }
     if (row == null) return null;
     final identity = _profile(row);
     if (identity.id != id) {
@@ -197,10 +284,33 @@ class SupabasePeopleProfileGateway implements PeopleProfileGateway {
         professionalExperience: _text(row['professional_experience']),
       );
     }
-    final average = row['reputation_core_average'] as num?;
-    final rated = row['reputation_rated_application_count'] as int?;
-    // The expanded statistics are available only to the profile owner.
-    final ownerStats = viewer == id ? await _readOwnerStats(id) : null;
+    if (projection != null && shared == null) {
+      throw const FormatException('Missing Job Seeker sharing projection.');
+    }
+    final shareRatings = shared?['reputation'] == 'shared';
+    final average = shareRatings
+        ? (shared?['core_average'])
+        : row['reputation_core_average'];
+    final rated = _count(
+      shareRatings
+          ? (shared?['rated_application_count'])
+          : row['reputation_rated_application_count'],
+    );
+    final stats = shared != null
+        ? PublicProfileStats(
+            hasPublishedRatings: shareRatings
+                ? shared['has_published_ratings'] as bool?
+                : null,
+            ratedCount: shareRatings ? rated : null,
+            criteria: shareRatings ? _criteria(shared['criteria']) : const [],
+            completedJobs: _count(shared['completed_jobs']),
+            verifiedCompletedShifts: _count(
+              shared['verified_completed_shifts'],
+            ),
+          )
+        : viewer == id
+        ? await _readOwnerStats(id)
+        : null;
     if (actor != viewer ||
         workspaceSession(client).sessionRevision != sessionRevision) {
       throw const PeopleSearchUnavailable();
@@ -237,18 +347,23 @@ class SupabasePeopleProfileGateway implements PeopleProfileGateway {
             ),
       ],
       reputation:
-          average != null &&
+          average is num &&
               average >= 1 &&
               average <= 5 &&
               rated != null &&
               rated > 0
           ? (average: average.toDouble(), ratedCount: rated)
           : null,
-      ownerStats: ownerStats,
+      stats: stats,
+      reputationState: shared?['reputation'] == 'not_shared'
+          ? PublicReputationState.notShared
+          : projection == null
+          ? PublicReputationState.unavailable
+          : PublicReputationState.restricted,
     );
   }
 
-  Future<PublicProfileOwnerStats?> _readOwnerStats(String id) async {
+  Future<PublicProfileStats?> _readOwnerStats(String id) async {
     if (actor != id) throw const PeopleSearchUnavailable();
     final (summary, breakdown, completedJobs) = await (
       _optional(
@@ -267,7 +382,7 @@ class SupabasePeopleProfileGateway implements PeopleProfileGateway {
           ? _optional(() async {
               final result = await _call(
                 'get_my_people_profile_completed_jobs_v1',
-                {'p_user_id': id},
+                parameters: {'p_user_id': id},
               );
               if (result is! num ||
                   !result.isFinite ||
@@ -282,10 +397,13 @@ class SupabasePeopleProfileGateway implements PeopleProfileGateway {
     if (summary == null && breakdown == null && completedJobs == null) {
       return null;
     }
-    return PublicProfileOwnerStats(
-      publishedCount:
-          (breakdown?['published_application_count'] as int?) ??
-          (summary?['published_application_count'] as num?)?.toInt(),
+    final published = _count(
+      breakdown?['published_application_count'] ??
+          summary?['published_application_count'],
+    );
+    return PublicProfileStats(
+      hasPublishedRatings: published == null ? null : published > 0,
+      ratedCount: _count(summary?['rated_application_count']),
       verifiedCompletedShifts:
           (summary?['verified_completed_shift_count'] as num?)?.toInt(),
       completedJobs: completedJobs,
@@ -302,6 +420,24 @@ class SupabasePeopleProfileGateway implements PeopleProfileGateway {
       return null;
     }
   }
+
+  static int? _count(Object? value) =>
+      value is num && value.isFinite && value >= 0 && value == value.round()
+      ? value.toInt()
+      : null;
+
+  static List<Map<String, dynamic>> _criteria(Object? value) => [
+    for (final row in _rows(value))
+      if (row
+          case {
+            'skill_id': final String id,
+            'label': final String label,
+            'group': final String group,
+            'average': final num score,
+          }
+          when score.isFinite && score >= 1 && score <= 5)
+        {'skill_id': id, 'label': label, 'group': group, 'average': score},
+  ];
 
   static String? _text(Object? value) =>
       value is String && value.trim().isNotEmpty ? value.trim() : null;

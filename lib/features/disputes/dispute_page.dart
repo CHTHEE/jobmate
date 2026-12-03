@@ -29,6 +29,8 @@ import 'dispute_gateway.dart';
 import 'dispute_mediation_actions.dart';
 import 'dispute_presentation.dart';
 import 'dispute_submit_dialog.dart';
+import 'dispute_system_records.dart';
+import 'dispute_system_records_source.dart';
 
 Future<void> showDisputeDetailsModal(
   BuildContext context, {
@@ -118,7 +120,7 @@ Future<void> showDisputeSubmissionSuccess(
   );
 }
 
-enum _CaseSection { overview, evidence, investigation }
+enum _CaseSection { overview, systemRecords, evidence, investigation }
 
 class DisputePage extends StatefulWidget {
   const DisputePage({
@@ -479,15 +481,18 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     final gateway = this.gateway;
     final requestedId = widget.disputeId;
     final requestedAdmin = widget.admin;
+    final grouped = widget.groupedList;
     final criteriaRevision = _queueCriteriaRevision;
     final search = _appliedSearch;
     final category = categoryFilter;
     final status = statusFilter;
+    final sort = _sort;
     bool current() =>
         mounted &&
         identical(gateway, this.gateway) &&
         requestedId == widget.disputeId &&
         requestedAdmin == widget.admin &&
+        grouped == widget.groupedList &&
         criteriaRevision == _queueCriteriaRevision;
     setState(() {
       _showPendingCaseHeader = false;
@@ -515,21 +520,24 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       }
       if (!current()) return;
       final id = requestedId;
-      final useGroupedList = id == null && widget.admin && widget.groupedList;
-      Future<List<Map<String, dynamic>>> loadGroupedPage(int pageOffset) =>
+      final useAdminQueue = id == null && requestedAdmin;
+      final useGroupedList = useAdminQueue && grouped;
+      Future<List<Map<String, dynamic>>> loadAdminQueuePage(int pageOffset) =>
           gateway
-              .groupedAdminList(
+              .adminQueue(
+                grouped: useGroupedList,
                 search: search.isEmpty ? null : search,
                 category: category,
                 status: status,
-                limit: pageSize,
+                sort: sort,
+                limit: useGroupedList ? pageSize : pageSize + 1,
                 offset: pageOffset,
               )
               .timeout(_readTimeout);
       var resolvedOffset = offset;
       var nextRows = id == null
-          ? useGroupedList
-                ? await loadGroupedPage(resolvedOffset)
+          ? useAdminQueue
+                ? await loadAdminQueuePage(resolvedOffset)
                 : await gateway
                       .list(
                         requestedAdmin,
@@ -538,11 +546,11 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                       )
                       .timeout(_readTimeout)
           : <Map<String, dynamic>>[];
-      if (useGroupedList && nextRows.isEmpty && resolvedOffset > 0) {
+      if (useAdminQueue && nextRows.isEmpty && resolvedOffset > 0) {
         if (!current()) return;
-        final firstPage = await loadGroupedPage(0);
+        final firstPage = await loadAdminQueuePage(0);
         if (!current()) return;
-        if (firstPage.isEmpty) {
+        if (!useGroupedList || firstPage.isEmpty) {
           resolvedOffset = 0;
           nextRows = firstPage;
         } else {
@@ -551,7 +559,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           resolvedOffset = lastPageOffset;
           nextRows = lastPageOffset == 0
               ? firstPage
-              : await loadGroupedPage(lastPageOffset);
+              : await loadAdminQueuePage(lastPageOffset);
           if (nextRows.isEmpty) {
             resolvedOffset = 0;
             nextRows = firstPage;
@@ -1529,27 +1537,31 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     }
   }
 
-  void _applyQueueFilters({bool filtersChanged = false}) {
+  void _applyQueueFilters({
+    bool filtersChanged = false,
+    AdminDisputeSort? sort,
+  }) {
     _queueSearchDebounce?.cancel();
     if (!mounted || _modalSessionEnded) return;
     final search = _searchController.text.trim();
-    if (!filtersChanged && search == _appliedSearch) return;
+    if (!filtersChanged &&
+        search == _appliedSearch &&
+        (sort == null || sort == _sort)) {
+      return;
+    }
     setState(() {
       _appliedSearch = search;
-      if (widget.groupedList) {
-        _queueCriteriaRevision++;
-        offset = 0;
-        _restoreQueueOffset = 0;
-        loading = true;
-        error = null;
-      }
+      _sort = sort ?? _sort;
+      _queueCriteriaRevision++;
+      offset = 0;
+      _restoreQueueOffset = 0;
+      loading = true;
+      error = null;
     });
-    if (widget.groupedList) {
-      if (_loadInFlight) {
-        _reloadAfterLoad = true;
-      } else {
-        unawaited(_load());
-      }
+    if (_loadInFlight) {
+      _reloadAfterLoad = true;
+    } else {
+      unawaited(_load());
     }
     _rememberQueueView();
   }
@@ -1607,11 +1619,11 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     search: TextField(
       controller: _searchController,
       textInputAction: TextInputAction.search,
-      maxLength: widget.groupedList ? 100 : null,
+      maxLength: 100,
       decoration: InputDecoration(
         labelText: widget.groupedList
             ? 'Search Dispute, Incident or Related Group ID'
-            : 'Search this page',
+            : 'Search dispute type, status or ID',
         counterText: '',
         prefixIcon: const Icon(Icons.search),
         suffixIcon: _searchController.text.isEmpty
@@ -1677,21 +1689,18 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           SizedBox(
             width: 220,
             child: DropdownButtonFormField<AdminDisputeSort>(
+              key: ValueKey(_sort),
               initialValue: _sort,
               isExpanded: true,
               decoration: const InputDecoration(
-                labelText: 'Sort this page',
+                labelText: 'Sort by',
                 isDense: true,
               ),
               items: [
                 for (final sort in AdminDisputeSort.values)
                   DropdownMenuItem(value: sort, child: Text(sort.label)),
               ],
-              onChanged: (sort) {
-                if (sort == null) return;
-                setState(() => _sort = sort);
-                _rememberQueueView();
-              },
+              onChanged: (sort) => _applyQueueFilters(sort: sort),
             ),
           ),
         ],
@@ -1700,21 +1709,10 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   );
 
   Widget _adminQueue() {
-    final search = _appliedSearch.toLowerCase();
-    final visibleRows = widget.groupedList
-        ? rows
-        : rows.where((row) {
-            return (categoryFilter == null ||
-                    row['category'] == categoryFilter) &&
-                (statusFilter == null || row['status'] == statusFilter) &&
-                [
-                  disputeCategoryLabel(row['category']),
-                  disputeStatusLabel(row['status']),
-                  row['dispute_id'] as String,
-                ].any((value) => value.toLowerCase().contains(search));
-          }).toList();
     final filtered =
-        search.isNotEmpty || categoryFilter != null || statusFilter != null;
+        _appliedSearch.isNotEmpty ||
+        categoryFilter != null ||
+        statusFilter != null;
     return ListView(
       key: const PageStorageKey('admin-dispute-queue-scroll'),
       controller: _queueScroll,
@@ -1735,7 +1733,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                     '$totalCount · $totalDisputeCount disputes in results'
               : widget.groupedList
               ? '0 disputes in results'
-              : '${visibleRows.length} ${visibleRows.length == 1 ? 'dispute' : 'disputes'} shown on this page',
+              : '${rows.length} ${rows.length == 1 ? 'dispute' : 'disputes'} shown on this page',
         ),
         const SizedBox(height: 8),
         if (loading)
@@ -1748,7 +1746,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
             action: TextButton(onPressed: _load, child: const Text('Retry')),
           )
         else ...[
-          if (visibleRows.isEmpty)
+          if (rows.isEmpty)
             AdminQueueNotice(
               icon: Icons.inbox_outlined,
               title: filtered ? 'No matching disputes.' : 'No disputes found.',
@@ -1767,9 +1765,8 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
             )
           else ...[
             AdminDisputeQueueList(
-              rows: visibleRows,
+              rows: rows,
               grouped: widget.groupedList,
-              sort: _sort,
               onOpen: _openDispute,
             ),
           ],
@@ -1997,6 +1994,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
     final overview = !tabbed || _section == _CaseSection.overview;
     final investigation = !tabbed || _section == _CaseSection.investigation;
     final activity = !tabbed || _section == _CaseSection.evidence;
+    final systemRecords = tabbed && _section == _CaseSection.systemRecords;
     final workerId = detail?['worker_id'];
     final companyId = detail?['company_id'];
     final production = gateway is SupabaseDisputeGateway;
@@ -2116,6 +2114,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                           children: [
                             for (final (section, label) in const [
                               (_CaseSection.overview, 'Overview'),
+                              (_CaseSection.systemRecords, 'System records'),
                               (_CaseSection.evidence, 'Evidence & activity'),
                               (
                                 _CaseSection.investigation,
@@ -2141,6 +2140,22 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                           ),
                         ),
                       const SizedBox(height: 16),
+                      if (systemRecords && detail != null)
+                        DisputeSystemRecords(
+                          key: ValueKey((widget.disputeId, _actor)),
+                          disputeId: widget.disputeId!,
+                          category: detail?['category'] as String?,
+                          source: gateway is DisputeSystemRecordsSource
+                              ? gateway as DisputeSystemRecordsSource
+                              : null,
+                          onEvidence: () =>
+                              setState(() => _section = _CaseSection.evidence),
+                          onMediation: mediationMessagesEnabled && production
+                              ? () => setState(
+                                  () => _section = _CaseSection.investigation,
+                                )
+                              : null,
+                        ),
                       if (overview &&
                           widget.admin &&
                           (showCompany || showWorker)) ...[
