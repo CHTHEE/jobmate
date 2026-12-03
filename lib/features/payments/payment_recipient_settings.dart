@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
 import '../../shared/widgets/app_workspace.dart';
+import 'malaysian_banks.dart';
 import 'payment_simulation_gateway.dart';
 
 class PaymentRecipientSettings extends StatefulWidget {
@@ -81,7 +82,9 @@ class _PaymentRecipientSettingsState extends State<PaymentRecipientSettings> {
         ),
       );
       if (changed == true && mounted && _actor == actor) {
-        setState(() => _rows = _load());
+        setState(() {
+          _rows = _load();
+        });
       }
     } finally {
       if (mounted) setState(() => _editing = false);
@@ -109,7 +112,9 @@ class _PaymentRecipientSettingsState extends State<PaymentRecipientSettings> {
             children: [
               const Text('Could not load payment details.'),
               TextButton(
-                onPressed: () => setState(() => _rows = _load()),
+                onPressed: () => setState(() {
+                  _rows = _load();
+                }),
                 child: const Text('Retry'),
               ),
             ],
@@ -165,7 +170,16 @@ class _RecipientEditor extends StatefulWidget {
 class _RecipientEditorState extends State<_RecipientEditor> {
   final _form = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.saved?.name);
-  late final _bank = TextEditingController(text: widget.saved?.bank);
+  static const _otherBank = '';
+  late String? _bankSelection = switch (widget.saved?.bank) {
+    null => null,
+    final name when malaysianBankNames.contains(name) => name,
+    _ => _otherBank,
+  };
+  final _bankSearch = TextEditingController();
+  late final _customBank = TextEditingController(
+    text: _bankSelection == _otherBank ? widget.saved?.bank : null,
+  );
   final _identifier = TextEditingController();
   late final StreamSubscription<String?> _subscription;
   bool _busy = false;
@@ -181,7 +195,8 @@ class _RecipientEditorState extends State<_RecipientEditor> {
     _subscription = widget.gateway.accountChanges.listen((actor) {
       if (!mounted || actor == widget.actor) return;
       _name.clear();
-      _bank.clear();
+      _bankSearch.clear();
+      _customBank.clear();
       _identifier.clear();
       setState(() => _invalidated = true);
     });
@@ -191,7 +206,8 @@ class _RecipientEditorState extends State<_RecipientEditor> {
   void dispose() {
     unawaited(_subscription.cancel());
     _name.dispose();
-    _bank.dispose();
+    _bankSearch.dispose();
+    _customBank.dispose();
     _identifier.dispose();
     super.dispose();
   }
@@ -207,7 +223,11 @@ class _RecipientEditorState extends State<_RecipientEditor> {
         widget.actor,
         widget.method,
         _name.text.trim(),
-        _isBank ? _bank.text.trim() : null,
+        !_isBank
+            ? null
+            : _bankSelection == _otherBank
+            ? _customBank.text.trim()
+            : _bankSelection,
         _identifier.text.trim(),
       );
       if (mounted && _allowed) Navigator.pop(context, true);
@@ -226,6 +246,8 @@ class _RecipientEditorState extends State<_RecipientEditor> {
   String? _required(String? value) =>
       value == null || value.trim().isEmpty ? 'This field is required.' : null;
 
+  String _bankLabel(String value) => value == _otherBank ? 'Other' : value;
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy || !_allowed,
@@ -240,14 +262,44 @@ class _RecipientEditorState extends State<_RecipientEditor> {
                 width: 400,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 16,
                   children: [
                     if (_isBank)
+                      DropdownMenuFormField<String>(
+                        controller: _bankSearch,
+                        initialSelection: _bankSelection,
+                        enabled: !_busy,
+                        label: const Text('Bank name'),
+                        hintText: 'Search banks', 
+                        expandedInsets: EdgeInsets.zero,
+                        menuHeight: 280,
+                        enableFilter: true,
+                        requestFocusOnTap: true,
+                        dropdownMenuEntries: [
+                          for (final bank in [
+                            ...malaysianBankNames,
+                            _otherBank,
+                          ])
+                            DropdownMenuEntry(
+                              value: bank,
+                              label: _bankLabel(bank),
+                            ),
+                        ],
+                        onSelected: (value) =>
+                            setState(() => _bankSelection = value),
+                        validator: (value) =>
+                            value == null ||
+                                _bankSearch.text != _bankLabel(value)
+                            ? 'Select a bank or choose Other.'
+                            : null,
+                      ),
+                    if (_isBank && _bankSelection == _otherBank)
                       TextFormField(
-                        controller: _bank,
+                        controller: _customBank,
                         enabled: !_busy,
                         maxLength: 80,
                         decoration: const InputDecoration(
-                          labelText: 'Bank name',
+                          labelText: 'Other bank name',
                         ),
                         validator: _required,
                       ),
@@ -265,7 +317,7 @@ class _RecipientEditorState extends State<_RecipientEditor> {
                     TextFormField(
                       controller: _identifier,
                       enabled: !_busy,
-                      obscureText: true,
+                      obscureText: _isBank,
                       autocorrect: false,
                       enableSuggestions: false,
                       keyboardType: TextInputType.phone,

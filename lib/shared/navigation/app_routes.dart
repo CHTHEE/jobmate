@@ -9,6 +9,9 @@ abstract final class AppRoutes {
   static const terms = '/terms';
   static const privacy = '/privacy';
   static const profile = '/profile';
+  static const publicPeopleProfile = '/people/:userId';
+  static String publicPeopleProfileLocation(String userId) =>
+      Uri(pathSegments: ['', 'people', userId]).toString();
   static const profileSectionParameter = 'section';
   static const profileReputation = '$profile?section=reputation';
   static const company = '/company';

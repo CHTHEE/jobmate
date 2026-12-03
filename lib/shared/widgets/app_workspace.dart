@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/notifications/notifications_page.dart';
@@ -34,6 +35,7 @@ class AppWorkspace extends StatelessWidget {
     required this.role,
     required this.child,
     this.titleWidget,
+    this.breadcrumbSection,
     this.actions = const [],
     this.leading,
     this.onNavigate,
@@ -52,6 +54,7 @@ class AppWorkspace extends StatelessWidget {
   });
   final String title;
   final Widget? titleWidget;
+  final String? breadcrumbSection;
   final String path;
   final String role;
   final Widget child;
@@ -136,7 +139,10 @@ class AppWorkspace extends StatelessWidget {
         // Platform chooses the navigation family; constraints choose its size.
         final sidebar =
             kIsWeb && ResponsiveLayout.usesSidebar(constraints.maxWidth);
-        final compact = sidebar && _standaloneCompactSidebar(role);
+        final session = kIsWeb ? _standaloneWorkspaceSession() : null;
+        final compact =
+            sidebar &&
+            (session?.compactSidebarFor(_canonicalRole(role)) ?? false);
         final sidebarWidth = compact
             ? JobMateTheme.compactSidebarWidth
             : JobMateTheme.sidebarWidth;
@@ -166,6 +172,14 @@ class AppWorkspace extends StatelessWidget {
             !keyboardOpen &&
             (!detail || keepAdminTabsOnDetails) &&
             primary.isNotEmpty;
+        final showHeaderAccount =
+            showAccountMenu &&
+            const {
+              'job_seeker',
+              'employer',
+              'administrator',
+              'admin',
+            }.contains(role);
         final headerActions = <Widget>[
           IconButton(
             tooltip: 'Search jobs and companies',
@@ -178,9 +192,7 @@ class AppWorkspace extends StatelessWidget {
             tooltip: 'Notifications',
             onPressed: navigationLocked
                 ? null
-                : () => kIsWeb
-                      ? showNotificationsPanel(context)
-                      : context.push<void>(AppRoutes.notifications),
+                : () => context.push<void>(AppRoutes.notifications),
             icon: const NotificationsBell(),
           ),
           ...actions,
@@ -210,6 +222,17 @@ class AppWorkspace extends StatelessWidget {
           showMoreHeading: moreSheet,
           staticSections: kIsWeb,
           compact: compact && !overlay,
+          brand: kIsWeb
+              ? _WorkspaceBrand(
+                  compact: compact && !overlay,
+                  onPressed: navigationLocked
+                      ? null
+                      : () {
+                          if (overlay) Scaffold.of(menuContext).closeDrawer();
+                          navigate(AppRoutes.home);
+                        },
+                )
+              : null,
           collapsible:
               role == 'employer' ||
               role == 'job_seeker' ||
@@ -415,26 +438,16 @@ class AppWorkspace extends StatelessWidget {
                   ],
                 )
               : null,
-          appBar: AppBar(
-            toolbarHeight: 56,
-            shape: const Border(
-              bottom: BorderSide(color: JobMateTheme.divider),
-            ),
-            automaticallyImplyLeading: false,
-            leading: kIsWeb
-                ? (sidebar
-                      ? null
-                      : Builder(
-                          builder: (scaffoldContext) => IconButton(
-                            tooltip: 'Open navigation menu',
-                            onPressed: navigationLocked
-                                ? null
-                                : () =>
-                                      Scaffold.of(scaffoldContext).openDrawer(),
-                            icon: const Icon(Icons.menu),
-                          ),
-                        ))
-                : (leading ??
+          appBar: kIsWeb
+              ? null
+              : AppBar(
+                  toolbarHeight: 56,
+                  shape: const Border(
+                    bottom: BorderSide(color: JobMateTheme.divider),
+                  ),
+                  automaticallyImplyLeading: false,
+                  leading:
+                      leading ??
                       (detail
                           ? IconButton(
                               tooltip: 'Back',
@@ -443,45 +456,42 @@ class AppWorkspace extends StatelessWidget {
                                   : () => returnToPage(context, backFallback),
                               icon: const Icon(Icons.arrow_back),
                             )
-                          : null)),
-            title: Tooltip(
-              message: 'Go to dashboard',
-              child: InkWell(
-                onTap: navigationLocked ? null : () => navigate(AppRoutes.home),
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: constraints.maxWidth >= 600
-                      ? const SizedBox(
-                          width: 146,
-                          child: AuthWordmark(compact: true),
-                        )
-                      : const Icon(
-                          Icons.work_outline_rounded,
-                          color: AuthStyle.teal,
-                        ),
+                          : null),
+                  title: Tooltip(
+                    message: 'Go to dashboard',
+                    child: InkWell(
+                      onTap: navigationLocked
+                          ? null
+                          : () => navigate(AppRoutes.home),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: constraints.maxWidth >= 600
+                            ? const SizedBox(
+                                width: 146,
+                                child: AuthWordmark(compact: true),
+                              )
+                            : const Icon(
+                                Icons.work_outline_rounded,
+                                color: AuthStyle.teal,
+                              ),
+                      ),
+                    ),
+                  ),
+                  actions: [
+                    ...headerActions,
+                    if (!showBottomBar && showHeaderAccount)
+                      WorkspaceAccountMenu(
+                        role: role,
+                        name: accountName,
+                        avatarUrl: accountAvatarUrl,
+                        locked: navigationLocked,
+                        onNavigate: navigate,
+                        onSignOut: onSignOut,
+                      ),
+                    const SizedBox(width: 8),
+                  ],
                 ),
-              ),
-            ),
-            actions: [
-              ...headerActions,
-              if (!showBottomBar &&
-                  showAccountMenu &&
-                  (role == 'job_seeker' ||
-                      role == 'employer' ||
-                      role == 'administrator' ||
-                      role == 'admin'))
-                WorkspaceAccountMenu(
-                  role: role,
-                  name: accountName,
-                  avatarUrl: accountAvatarUrl,
-                  locked: navigationLocked,
-                  onNavigate: navigate,
-                  onSignOut: onSignOut,
-                ),
-              const SizedBox(width: 8),
-            ],
-          ),
           body: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -489,9 +499,48 @@ class AppWorkspace extends StatelessWidget {
                 SizedBox(
                   key: const ValueKey('workspace-sidebar'),
                   width: sidebarWidth,
-                  child: _sidebarDecoration(navigation(context)),
+                  child: navigation(context),
                 ),
-              Expanded(child: SafeArea(child: _destinationBody)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (kIsWeb)
+                      Builder(
+                        builder: (scaffoldContext) => _WorkspaceWebHeader(
+                          role: role,
+                          path: path,
+                          session: session,
+                          groups: groups,
+                          selected: selected,
+                          fallbackTitle: title,
+                          fallbackSection: breadcrumbSection,
+                          locked: navigationLocked,
+                          toggleTooltip: sidebar
+                              ? null
+                              : 'Open navigation menu',
+                          toggleIcon: Icons.menu,
+                          onToggle: () =>
+                              Scaffold.of(scaffoldContext).openDrawer(),
+                          actions: actions,
+                          accountBuilder: showHeaderAccount
+                              ? (compact) => WorkspaceAccountMenu(
+                                  role: role,
+                                  name: accountName,
+                                  avatarUrl: accountAvatarUrl,
+                                  locked: navigationLocked,
+                                  onNavigate: navigate,
+                                  onSignOut: onSignOut,
+                                  darkChrome: true,
+                                  compact: compact,
+                                )
+                              : null,
+                        ),
+                      ),
+                    Expanded(child: SafeArea(child: _destinationBody)),
+                  ],
+                ),
+              ),
             ],
           ),
         );
@@ -784,6 +833,15 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
                 locked: locked,
                 staticSections: true,
                 compact: wide && compact,
+                brand: _WorkspaceBrand(
+                  compact: wide && compact,
+                  onPressed: locked
+                      ? null
+                      : () {
+                          if (!wide) _scaffold.currentState?.closeDrawer();
+                          _navigate(AppRoutes.home);
+                        },
+                ),
                 onIntent: widget.prefetchDestination == null ? null : _prefetch,
                 actionCounts: active?.navigationActionCounts ?? const {},
                 applicantUnseen:
@@ -815,107 +873,80 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
                       ? Drawer(width: 288, child: menu)
                       : null,
                   drawerEnableOpenDragGesture: !locked,
-                  appBar: showChrome
-                      ? AppBar(
-                          key: const ValueKey('workspace-shared-header'),
-                          toolbarHeight: 56,
-                          automaticallyImplyLeading: false,
-                          shape: const Border(
-                            bottom: BorderSide(color: JobMateTheme.divider),
-                          ),
-                          leading: IconButton(
-                            tooltip: wide
-                                ? (compact
-                                      ? 'Expand sidebar'
-                                      : 'Collapse sidebar')
-                                : 'Open navigation menu',
-                            icon: Icon(
-                              wide
-                                  ? (compact ? Icons.menu_open : Icons.menu)
-                                  : Icons.menu,
-                            ),
-                            onPressed: locked
-                                ? null
-                                : () {
-                                    if (!wide) {
-                                      _scaffold.currentState?.openDrawer();
-                                      return;
-                                    }
-                                    setState(() {
-                                      widget.memory.toggleCompactSidebar(role!);
-                                    });
-                                  },
-                          ),
-                          title: Tooltip(
-                            message: 'Go to dashboard',
-                            child: InkWell(
-                              onTap: locked
-                                  ? null
-                                  : () => _navigate(AppRoutes.home),
-                              borderRadius: BorderRadius.circular(
-                                JobMateTheme.controlRadius,
-                              ),
-                              child: box.maxWidth >= 600
-                                  ? const SizedBox(
-                                      width: 146,
-                                      child: AuthWordmark(compact: true),
-                                    )
-                                  : const Icon(
-                                      Icons.work_outline_rounded,
-                                      color: AuthStyle.teal,
-                                    ),
-                            ),
-                          ),
-                          actions: [
-                            IconButton(
-                              tooltip: 'Search jobs and companies',
-                              icon: const Icon(Icons.search),
-                              onPressed: locked
-                                  ? null
-                                  : () => showJobMateSearchPanel(context),
-                            ),
-                            IconButton(
-                              tooltip: 'Notifications',
-                              icon: const NotificationsBell(),
-                              onPressed: locked
-                                  ? null
-                                  : () => showNotificationsPanel(context),
-                            ),
-                            ...?active?.actions,
-                            if (active?.showAccountMenu ?? true)
-                              WorkspaceAccountMenu(
-                                key: ValueKey(account!.id),
-                                role: role!,
-                                name: active?.accountName ?? account.name,
-                                avatarUrl:
-                                    active?.accountAvatarUrl ??
-                                    account.avatarUrl,
-                                onNavigate: _navigate,
-                                onSignOut: active?.onSignOut,
-                                locked: locked,
-                                loadProfile: false,
-                              ),
-                            const SizedBox(width: JobMateTheme.space8),
-                          ],
-                        )
-                      : null,
                   body: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
                         key: const ValueKey('workspace-sidebar'),
                         width: width,
-                        child: wide ? _sidebarDecoration(menu) : null,
+                        child: wide ? menu : null,
                       ),
                       Expanded(
-                        child: _WorkspaceChromeScope(
-                          enabled: signedIn,
-                          role: role,
-                          status: account?.status,
-                          revision: widget.memory.revision,
-                          path: widget.path,
-                          publish: _publish,
-                          child: widget.child,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (showChrome)
+                              _WorkspaceWebHeader(
+                                key: const ValueKey('workspace-shared-header'),
+                                role: role!,
+                                path: widget.path,
+                                session: widget.memory,
+                                groups: groups,
+                                selected: selected,
+                                fallbackTitle: active?.title,
+                                fallbackSection: active?.breadcrumbSection,
+                                locked: locked,
+                                toggleTooltip: wide
+                                    ? (compact
+                                          ? 'Expand sidebar'
+                                          : 'Collapse sidebar')
+                                    : 'Open navigation menu',
+                                toggleIcon: wide
+                                    ? (compact
+                                          ? LucideIcons.panelLeftOpen
+                                          : LucideIcons.panelLeftClose)
+                                    : Icons.menu,
+                                onToggle: () {
+                                  if (!wide) {
+                                    _scaffold.currentState?.openDrawer();
+                                    return;
+                                  }
+                                  setState(() {
+                                    widget.memory.toggleCompactSidebar(role);
+                                  });
+                                },
+                                actions: active?.actions ?? const [],
+                                accountBuilder:
+                                    (active?.showAccountMenu ?? true)
+                                    ? (compact) => WorkspaceAccountMenu(
+                                        key: ValueKey(account!.id),
+                                        role: role,
+                                        name:
+                                            active?.accountName ?? account.name,
+                                        avatarUrl:
+                                            active?.accountAvatarUrl ??
+                                            account.avatarUrl,
+                                        onNavigate: _navigate,
+                                        onSignOut: active?.onSignOut,
+                                        locked: locked,
+                                        loadProfile: false,
+                                        darkChrome: true,
+                                        compact: compact,
+                                      )
+                                    : null,
+                              ),
+                            Expanded(
+                              child: _WorkspaceChromeScope(
+                                enabled: signedIn,
+                                role: role,
+                                status: account?.status,
+                                revision: widget.memory.revision,
+                                path: widget.path,
+                                publish: _publish,
+                                child: widget.child,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -932,12 +963,11 @@ class _WorkspaceSidebarHostState extends State<WorkspaceSidebarHost> {
 
 String _canonicalRole(String role) => role == 'admin' ? 'administrator' : role;
 
-bool _standaloneCompactSidebar(String role) {
+WorkspaceMemory? _standaloneWorkspaceSession() {
   try {
-    return workspaceSession(Supabase.instance.client)
-        .compactSidebarFor(_canonicalRole(role));
+    return workspaceSession(Supabase.instance.client);
   } on AssertionError {
-    return false;
+    return null;
   }
 }
 
@@ -1022,12 +1052,214 @@ class _HostedWorkspaceContent extends StatelessWidget {
   }
 }
 
-Widget _sidebarDecoration(Widget child) => DecoratedBox(
-  decoration: const BoxDecoration(
-    border: Border(right: BorderSide(color: JobMateTheme.divider)),
-  ),
-  child: child,
-);
+class _WorkspaceBrand extends StatelessWidget {
+  const _WorkspaceBrand({required this.compact, required this.onPressed});
+
+  final bool compact;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: JobMateTheme.workspaceHeaderHeight,
+    child: InkWell(
+      key: const ValueKey('workspace-brand'),
+      onTap: onPressed,
+      hoverColor: JobMateTheme.navigationHover,
+      focusColor: JobMateTheme.navigationControlBorder,
+      child: Tooltip(
+        message: 'Go to dashboard',
+        child: Padding(
+          padding: EdgeInsetsDirectional.only(
+            start: compact ? 0 : JobMateTheme.space24,
+            end: compact ? 0 : JobMateTheme.space12,
+          ),
+          child: Align(
+            alignment: compact
+                ? Alignment.center
+                : AlignmentDirectional.centerStart,
+            child: AuthWordmark(
+              compact: true,
+              light: true,
+              iconOnly: compact,
+              iconColor: JobMateTheme.highlight,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _WorkspaceWebHeader extends StatelessWidget {
+  const _WorkspaceWebHeader({
+    super.key,
+    required this.role,
+    required this.path,
+    required this.session,
+    required this.groups,
+    required this.selected,
+    required this.fallbackTitle,
+    required this.fallbackSection,
+    required this.locked,
+    required this.toggleTooltip,
+    required this.toggleIcon,
+    required this.onToggle,
+    required this.actions,
+    required this.accountBuilder,
+  });
+
+  final String role;
+  final String path;
+  final WorkspaceMemory? session;
+  final Map<String, List<WorkspaceDestination>> groups;
+  final String? selected;
+  final String? fallbackTitle;
+  final String? fallbackSection;
+  final bool locked;
+  final String? toggleTooltip;
+  final IconData toggleIcon;
+  final VoidCallback onToggle;
+  final List<Widget> actions;
+  final Widget Function(bool compact)? accountBuilder;
+
+  (String?, String?) get _breadcrumb {
+    for (final group in groups.entries) {
+      for (final item in group.value) {
+        if (item.$1 == selected) {
+          return (item.$1 == AppRoutes.home ? 'Overview' : group.key, item.$2);
+        }
+      }
+    }
+    return (fallbackSection, fallbackTitle);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const searchLabel = 'Search jobs and companies';
+    final (section, destination) = _breadcrumb;
+    final textFits = MediaQuery.textScalerOf(context).scale(14) <= 18;
+    final accent = WidgetStateProperty.resolveWith<Color?>((states) {
+      if (states.contains(WidgetState.focused)) {
+        return JobMateTheme.navigationControlBorder;
+      }
+      if (states.contains(WidgetState.hovered) ||
+          states.contains(WidgetState.pressed)) {
+        return JobMateTheme.navigationHover;
+      }
+      return null;
+    });
+    final iconStyle = IconButton.styleFrom(
+      foregroundColor: JobMateTheme.onNavigation,
+      disabledForegroundColor: JobMateTheme.navigationMuted,
+    ).copyWith(overlayColor: accent);
+    return ColoredBox(
+      color: JobMateTheme.navigation,
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox(
+          height: JobMateTheme.workspaceHeaderHeight,
+          child: LayoutBuilder(
+            builder: (context, box) => AppBar(
+              primary: false,
+              automaticallyImplyLeading: false,
+              centerTitle: false,
+              toolbarHeight: JobMateTheme.workspaceHeaderHeight,
+              backgroundColor: JobMateTheme.navigation,
+              foregroundColor: JobMateTheme.onNavigation,
+              shape: const Border(),
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              titleSpacing: JobMateTheme.space8,
+              leading: toggleTooltip == null
+                  ? null
+                  : IconButton(
+                      tooltip: toggleTooltip,
+                      style: iconStyle,
+                      icon: Icon(toggleIcon, size: 20),
+                      onPressed: locked ? null : onToggle,
+                    ),
+              title: destination == null
+                  ? null
+                  : Row(
+                      key: const ValueKey('workspace-breadcrumb'),
+                      children: [
+                        if (section != null &&
+                            textFits &&
+                            box.maxWidth >= 640) ...[
+                          Flexible(
+                            child: Text(
+                              section,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: JobMateTheme.controlText.copyWith(
+                                color: JobMateTheme.navigationMuted,
+                              ),
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: JobMateTheme.space4,
+                            ),
+                            child: Icon(
+                              Icons.chevron_right,
+                              color: JobMateTheme.navigationMuted,
+                              size: 16,
+                            ),
+                          ),
+                        ],
+                        Flexible(
+                          flex: 2,
+                          child: Text(
+                            destination,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: JobMateTheme.controlText.copyWith(
+                              color: JobMateTheme.onNavigation,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+              actions: [
+                if (textFits && box.maxWidth >= 760)
+                  UniversalSearchPage(
+                    key: ValueKey(('workspace-inline-search', role)),
+                    inline: true,
+                    session: session,
+                    role: role,
+                    location: path,
+                    locked: locked,
+                  )
+                else
+                  IconButton(
+                    tooltip: searchLabel,
+                    style: iconStyle,
+                    icon: const Icon(Icons.search),
+                    onPressed: locked
+                        ? null
+                        : () =>
+                              showJobMateSearchPanel(context, session: session),
+                  ),
+                IconButton(
+                  tooltip: 'Notifications',
+                  style: iconStyle,
+                  icon: const NotificationsBell(),
+                  onPressed: locked
+                      ? null
+                      : () => showNotificationsPanel(context),
+                ),
+                ...actions,
+                if (accountBuilder != null) accountBuilder!(box.maxWidth < 560),
+                const SizedBox(width: JobMateTheme.space8),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Loads sidebar flags for the signed-in Admin. The invitation and
 /// permission-management flags come from the protected Edge access check;
@@ -1256,6 +1488,7 @@ class _WorkspaceMenu extends StatefulWidget {
     this.actionCounts = const {},
     this.applicantUnseen,
     this.onIntent,
+    this.brand,
   });
   final Map<String, List<WorkspaceDestination>> groups;
   final String? selected;
@@ -1269,6 +1502,7 @@ class _WorkspaceMenu extends StatefulWidget {
   final Map<String, int> actionCounts;
   final ApplicantUnseenController? applicantUnseen;
   final ValueChanged<String>? onIntent;
+  final Widget? brand;
 
   @override
   State<_WorkspaceMenu> createState() => _WorkspaceMenuState();
@@ -1355,6 +1589,7 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
           ? ChatUnreadIcon(
               icon: item.$3,
               mediationOnly: item.$1 == AppRoutes.adminMessages,
+              showCount: item.$1 == AppRoutes.adminMessages,
               showGroupDiscovery: item.$1 == AppRoutes.messages,
             )
           : Icon(item.$3, size: 20),
@@ -1425,6 +1660,7 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
     bool hasNewApplicants = false,
   }) {
     final selected = widget.selected == item.$1;
+    final adminMessages = item.$1 == AppRoutes.adminMessages;
     final color = selected
         ? JobMateTheme.navigation
         : JobMateTheme.onNavigation;
@@ -1434,6 +1670,17 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
       if (hasNewApplicants) 'new applications',
       if (actionCount > 0) '$actionCount actions in loaded shifts',
     ].join(', ');
+    final destinationLabel = ExcludeSemantics(
+      child: Text(
+        item.$2,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+          color: color,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        ),
+      ),
+    );
     final icon = IconTheme(
       data: IconThemeData(
         color: selected ? color : JobMateTheme.navigationMuted,
@@ -1445,7 +1692,11 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
               item.$1 == AppRoutes.adminMessages
           ? ChatUnreadIcon(
               icon: item.$3,
-              mediationOnly: item.$1 == AppRoutes.adminMessages,
+              mediationOnly: adminMessages,
+              showCount: adminMessages,
+              expandedLabel: adminMessages && !widget.compact
+                  ? destinationLabel
+                  : null,
               showGroupDiscovery: item.$1 == AppRoutes.messages,
             )
           : Icon(item.$3),
@@ -1469,12 +1720,14 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
         child: InkWell(
           borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
           key: ValueKey(('workspace-destination', item.$1)),
-          hoverColor: JobMateTheme.navigationMuted.withValues(alpha: .15),
+          hoverColor: selected ? null : JobMateTheme.navigationHover,
+          focusColor: selected ? null : JobMateTheme.navigationControlBorder,
           onTap: widget.locked ? null : () => widget.onSelected(item.$1),
           onHover: (hovering) {
             if (hovering && !widget.locked) widget.onIntent?.call(item.$1);
           },
           child: ExcludeSemantics(
+            excluding: !adminMessages,
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: JobMateTheme.space12,
@@ -1487,24 +1740,13 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
                         child: icon,
                       ),
                     )
+                  : adminMessages
+                  ? icon
                   : Row(
                       children: [
                         icon,
                         const SizedBox(width: JobMateTheme.space12),
-                        Expanded(
-                          child: Text(
-                            item.$2,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(
-                                  color: color,
-                                  fontWeight: selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                ),
-                          ),
-                        ),
+                        Expanded(child: destinationLabel),
                         if (hasNewApplicants) ...[
                           const SizedBox(width: JobMateTheme.space8),
                           dot,
@@ -1542,7 +1784,7 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
           rows.add(
             const Divider(
               height: JobMateTheme.space16,
-              color: JobMateTheme.navigationMuted,
+              color: JobMateTheme.navigationDivider,
             ),
           );
           height += JobMateTheme.space16;
@@ -1662,7 +1904,13 @@ class _WorkspaceMenuState extends State<_WorkspaceMenu> {
       color: JobMateTheme.navigation,
       child: SafeArea(
         child: widget.staticSections
-            ? _staticMenu(context)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ?widget.brand,
+                  Expanded(child: _staticMenu(context)),
+                ],
+              )
             : ListView(
                 key: const ValueKey('workspace-navigation'),
                 scrollCacheExtent: const ScrollCacheExtent.pixels(2000),

@@ -25,15 +25,25 @@ import 'job_seeker_profile_sections.dart';
 import 'employer_profile_sections.dart';
 import 'account_presentation.dart';
 import 'profile_editor_dialog.dart';
+import 'people_profile_gateway.dart';
+import 'profile_visibility_section.dart';
 import '../applications/module2_widgets.dart';
 import '../../shared/theme/jobmate_theme.dart';
 
-enum MyAccountSection { profile, reputation, payment, security, notifications }
+enum MyAccountSection {
+  profile,
+  reputation,
+  payment,
+  security,
+  visibility,
+  notifications,
+}
 
 MyAccountSection myAccountSectionFromName(String? value) => switch (value) {
   'reputation' => MyAccountSection.reputation,
   'payment' => MyAccountSection.payment,
   'security' => MyAccountSection.security,
+  'visibility' => MyAccountSection.visibility,
   'notifications' => MyAccountSection.notifications,
   _ => MyAccountSection.profile,
 };
@@ -46,6 +56,7 @@ List<MyAccountSection> myAccountSectionsForRole(
   if (role == 'job_seeker') MyAccountSection.reputation,
   if (role == 'job_seeker' && paymentDetailsEnabled) MyAccountSection.payment,
   MyAccountSection.security,
+  if (role == 'job_seeker' || role == 'employer') MyAccountSection.visibility,
   MyAccountSection.notifications,
 ];
 
@@ -55,6 +66,7 @@ extension on MyAccountSection {
     MyAccountSection.reputation => 'Reputation',
     MyAccountSection.payment => 'Payment details',
     MyAccountSection.security => 'Account & security',
+    MyAccountSection.visibility => 'Privacy & visibility',
     MyAccountSection.notifications => 'Notifications',
   };
 
@@ -63,6 +75,7 @@ extension on MyAccountSection {
     MyAccountSection.reputation => Icons.insights_outlined,
     MyAccountSection.payment => Icons.account_balance_wallet_outlined,
     MyAccountSection.security => Icons.lock_outline,
+    MyAccountSection.visibility => Icons.visibility_outlined,
     MyAccountSection.notifications => Icons.notifications_outlined,
   };
 }
@@ -82,6 +95,7 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> {
   final _supabase = Supabase.instance.client;
   late final _paymentGateway = SupabasePaymentSimulationGateway(_supabase);
+  late final _peopleGateway = SupabasePeopleProfileGateway(_supabase);
   final _settingsStore = Phase4Store.session;
 
   final _nameController = TextEditingController();
@@ -105,6 +119,7 @@ class _ProfilePageState extends State<ProfilePage> {
   String _role = '';
   String _verificationStatus = '';
   String? _avatarUrl;
+  String? _profileActor;
 
   DateTime? _createdAt;
   DateTime? _updatedAt;
@@ -170,6 +185,7 @@ class _ProfilePageState extends State<ProfilePage> {
       _phoneController.text = (profile['phone_num'] as String?) ?? '';
 
       setState(() {
+        _profileActor = user.id;
         _savedName = _nameController.text;
         _savedPhone = _phoneController.text;
         _isEditing = false;
@@ -855,6 +871,16 @@ class _ProfilePageState extends State<ProfilePage> {
                 gateway: _paymentGateway,
               ),
               MyAccountSection.security => _buildSecuritySection(),
+              MyAccountSection.visibility =>
+                selectedSection == MyAccountSection.visibility &&
+                        _profileActor != null
+                    ? ProfileVisibilitySection(
+                        key: ValueKey(_profileActor),
+                        owner: _profileActor!,
+                        gateway: _peopleGateway,
+                        enabled: _canEdit,
+                      )
+                    : const SizedBox.shrink(),
               MyAccountSection.notifications => _buildNotificationsSection(),
             },
           ),

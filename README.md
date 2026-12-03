@@ -471,6 +471,11 @@ focused checkout and persisted masked receipts. It does not initiate a real
 banking, TNG or Billplz transaction. See the
 [simulation workflow and verification status](docs/payment_recipient_details_v1.md).
 
+Payment Details uses a searchable Malaysian bank list with an Other option for
+custom or legacy bank names. The authenticated owner can review their TNG number
+while entering it. Saved summaries and receipts remain masked. The bank choices
+were checked against the [Touch 'n Go DuitNow bank listing](https://www.touchngo.com.my/duitnow/bank-listing/).
+
 ### Planned features
 
 Module 4 deployment status (2026-11-06, confirmed by the project owner): the four
@@ -1012,6 +1017,10 @@ return actions; they do not get a second workspace shell.
 
 - Use the shared left sidebar on Web: persistent from 840 logical pixels, an off-canvas left drawer below that. Never render Android bottom navigation on Web. General content can grow to 1280 logical pixels; forms retain their narrower feature-specific limits.
 - All three roles use static Web sidebar sections, a rounded active indicator and a session-scoped compact icon rail. Sibling transitions animate the content panel and indicator for 180 ms and respect reduced motion. First-time access checks use a content placeholder. User Management loads additional rows as the list scrolls and opens account details on an Overview tab, with deeper activity and scoring fetched when their sections are opened.
+- The Web workspace uses a full-height navy sidebar with the JobMate dashboard link at the top and a matching 64 px header above the light content area. The header shows the current destination and adds its section when space permits. Typing into desktop search opens a dropdown for the existing jobs and verified-company search actions. Narrow headers use the search dialog. Both presentations share recent queries in the current workspace session.
+- Job Seekers and Employers can opt into authenticated People Search from My Account after the profile visibility candidate is deployed. Profiles default to Private. See the [public projection and deployment checks](docs/people_profile_visibility_v1.md).
+- Public Profile opens inside the viewer's shared workspace. It shows the existing read-only disclosure, with an owner-only radar and verified shift count when the current Reputation RPCs authorize them. [Portfolio and completed-job totals review](docs/people_profile_visibility_v1.md#public-profile-portfolio)
+- The Administrator Messages item shows unread mediation messages, capped at `99+`, from the existing shared unread controller. It follows message read state and account access. [Operational queue badge review](docs/admin_sidebar_badge_counts_review.md) describes which queue totals still need a permission-scoped backend contract.
 - Job Seeker and Employer workspace pages place the account avatar/menu at the top right of the AppBar, matching the Admin dashboard. Wide layouts show the person's name and role; compact layouts show the avatar and chevron. The menu opens Personal profile, Account settings and Sign out. The Job Seeker's clearly labeled reputation demo is embedded alongside the real personal profile on wide layouts and below it on compact layouts; the existing reputation URL remains available. Employer company reputation remains a separate demo reachable from the account menu. Payments (sandbox) stays in the sidebar/More menu for both roles. Dashboard remains directly available. Admin also reaches Personal profile and Account settings from its top-right menu.
 - The Job Seeker dashboard keeps search beside notifications in the top bar, a compact profile-completion checklist, demo applied-company cards, and a future-evaluations placeholder. The checklist disappears at 100% under the [Job Seeker profile criteria](#real-data-job-seeker-dashboard). The Employer's completion progress also disappears at 100%. Demo applications remain clearly labeled and separate from real account data; no evaluation score is shown until that feature exists. On Web and Android, the dashboard search button opens a panel near the top center with a light background dim, without changing the URL; Web notifications open a compact panel at the upper right. The Admin dashboard uses the same Web notification panel. Search history is kept only while that panel is open; it starts empty. Android notifications retain the existing focused page. The Jobs action opens the real Browse Jobs catalogue at `/jobs` with the optional keyword in the URL. The old `/search` URL redirects to Browse Jobs, and `/notifications` remains available. Companies calls `search_public_companies` for verified company name, industry and location only, once the new migration is reviewed and applied; People shows no results until public/private profile controls exist. The company function does not expose documents or private logos.
 - Do not stretch mobile-style full-width forms across large desktop screens. Size forms and dialogs appropriately for desktop.
@@ -2543,6 +2552,11 @@ is labelled unverified. The Job Seeker `/profile` screen now uses the additive
 Profile contract for About Me, Skills, Certificates, Education, Work Experience,
 Languages and Weekly Availability. Existing free-text profile data is not
 backfilled, and Company review/logo approval flows are unchanged.
+
+In Skills, type a skill and press Enter or Add, or choose one of the suggested
+skills. Each skill can have its own optional proficiency. Save submits the
+draft skills together and updates the Skills section. Skills remain optional
+for profile completion.
 
 `supabase/patches/profile_job_seeker_certification_delete_local_delta.sql`
 is an additional Local-only contract for certificate metadata deletion and an

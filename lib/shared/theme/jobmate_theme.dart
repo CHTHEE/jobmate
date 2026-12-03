@@ -19,6 +19,9 @@ abstract final class JobMateTheme {
   static const navigation = Color(0xFF172B3A);
   static const onNavigation = Color(0xFFF5F8FB);
   static const navigationMuted = Color(0xFFAFBEC9);
+  static const navigationHover = Color(0xFF243D4B);
+  static const navigationControlBorder = Color(0xFF47606D);
+  static const navigationDivider = Color(0xFF344955);
   static const highlight = Color(0xFFCFEBE0);
   static const surface = Color(0xFFFFFFFF);
   static const body = Color(0xFF58687A);
@@ -37,6 +40,7 @@ abstract final class JobMateTheme {
   static const dialogRadius = 16.0;
   static const sidebarWidth = 240.0;
   static const compactSidebarWidth = 72.0;
+  static const workspaceHeaderHeight = 64.0;
   static const workspaceMotion = Duration(milliseconds: 180);
   static const contentMaxWidth = 1280.0;
   static const formMaxWidth = 640.0;

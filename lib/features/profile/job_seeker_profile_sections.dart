@@ -37,6 +37,10 @@ class JobSeekerProfileSections extends StatefulWidget {
 }
 
 typedef JobSeekerProfileData = Map<String, List<Map<String, dynamic>>>;
+typedef JobSeekerSkillDraft = ({String name, String? proficiency});
+
+const _skillLevels = ['beginner', 'intermediate', 'advanced', 'expert'];
+const _skillNameLimit = 100;
 
 /// Client-side feedback only; the database exclusion constraint remains final.
 String? validateWeeklyAvailabilitySlot({
@@ -71,6 +75,10 @@ String? validateWeeklyAvailabilitySlot({
 abstract interface class JobSeekerProfileRepository {
   Future<JobSeekerProfileData> load(String userId);
   Future<void> saveAbout(String userId, String headline, String bio);
+  Future<List<Map<String, dynamic>>> addSkills(
+    String userId,
+    List<JobSeekerSkillDraft> skills,
+  );
   Future<void> saveRecord(
     String userId,
     String section,
@@ -227,6 +235,47 @@ class SupabaseJobSeekerProfileRepository implements JobSeekerProfileRepository {
     );
     _checkOwner(userId);
     _invalidateMatchingProfile();
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> addSkills(
+    String userId,
+    List<JobSeekerSkillDraft> skills,
+  ) async {
+    _checkOwner(userId);
+    final session = workspaceSession(client);
+    final revision = session.sessionRevision;
+    final names = <String>{};
+    final rows = <Map<String, dynamic>>[];
+    for (final skill in skills) {
+      final name = skill.name.trim();
+      final level = skill.proficiency;
+      if (name.isEmpty ||
+          name.length > _skillNameLimit ||
+          !names.add(name.toLowerCase()) ||
+          (level != null && !_skillLevels.contains(level))) {
+        throw ArgumentError('Invalid or duplicate skill.');
+      }
+      rows.add({
+        'skill_id': _uuid.v4(),
+        'user_id': userId,
+        'skill_name': name,
+        'proficiency': level,
+      });
+    }
+    if (rows.isEmpty) return [];
+    final saved = await client
+        .from(_table('skills'))
+        .insert(rows)
+        .select('skill_id,skill_name,proficiency');
+    _checkOwner(userId);
+    if (session.sessionRevision != revision) {
+      throw StateError(
+        'Your login changed. Reopen your profile and try again.',
+      );
+    }
+    _invalidateMatchingProfile();
+    return saved;
   }
 
   @override
@@ -387,12 +436,6 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     'Friday',
     'Saturday',
     'Sunday',
-  ];
-  static const _skillLevels = [
-    'beginner',
-    'intermediate',
-    'advanced',
-    'expert',
   ];
   static const _languageLevels = [
     'beginner',
@@ -555,7 +598,11 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
   Future<void> _editRecord(String section, [Map<String, dynamic>? row]) async {
     switch (section) {
       case 'skills':
-        await _editSkill(row);
+        if (row == null) {
+          await _addSkills();
+        } else {
+          await _editSkill(row);
+        }
         return;
       case 'certifications':
         await _editCertification(row);
@@ -575,18 +622,57 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
     }
   }
 
-  Future<void> _editSkill(Map<String, dynamic>? row) async {
+  Future<void> _addSkills() async {
+    final ownerId = widget.userId;
+    final generation = _loadGeneration;
+    bool canEditSkills() =>
+        mounted &&
+        widget.canEdit &&
+        widget.userId == ownerId &&
+        _loadGeneration == generation;
+    final result = await moduleModal<bool>(
+      context,
+      _AddSkillsDialog(
+        savedNames: {
+          for (final row in _rows('skills'))
+            (row['skill_name'] as String).trim().toLowerCase(),
+        },
+        save: (skills) async {
+          if (!canEditSkills()) {
+            throw StateError('Reopen your profile before editing.');
+          }
+          final saved = await _repository.addSkills(ownerId, skills);
+          if (!canEditSkills()) return;
+          setState(() {
+            _data = {
+              ..._data,
+              'skills': [..._rows('skills'), ...saved]
+                ..sort(
+                  (a, b) => (a['skill_name'] as String).toLowerCase().compareTo(
+                    (b['skill_name'] as String).toLowerCase(),
+                  ),
+                ),
+            };
+          });
+        },
+      ),
+      maxWidth: 560,
+    );
+    if (result == true && canEditSkills()) _message('Skills saved.');
+  }
+
+  Future<void> _editSkill(Map<String, dynamic> row) async {
     final ownerId = widget.userId;
     final name = TextEditingController(
-      text: row?['skill_name'] as String? ?? '',
+      text: row['skill_name'] as String? ?? '',
     );
-    String? level = row?['proficiency'] as String?;
+    String? level = row['proficiency'] as String?;
     final result = await _showEditor(
-      title: row == null ? 'Add skill' : 'Edit skill',
+      title: 'Edit skill',
       controllers: [name],
-      extraDirty: () => level != row?['proficiency'],
+      extraDirty: () => level != row['proficiency'],
       fields: [
-        _textField(name, 'Skill name', max: 100),
+        _textField(name, 'Skill name', max: _skillNameLimit),
         DropdownButtonFormField<String?>(
           initialValue: level,
           decoration: const InputDecoration(labelText: 'Proficiency'),
@@ -600,13 +686,14 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
         ),
       ],
       save: () async {
-        if (name.text.trim().isEmpty || name.text.trim().length > 100) {
+        if (name.text.trim().isEmpty ||
+            name.text.trim().length > _skillNameLimit) {
           _message('Enter a skill name up to 100 characters.');
           return false;
         }
         return _perform(
           () => _repository.saveRecord(ownerId, 'skills', {
-            if (row != null) 'skill_id': row['skill_id'],
+            'skill_id': row['skill_id'],
             'skill_name': name.text.trim(),
             'proficiency': level,
           }),
@@ -1456,4 +1543,207 @@ class _JobSeekerProfileSectionsState extends State<JobSeekerProfileSections> {
 
   String _timeString(TimeOfDay value) =>
       '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}:00';
+}
+
+class _AddSkillsDialog extends StatefulWidget {
+  const _AddSkillsDialog({required this.savedNames, required this.save});
+
+  final Set<String> savedNames;
+  final Future<void> Function(List<JobSeekerSkillDraft>) save;
+
+  @override
+  State<_AddSkillsDialog> createState() => _AddSkillsDialogState();
+}
+
+class _AddSkillsDialogState extends State<_AddSkillsDialog> {
+  static const _suggestions = [
+    'Communication',
+    'Teamwork',
+    'Problem solving',
+    'Time management',
+    'Microsoft Excel',
+    'Customer service',
+  ];
+
+  final _name = TextEditingController();
+  final _focus = FocusNode();
+  final _proficiency = GlobalKey<FormFieldState<String>>();
+  final _draft = <String, JobSeekerSkillDraft>{};
+  String? _nameError;
+  String? _batchError;
+
+  bool _queue(String name, String? proficiency) {
+    final key = name.toLowerCase();
+    late final String? error;
+    if (name.isEmpty || name.length > _skillNameLimit) {
+      error = 'Enter a skill name up to $_skillNameLimit characters.';
+    } else if (widget.savedNames.contains(key)) {
+      error = 'This skill is already on your profile.';
+    } else if (_draft.containsKey(key)) {
+      error = 'This skill is already in your list.';
+    } else {
+      error = null;
+    }
+    setState(() {
+      _nameError = error;
+      if (error == null) {
+        _draft[key] = (name: name, proficiency: proficiency);
+        _batchError = null;
+      }
+    });
+    return error == null;
+  }
+
+  bool _addTypedSkill() {
+    if (!_queue(_name.text.trim(), _proficiency.currentState?.value)) {
+      return false;
+    }
+    _name.clear();
+    _proficiency.currentState?.reset();
+    return true;
+  }
+
+  void _addFromInput() {
+    _addTypedSkill();
+    _focus.requestFocus();
+  }
+
+  Future<bool> _save() async {
+    if (_name.text.trim().isNotEmpty && !_addTypedSkill()) return false;
+    setState(() => _batchError = null);
+    try {
+      await widget.save(_draft.values.toList(growable: false));
+      return true;
+    } on PostgrestException catch (error) {
+      if (error.code != '23505') rethrow;
+      if (mounted) {
+        setState(() {
+          _batchError = 'A skill is already saved. Remove it and try again.';
+        });
+      }
+      return false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final typography = Theme.of(context).textTheme;
+    final suggestions = _suggestions.where((name) {
+      final key = name.toLowerCase();
+      return !_draft.containsKey(key) && !widget.savedNames.contains(key);
+    }).toList();
+    final count = _draft.length;
+    return ProfileEditorDialog(
+      title: 'Add skills',
+      controllers: [_name],
+      isDirty: () =>
+          _draft.isNotEmpty || _proficiency.currentState?.value != null,
+      canSave: _draft.isNotEmpty || _name.text.trim().isNotEmpty,
+      save: _save,
+      fields: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: JobMateTheme.space8,
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _name,
+                focusNode: _focus,
+                maxLength: _skillNameLimit,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _addFromInput(),
+                onChanged: (_) => setState(() => _nameError = null),
+                decoration: InputDecoration(
+                  labelText: 'Skill name',
+                  counterText: '',
+                  errorText: _nameError,
+                  errorMaxLines: 3,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+            OutlinedButton(onPressed: _addFromInput, child: const Text('Add')),
+          ],
+        ),
+        DropdownButtonFormField<String>(
+          key: _proficiency,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Proficiency (optional)',
+          ),
+          hint: const Text('Not specified'),
+          items: [
+            const DropdownMenuItem(value: null, child: Text('Not specified')),
+            for (final level in _skillLevels)
+              DropdownMenuItem(
+                value: level,
+                child: Text('${level[0].toUpperCase()}${level.substring(1)}'),
+              ),
+          ],
+          onChanged: (_) {},
+        ),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            '$count ${count == 1 ? 'skill' : 'skills'} ready to save',
+            style: typography.titleSmall,
+          ),
+        ),
+        if (_draft.isNotEmpty)
+          Wrap(
+            spacing: JobMateTheme.space8,
+            runSpacing: JobMateTheme.space4,
+            children: [
+              for (final entry in _draft.entries)
+                InputChip(
+                  label: Text(switch (entry.value.proficiency) {
+                    final level? => '${entry.value.name} · $level',
+                    null => entry.value.name,
+                  }),
+                  deleteButtonTooltipMessage: 'Remove ${entry.value.name}',
+                  onDeleted: () => setState(() {
+                    _draft.remove(entry.key);
+                    _nameError = null;
+                    _batchError = null;
+                  }),
+                ),
+            ],
+          ),
+        if (suggestions.isNotEmpty)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: JobMateTheme.space4,
+            children: [
+              Text('Suggested skills', style: typography.titleSmall),
+              Wrap(
+                spacing: JobMateTheme.space8,
+                runSpacing: JobMateTheme.space4,
+                children: [
+                  for (final name in suggestions)
+                    ActionChip(
+                      label: Text(name),
+                      onPressed: () => _queue(name, null),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        if (_batchError case final error?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: typography.bodyMedium?.copyWith(color: JobMateTheme.error),
+            ),
+          ),
+      ],
+    );
+  }
 }

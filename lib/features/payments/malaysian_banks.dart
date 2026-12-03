@@ -1,0 +1,26 @@
+/// Common Malaysian institutions for the Bank Transfer simulation.
+/// Reference: https://www.touchngo.com.my/duitnow/bank-listing/
+const malaysianBankNames = [
+  'Affin Bank',
+  'Agrobank',
+  'Alliance Bank',
+  'Al Rajhi Bank',
+  'AmBank',
+  'Bank Islam',
+  'Bank Muamalat',
+  'Bank of China Malaysia',
+  'Bank Rakyat',
+  'Bank Simpanan Nasional',
+  'CIMB Bank',
+  'Citibank Malaysia',
+  'Hong Leong Bank',
+  'HSBC Malaysia',
+  'ICBC Malaysia',
+  'Maybank',
+  'MBSB Bank',
+  'OCBC Bank',
+  'Public Bank',
+  'RHB Bank',
+  'Standard Chartered Malaysia',
+  'UOB Malaysia',
+];

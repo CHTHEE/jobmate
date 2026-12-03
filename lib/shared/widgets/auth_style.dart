@@ -79,34 +79,44 @@ abstract final class AuthStyle {
 }
 
 class AuthWordmark extends StatelessWidget {
-  const AuthWordmark({super.key, this.light = false, this.compact = false});
+  const AuthWordmark({
+    super.key,
+    this.light = false,
+    this.compact = false,
+    this.iconColor,
+    this.iconOnly = false,
+  });
   final bool light;
   final bool compact;
+  final Color? iconColor;
+  final bool iconOnly;
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       Icon(
         Icons.work_outline_rounded,
-        color: light ? Colors.white : AuthStyle.teal,
+        color: iconColor ?? (light ? Colors.white : AuthStyle.teal),
         size: compact ? 32 : 28,
       ),
-      const SizedBox(width: 10),
-      Flexible(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            'JobMate',
-            style: TextStyle(
-              fontFamily: 'Outfit',
-              fontFamilyFallback: const ['Arial', 'sans-serif'],
-              fontWeight: compact ? FontWeight.w700 : FontWeight.w400,
-              fontSize: compact ? 16 : 28,
-              color: light ? Colors.white : AuthStyle.heading,
+      if (!iconOnly) ...[
+        const SizedBox(width: 10),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              'JobMate',
+              style: TextStyle(
+                fontFamily: 'Outfit',
+                fontFamilyFallback: const ['Arial', 'sans-serif'],
+                fontWeight: compact ? FontWeight.w700 : FontWeight.w400,
+                fontSize: compact ? 16 : 28,
+                color: light ? Colors.white : AuthStyle.heading,
+              ),
             ),
           ),
         ),
-      ),
+      ],
     ],
   );
 }

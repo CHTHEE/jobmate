@@ -15,6 +15,7 @@ class ProfileEditorDialog extends StatefulWidget {
     this.controllers = const [],
     this.isDirty,
     this.disposeControllers = false,
+    this.canSave = true,
   });
   final String title;
   final List<Widget> fields;
@@ -22,6 +23,7 @@ class ProfileEditorDialog extends StatefulWidget {
   final List<TextEditingController> controllers;
   final bool Function()? isDirty;
   final bool disposeControllers;
+  final bool canSave;
   @override
   State<ProfileEditorDialog> createState() => _ProfileEditorDialogState();
 }
@@ -72,7 +74,7 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
   }
 
   Future<void> save() async {
-    if (saving || leaving) return;
+    if (saving || leaving || !widget.canSave) return;
     setState(() {
       saving = true;
       error = null;
@@ -134,7 +136,7 @@ class _ProfileEditorDialogState extends State<ProfileEditorDialog> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: saving ? null : save,
+            onPressed: saving || !widget.canSave ? null : save,
             child: ActionButtonLabel(
               label: saving ? 'Saving…' : 'Save',
               loading: saving,

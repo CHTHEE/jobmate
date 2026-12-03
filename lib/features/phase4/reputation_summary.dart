@@ -76,7 +76,7 @@ class _RatingSummary extends StatelessWidget {
   }
 }
 
-List<RadarChartCriterion> _workerSkillAxes(Map<String, dynamic> row) {
+List<RadarChartCriterion> workerSkillRadarCriteria(Map<String, dynamic> row) {
   final observed = {for (final axis in _coreRadarCriteria(row)) axis.id: axis};
   const core = {
     'communication': 'Communication',
@@ -122,7 +122,7 @@ class WorkerReputationSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final criteria = _workerSkillAxes(row);
+    final criteria = workerSkillRadarCriteria(row);
     final recentEvaluations = (row['recent_evaluations'] as List? ?? const [])
         .whereType<Map>()
         .map(Map<String, dynamic>.from)
@@ -184,11 +184,15 @@ class WorkerReputationSummary extends StatelessWidget {
               : 'Published received evaluations · Core skills only',
           leading: const Icon(Icons.insights_outlined),
           child: row['criteria_unavailable'] == true
-              ? const Text('The eligible skill breakdown is unavailable. Refresh Reputation to try again.')
+              ? const Text(
+                  'The eligible skill breakdown is unavailable. Refresh Reputation to try again.',
+                )
               : !_hasObservedSkills(criteria)
-              ? Text(row.containsKey('eligible_application_count')
-                    ? 'No eligible skill ratings are available.'
-                    : 'No published skill ratings are available yet.')
+              ? Text(
+                  row.containsKey('eligible_application_count')
+                      ? 'No eligible skill ratings are available.'
+                      : 'No published skill ratings are available yet.',
+                )
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final chart = EvaluationRadarChart(
@@ -243,7 +247,7 @@ class CompactWorkerReputationSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final criteria = _workerSkillAxes(row);
+    final criteria = workerSkillRadarCriteria(row);
     final metrics = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

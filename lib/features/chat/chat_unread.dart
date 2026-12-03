@@ -336,11 +336,15 @@ class ChatUnreadIcon extends StatefulWidget {
     this.counts,
     this.showGroupDiscovery = true,
     this.mediationOnly = false,
+    this.showCount = false,
+    this.expandedLabel,
     this.idleLabel = 'Messages',
   });
   final IconData icon;
   final ChatUnreadCounts? counts;
   final bool showGroupDiscovery, mediationOnly;
+  final bool showCount;
+  final Widget? expandedLabel;
   final String idleLabel;
   @override
   State<ChatUnreadIcon> createState() => _ChatUnreadIconState();
@@ -370,25 +374,48 @@ class _ChatUnreadIconState extends State<ChatUnreadIcon> {
     super.dispose();
   }
 
-  Widget _icon(bool unread, bool discovery) => Semantics(
-    label: [
-      if (unread) 'Unread messages',
-      if (discovery) 'New group invitations',
-      if (!unread && !discovery) widget.idleLabel,
-    ].join(', '),
-    child: Badge(
-      isLabelVisible: unread,
+  Widget _icon(bool unread, bool discovery, {int count = 0}) {
+    final countLabel = widget.showCount && unread
+        ? ExcludeSemantics(child: Text(chatUnreadLabel(count)))
+        : null;
+    final icon = Badge(
+      key: const ValueKey('messages-discovery-dot'),
+      alignment: AlignmentDirectional.topStart,
+      backgroundColor: JobMateTheme.applicantNotification,
+      isLabelVisible: discovery,
       smallSize: 7,
-      child: Badge(
-        key: const ValueKey('messages-discovery-dot'),
-        alignment: AlignmentDirectional.topStart,
-        backgroundColor: JobMateTheme.applicantNotification,
-        isLabelVisible: discovery,
-        smallSize: 7,
-        child: Icon(widget.icon, size: 20),
-      ),
-    ),
-  );
+      child: Icon(widget.icon, size: 20),
+    );
+    final expanded = widget.expandedLabel;
+    return Semantics(
+      label: [
+        if (unread)
+          widget.showCount
+              ? '${chatUnreadLabel(count)} unread messages'
+              : 'Unread messages',
+        if (discovery) 'New group invitations',
+        if (!unread && !discovery && !widget.showCount) widget.idleLabel,
+      ].join(', '),
+      child: expanded == null
+          ? Badge(
+              isLabelVisible: unread,
+              smallSize: 7,
+              label: countLabel,
+              child: icon,
+            )
+          : Row(
+              children: [
+                icon,
+                const SizedBox(width: JobMateTheme.space12),
+                Expanded(child: expanded),
+                if (countLabel != null) ...[
+                  const SizedBox(width: JobMateTheme.space8),
+                  Badge(label: countLabel),
+                ],
+              ],
+            ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -401,6 +428,7 @@ class _ChatUnreadIconState extends State<ChatUnreadIcon> {
               counts.hasUnread,
               widget.showGroupDiscovery &&
                   counts.groups?.hasGroupDiscovery == true,
+              count: counts.privateChat.unreadCount,
             ),
           );
   }

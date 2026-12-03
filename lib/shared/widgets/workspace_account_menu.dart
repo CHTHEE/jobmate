@@ -19,6 +19,8 @@ class WorkspaceAccountMenu extends StatefulWidget {
     this.onSignOut,
     this.locked = false,
     this.loadProfile = true,
+    this.darkChrome = false,
+    this.compact = false,
   });
 
   final String role;
@@ -28,6 +30,8 @@ class WorkspaceAccountMenu extends StatefulWidget {
   final Future<void> Function()? onSignOut;
   final bool locked;
   final bool loadProfile;
+  final bool darkChrome;
+  final bool compact;
 
   @override
   State<WorkspaceAccountMenu> createState() => _WorkspaceAccountMenuState();
@@ -110,10 +114,12 @@ class _WorkspaceAccountMenuState extends State<WorkspaceAccountMenu> {
   Widget build(BuildContext context) {
     final avatarUrl = widget.avatarUrl ?? _loadedAvatarUrl;
     final showLabel =
+        !widget.compact &&
         ResponsiveLayout.usesSidebar(MediaQuery.sizeOf(context).width) &&
         MediaQuery.textScalerOf(context).scale(14) <= 18;
     return PopupMenuButton<_AccountAction>(
       key: const ValueKey('workspace-account-menu'),
+      borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
       tooltip: 'Account menu',
       enabled: !widget.locked,
       onSelected: (action) {
@@ -165,7 +171,10 @@ class _WorkspaceAccountMenuState extends State<WorkspaceAccountMenu> {
         ),
       ],
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(
+          horizontal: JobMateTheme.space8,
+          vertical: JobMateTheme.space4,
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -185,7 +194,7 @@ class _WorkspaceAccountMenuState extends State<WorkspaceAccountMenu> {
                   : Text(_initials),
             ),
             if (showLabel) ...[
-              const SizedBox(width: 10),
+              const SizedBox(width: JobMateTheme.space8),
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 190),
                 child: Column(
@@ -196,7 +205,12 @@ class _WorkspaceAccountMenuState extends State<WorkspaceAccountMenu> {
                       _name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: widget.darkChrome
+                            ? JobMateTheme.onNavigation
+                            : null,
+                      ),
                     ),
                     Text(
                       widget.role == 'employer'
@@ -206,9 +220,11 @@ class _WorkspaceAccountMenuState extends State<WorkspaceAccountMenu> {
                           ? 'Administrator'
                           : 'Job Seeker',
                       maxLines: 1,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: JobMateTheme.body,
+                        color: widget.darkChrome
+                            ? JobMateTheme.navigationMuted
+                            : JobMateTheme.body,
                       ),
                     ),
                   ],
@@ -216,7 +232,11 @@ class _WorkspaceAccountMenuState extends State<WorkspaceAccountMenu> {
               ),
             ],
             const SizedBox(width: 4),
-            const Icon(Icons.expand_more, size: 20),
+            Icon(
+              Icons.expand_more,
+              size: 20,
+              color: widget.darkChrome ? JobMateTheme.navigationMuted : null,
+            ),
           ],
         ),
       ),

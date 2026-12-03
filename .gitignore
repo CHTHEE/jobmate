@@ -57,6 +57,8 @@ app.*.map.json
 supabase/.temp/
 # Local backend work records. Review exceptions are listed below.
 /supabase/diagnostics/*
+!/supabase/diagnostics/people_profile_visibility_v1_readonly.sql
+!/supabase/diagnostics/people_profile_owner_completed_jobs_v1_readonly.sql
 !/supabase/diagnostics/dispute_integration_preflight.sql
 !/supabase/diagnostics/dispute_integration_postflight.sql
 !/supabase/diagnostics/profile_schema_extension_test.sql
@@ -70,6 +72,8 @@ supabase/.temp/
 !/supabase/diagnostics/workforce_group_chat_followup_postflight.sql
 !/supabase/diagnostics/workforce_group_chat_release_diagnostics.sql
 /supabase/patches/*
+!/supabase/patches/people_profile_visibility_v1_candidate.sql
+!/supabase/patches/people_profile_owner_completed_jobs_v1_candidate.sql
 !/supabase/patches/dispute_mediation_candidate.sql
 !/supabase/patches/dispute_mediation_messages_integration_candidate.sql
 !/supabase/patches/payment_temporary_hourly_eligibility_candidate.sql

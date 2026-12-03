@@ -52,6 +52,8 @@ import 'features/jobs/job_postings_page.dart';
 import 'features/profile/change_password_page.dart';
 import 'features/profile/document_submission_page.dart';
 import 'features/profile/profile_page.dart';
+import 'features/profile/people_profile_gateway.dart';
+import 'features/profile/public_people_profile_page.dart';
 import 'features/profile/verify_password_page.dart';
 import 'features/notifications/notifications_page.dart';
 import 'shared/navigation/app_routes.dart';
@@ -538,6 +540,13 @@ GoRouter createAppRouter({
         ),
       ),
     ),
+    _appRoute(
+      AppRoutes.publicPeopleProfile,
+      (_, state) => PublicPeopleProfilePage(
+        userId: state.pathParameters['userId']!,
+        gateway: SupabasePeopleProfileGateway(Supabase.instance.client),
+      ),
+    ),
     _appRoute(AppRoutes.company, (context, state) => const CreateCompanyPage()),
     _appRoute(
       AppRoutes.documentSubmission,
@@ -605,7 +614,7 @@ GoRouter createAppRouter({
       .whereType<GoRoute>()
       .where(
         (route) => _workspaceBranchPaths.contains(
-          _chatBranchPaths[route.path] ?? route.path,
+          _workspaceDetailBranches[route.path] ?? route.path,
         ),
       )
       .toList();
@@ -645,7 +654,7 @@ GoRouter createAppRouter({
 
   final branches = <String, List<RouteBase>>{};
   for (final route in workspaceRoutes) {
-    final branchPath = _chatBranchPaths[route.path] ?? route.path;
+    final branchPath = _workspaceDetailBranches[route.path] ?? route.path;
     (branches[branchPath] ??= []).add(
       GoRoute(
         path: route.path,
@@ -730,8 +739,9 @@ GoRouter createAppRouter({
   );
 }
 
-// Detail URLs share their inbox navigator and authenticated workspace chrome.
-const _chatBranchPaths = {
+// Detail URLs use an existing branch so the workspace chrome stays mounted.
+const _workspaceDetailBranches = {
+  AppRoutes.publicPeopleProfile: AppRoutes.home,
   '${AppRoutes.messages}/:conversationId': AppRoutes.messages,
   '${AppRoutes.employerMessages}/:conversationId': AppRoutes.employerMessages,
   '${AppRoutes.workforceMessages}/:conversationId': AppRoutes.workforceMessages,
