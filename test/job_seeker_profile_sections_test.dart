@@ -52,7 +52,7 @@ void main() {
     );
   });
 
-  testWidgets('skill can be added and displayed from refreshed data', (
+  testWidgets('skill can be added and displayed from the saved batch', (
     tester,
   ) async {
     final repository = _MemoryProfileRepository();
@@ -61,6 +61,7 @@ void main() {
     await tester.tap(find.byTooltip('Add Skills'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Dart');
+    await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
@@ -390,6 +391,24 @@ class _MemoryProfileRepository implements JobSeekerProfileRepository {
     data['about'] = [
       {'headline': headline, 'bio': bio},
     ];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> addSkills(
+    String userId,
+    List<JobSeekerSkillDraft> skills,
+  ) async {
+    final stored = data['skills']!;
+    final rows = [
+      for (final (index, skill) in skills.indexed)
+        <String, dynamic>{
+          'skill_id': 'skill-${stored.length + index + 1}',
+          'skill_name': skill.name,
+          'proficiency': skill.proficiency,
+        },
+    ];
+    stored.addAll(rows);
+    return rows;
   }
 
   @override

@@ -91,21 +91,24 @@ void main() {
     await source.changes.close();
   });
 
-  test('performance: pending notification refresh retains rows and joins another refresh', () async {
-    await repo.load();
-    final pending = Completer<List<Map<String, dynamic>>>();
-    source.onList = () => pending.future;
-    final first = repo.load();
-    final second = repo.load();
-    expect(repo.notifications.single.id, 'notification-1');
-    expect(source.lists, 2);
-    pending.completeError(
-      const PostgrestException(message: 'Denied', code: '42501'),
-    );
-    await Future.wait([first, second]);
-    expect(repo.notifications, isEmpty);
-    expect(repo.error, contains('denied'));
-  });
+  test(
+    'overlapping background notification refreshes keep rows until denial',
+    () async {
+      await repo.load();
+      final pending = Completer<List<Map<String, dynamic>>>();
+      source.onList = () => pending.future;
+      final first = repo.load(background: true);
+      final second = repo.load(background: true);
+      expect(repo.notifications.single.id, 'notification-1');
+      expect(source.lists, 2);
+      pending.completeError(
+        const PostgrestException(message: 'Denied', code: '42501'),
+      );
+      await Future.wait([first, second]);
+      expect(repo.notifications, isEmpty);
+      expect(repo.error, contains('denied'));
+    },
+  );
 
   test('loading, empty, error and retry; cap at 50', () async {
     expect(repo.loading, isTrue);

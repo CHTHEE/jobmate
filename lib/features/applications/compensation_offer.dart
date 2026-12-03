@@ -11,7 +11,16 @@ const p03CompensationOffersEnabled =
 /// Sanitized versioned MYR terms returned by the P03 Offer RPCs.
 /// Sen values are transported as decimal strings so Web does not lose integer
 /// precision above JavaScript's safe integer range.
-class CompensationOffer {
+abstract interface class CompensationTerms {
+  String get currency;
+  String get salaryPeriod;
+  BigInt? get minimumSen;
+  BigInt? get maximumSen;
+  int get version;
+  DateTime get issuedAt;
+}
+
+class CompensationOffer implements CompensationTerms {
   CompensationOffer.fromJson(Map<String, dynamic> json)
     : offerId = _requiredUuid(json, 'offer_id'),
       applicationId = _requiredUuid(json, 'application_id'),
@@ -56,10 +65,16 @@ class CompensationOffer {
     'is_accepted',
   };
 
-  final String offerId, applicationId, employmentType, salaryPeriod;
-  final String currency, issuerId;
+  final String offerId, applicationId, employmentType, issuerId;
+  @override
+  final String salaryPeriod;
+  @override
+  final String currency;
+  @override
   final int version;
+  @override
   final BigInt? minimumSen, maximumSen;
+  @override
   final DateTime issuedAt;
   final bool paymentBasisSupported, isCurrent, isAccepted;
 
@@ -130,4 +145,43 @@ class CompensationOffer {
     }
     return value;
   }
+}
+
+/// Employer projection contains only the terms and no offer or issuer IDs.
+class EmployerCompensationTerms implements CompensationTerms {
+  EmployerCompensationTerms.fromJson(Map<String, dynamic> json)
+    : currency = CompensationOffer._oneOf(json, 'currency', const {'MYR'}),
+      salaryPeriod = CompensationOffer._oneOf(json, 'salary_period', const {
+        'hourly',
+        'daily',
+      }),
+      minimumSen = CompensationOffer._optionalSen(json, 'salary_min_sen'),
+      maximumSen = CompensationOffer._optionalSen(json, 'salary_max_sen'),
+      version = CompensationOffer._positiveInt(json, 'offer_version'),
+      issuedAt = DateTime.parse(
+        CompensationOffer._requiredText(json, 'issued_at'),
+      ) {
+    if (!const {
+          'currency',
+          'salary_period',
+          'salary_min_sen',
+          'salary_max_sen',
+          'offer_version',
+          'issued_at',
+        }.containsAll(json.keys) ||
+        json.length != 6 ||
+        minimumSen == null && maximumSen == null ||
+        minimumSen != null && maximumSen != null && maximumSen! < minimumSen!) {
+      throw const FormatException('Invalid employer compensation terms.');
+    }
+  }
+
+  @override
+  final String currency, salaryPeriod;
+  @override
+  final BigInt? minimumSen, maximumSen;
+  @override
+  final int version;
+  @override
+  final DateTime issuedAt;
 }

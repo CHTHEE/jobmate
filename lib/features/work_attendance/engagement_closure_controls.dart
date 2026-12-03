@@ -321,133 +321,167 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      if (_message != null)
-        Semantics(
-          liveRegion: true,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              _message!,
-              style: TextStyle(
-                color: _failed ? Theme.of(context).colorScheme.error : null,
-              ),
-            ),
-          ),
-        ),
-      if (_statusLoading)
-        const LoadingProgress(label: 'Loading closure status')
-      else if (_status == null)
-        TextButton.icon(
-          onPressed: _loadStatus,
-          icon: const Icon(Icons.refresh),
-          label: const Text('Refresh engagement status'),
-        )
-      else ...[
-        AttendanceStatusBadge(
-          tone: _status!['closure_status'] == 'closed'
-              ? AttendanceTone.positive
-              : _status!['closure_status'] == 'closure_requested'
-              ? AttendanceTone.pending
-              : AttendanceTone.neutral,
-          label: switch (_status!['closure_status']) {
-            'closed' => 'Engagement status: Closed',
-            'closure_requested' => 'Engagement status: Closure requested',
-            'ineligible' => 'Engagement status: Open',
-            _ => 'Engagement status: Open',
-          },
-        ),
-        if (widget.worker) const SizedBox(height: 8),
-        if (_status!['eligible'] == true &&
-            _status!['closure_status'] != 'closed' &&
-            _status!['closure_status'] != 'closure_requested') ...[
-          const Text(
-            'Eligible for closure',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-          if (widget.shiftSummary != null) Text(widget.shiftSummary!),
-          Text(
-            widget.worker
-                ? 'All shifts meet the closure requirements. You can now request to close this engagement.'
-                : 'All shifts meet the closure requirements. This engagement can be closed after confirmation.',
-          ),
-        ],
-        if (_status!['eligible'] != true &&
-            _status!['closure_status'] != 'closed')
-          const Text('Not yet eligible for closure'),
-        if (_status!['eligibility_reason'] is String &&
-            (_status!['eligibility_reason'] as String).isNotEmpty)
-          Text(
-            !widget.worker &&
-                    _status!['eligibility_reason'] ==
-                        unresolvedEngagementShiftsReason
-                ? 'To close this engagement, each shift must be verified, confirmed absent, or have an audited cancellation.'
-                : '${_status!['eligibility_reason']}',
-          ),
-        if (_status!['response_reason'] is String &&
-            (_status!['response_reason'] as String).isNotEmpty)
-          Text('Company response: ${_status!['response_reason']}'),
-      ],
-      if (!_statusLoading &&
-          _status != null &&
-          _status!['closure_status'] != 'closed' &&
-          _status!['closure_status'] != 'closure_requested' &&
-          (widget.worker || _status!['eligible'] == true)) ...[
-        if (widget.worker) const SizedBox(height: 12),
-        OutlinedButton.icon(
-          style: _status!['eligible'] == true
-              ? OutlinedButton.styleFrom(
-                  backgroundColor: Theme.of(context)
-                      .colorScheme
-                      .primaryContainer,
-                  foregroundColor: Theme.of(context)
-                      .colorScheme
-                      .onPrimaryContainer,
-                )
-              : null,
-          onPressed: _busy
-              ? null
-              : widget.worker && _status!['eligible'] != true
-              ? () => showDialog<void>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('Closure requirements'),
-                    content: Text(
-                      _status!['eligibility_reason'] as String? ?? 'Refresh engagement status to review closure requirements.',
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final content = DefaultTextStyle(
+        style:
+            Theme.of(context).textTheme.bodyMedium ??
+            const TextStyle(fontSize: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (_message != null)
+              Semantics(
+                liveRegion: true,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    _message!,
+                    style: TextStyle(
+                      color: _failed
+                          ? Theme.of(context).colorScheme.error
+                          : null,
                     ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx),
-                        child: const Text('Close'),
-                      ),
-                    ],
                   ),
-                )
-              : _act,
-          icon: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: LoadingIndicator(compact: true),
-                )
-              : Icon(
-                  widget.worker
-                      ? Icons.request_page_outlined
-                      : Icons.task_alt_outlined,
                 ),
-          label: Text(
-            widget.worker
-                ? _status!['eligible'] == true
-                      ? 'Request closure'
-                      : 'View closure requirements'
-                : 'Close Engagement',
-          ),
+              ),
+            if (_statusLoading)
+              const LoadingProgress(label: 'Loading closure status')
+            else if (_status == null)
+              TextButton.icon(
+                onPressed: _loadStatus,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh engagement status'),
+              )
+            else ...[
+              AttendanceStatusBadge(
+                tone: _status!['closure_status'] == 'closed'
+                    ? AttendanceTone.positive
+                    : _status!['closure_status'] == 'closure_requested'
+                    ? AttendanceTone.pending
+                    : AttendanceTone.neutral,
+                label: switch (_status!['closure_status']) {
+                  'closed' => 'Engagement status: Closed',
+                  'closure_requested' => 'Engagement status: Closure requested',
+                  'ineligible' => 'Engagement status: Open',
+                  _ => 'Engagement status: Open',
+                },
+              ),
+              if (widget.worker) const SizedBox(height: 8),
+              if (_status!['closure_status'] == 'open' ||
+                  _status!['closure_status'] == 'ineligible')
+                const Text(
+                  'Verifying a shift completes that shift. The engagement stays open, and the company may schedule more shifts if eligible.',
+                ),
+              if (_status!['closure_status'] == 'closure_requested')
+                Text(
+                  widget.worker
+                      ? 'The company can review your request and will decide whether to close the engagement.'
+                      : 'Review the worker’s request and confirm whether to close the engagement.',
+                ),
+              if (_status!['closure_status'] == 'closed')
+                const Text(
+                  'No new shifts can be scheduled. You can still review past shifts.',
+                ),
+              if (_status!['eligible'] == true &&
+                  _status!['closure_status'] != 'closed' &&
+                  _status!['closure_status'] != 'closure_requested') ...[
+                const Text(
+                  'Eligible for closure',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                if (widget.shiftSummary != null) Text(widget.shiftSummary!),
+                Text(
+                  widget.worker
+                      ? 'All shifts meet the closure requirements. You can now request to close this engagement.'
+                      : 'All shifts meet the closure requirements. You can close this engagement without waiting for a worker request.',
+                ),
+              ],
+              if (_status!['eligible'] != true &&
+                  _status!['closure_status'] != 'closed' &&
+                  _status!['closure_status'] != 'closure_requested' &&
+                  _status!['eligibility_reason'] == null)
+                const Text(
+                  'Refresh engagement status to check the remaining requirements.',
+                ),
+              if (_status!['eligibility_reason'] is String &&
+                  _status!['closure_status'] != 'closure_requested' &&
+                  (_status!['eligibility_reason'] as String).isNotEmpty)
+                Text(
+                  !widget.worker &&
+                          _status!['eligibility_reason'] ==
+                              unresolvedEngagementShiftsReason
+                      ? 'To close this engagement, each shift must be verified, confirmed absent, or have an audited cancellation.'
+                      : '${_status!['eligibility_reason']}',
+                ),
+              if (_status!['response_reason'] is String &&
+                  (_status!['response_reason'] as String).isNotEmpty)
+                Text('Company response: ${_status!['response_reason']}'),
+            ],
+            if (!_statusLoading &&
+                _status != null &&
+                _status!['closure_status'] != 'closed' &&
+                _status!['closure_status'] != 'closure_requested' &&
+                (widget.worker || _status!['eligible'] == true)) ...[
+              if (widget.worker) const SizedBox(height: 12),
+              OutlinedButton.icon(
+                style: _status!['eligible'] == true
+                    ? OutlinedButton.styleFrom(
+                        backgroundColor: Theme.of(context)
+                            .colorScheme
+                            .primaryContainer,
+                        foregroundColor: Theme.of(context)
+                            .colorScheme
+                            .onPrimaryContainer,
+                      )
+                    : null,
+                onPressed: _busy
+                    ? null
+                    : widget.worker && _status!['eligible'] != true
+                    ? () => showDialog<void>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Closure requirements'),
+                          content: Text(
+                            _status!['eligibility_reason'] as String? ?? 'Refresh engagement status to review closure requirements.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Close'),
+                            ),
+                          ],
+                        ),
+                      )
+                    : _act,
+                icon: _busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: LoadingIndicator(compact: true),
+                      )
+                    : Icon(
+                        widget.worker
+                            ? Icons.request_page_outlined
+                            : Icons.task_alt_outlined,
+                      ),
+                label: Text(
+                  widget.worker
+                      ? _status!['eligible'] == true
+                            ? 'Request closure'
+                            : 'View closure requirements'
+                      : 'Close Engagement',
+                ),
+              ),
+            ],
+            if (_busy) const LoadingProgress(label: 'Updating work status'),
+          ],
         ),
-      ],
-      if (_busy) const LoadingProgress(label: 'Updating work status'),
-    ],
+      );
+      return constraints.hasBoundedHeight
+          ? SingleChildScrollView(child: content)
+          : content;
+    },
   );
 }
 

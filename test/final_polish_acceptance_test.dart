@@ -264,6 +264,17 @@ class _Disputes implements DisputeGateway {
   }) async => [row];
 
   @override
+  Future<List<Map<String, dynamic>>> adminQueue({
+    required bool grouped,
+    required String? search,
+    required String? category,
+    required String? status,
+    required AdminDisputeSort sort,
+    required int limit,
+    required int offset,
+  }) => list(true, limit: limit, offset: offset);
+
+  @override
   Future<Map<String, dynamic>> details(String id, bool admin) async => row;
 
   @override
@@ -645,6 +656,9 @@ void main() {
             scrollable: detailScroll,
           );
           expect(find.text(caseEvidence), findsOneWidget);
+        }
+        if (screen == 'disputes') {
+          expect(find.text('View dispute'), findsOneWidget);
         }
         expect(find.text(label), findsWidgets);
         expect(tester.takeException(), isNull);

@@ -14,6 +14,7 @@ class DisputeContextAction extends StatelessWidget {
     this.enabled = true,
     this.gateway,
     this.onSubmitted,
+    this.additionalAction,
   });
 
   final DisputeSubmissionContext contextData;
@@ -21,6 +22,7 @@ class DisputeContextAction extends StatelessWidget {
   final bool enabled;
   final DisputeGateway? gateway;
   final Future<void> Function()? onSubmitted;
+  final PopupMenuItem<String>? additionalAction;
 
   Future<void> _report(BuildContext context) async {
     final activeGateway =
@@ -54,9 +56,11 @@ class DisputeContextAction extends StatelessWidget {
   Widget build(BuildContext context) => PopupMenuButton<String>(
     tooltip: 'More actions',
     enabled: enabled,
-    onSelected: (_) => _report(context),
-    itemBuilder: (_) => const [
-      PopupMenuItem(
+    onSelected: (value) {
+      if (value == 'report') _report(context);
+    },
+    itemBuilder: (_) => [
+      const PopupMenuItem(
         value: 'report',
         child: ListTile(
           contentPadding: EdgeInsets.zero,
@@ -64,6 +68,7 @@ class DisputeContextAction extends StatelessWidget {
           title: Text('Report a dispute'),
         ),
       ),
+      ?additionalAction,
     ],
   );
 }

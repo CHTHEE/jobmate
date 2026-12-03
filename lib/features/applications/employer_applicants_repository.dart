@@ -51,12 +51,40 @@ class EmployerPostingContext {
   final List<Map<String, dynamic>> jobs;
 }
 
+class EmployerOfferSnapshot {
+  EmployerOfferSnapshot.fromJson(Map<String, dynamic> row)
+    : status = MyApplicationStatus.values.firstWhere(
+        (status) => status.name == row['response_status'],
+        orElse: () =>
+            throw const FormatException('Invalid offer response status.'),
+      ),
+      terms = switch (row['compensation']) {
+        null => null,
+        final Map<String, dynamic> terms => EmployerCompensationTerms.fromJson(
+          terms,
+        ),
+        _ => throw const FormatException(
+          'Invalid employer compensation terms.',
+        ),
+      } {
+    if (row.length != 2 ||
+        !row.containsKey('compensation') ||
+        terms != null && status != MyApplicationStatus.offered) {
+      throw const FormatException('Invalid employer offer snapshot.');
+    }
+  }
+
+  final MyApplicationStatus status;
+  final EmployerCompensationTerms? terms;
+}
+
 abstract class EmployerApplicantsSource {
   String? get userId;
   Stream<String?> get accountChanges;
   Future<EmployerPostingContext> loadJobs();
   Future<List<Map<String, dynamic>>> applicants(String jobId);
   Future<FunctionResponse> viewResume(String applicationId);
+  Future<EmployerOfferSnapshot> viewOffer(String applicationId);
   Future<void> updateStatus(
     String applicationId,
     MyApplicationStatus status,
@@ -76,6 +104,18 @@ class SupabaseEmployerApplicantsSource implements EmployerApplicantsSource {
   final JobPostingsRepository jobs;
   ApplicantUnseenController get applicantUnseen =>
       ApplicantUnseenController.session(client);
+  @override
+  Future<EmployerOfferSnapshot> viewOffer(String applicationId) async {
+    final response = await client.rpc(
+      'get_employer_application_compensation_offer_v1',
+      params: {'p_application_id': applicationId},
+    );
+    if (response is! Map<String, dynamic>) {
+      throw const FormatException('Invalid employer offer snapshot.');
+    }
+    return EmployerOfferSnapshot.fromJson(response);
+  }
+
   @override
   Future<FunctionResponse> viewResume(String applicationId) =>
       client.functions.invoke(
@@ -186,6 +226,8 @@ class EmployerApplicantsRepository extends ChangeNotifier {
   String? _actor;
   int _generation = 0;
   bool _disposed = false;
+  Object _sessionToken = Object();
+  Object get sessionToken => _sessionToken;
   bool loading = true;
   bool updating = false;
   bool get active =>
@@ -206,6 +248,35 @@ class EmployerApplicantsRepository extends ChangeNotifier {
       context?.jobs.where((j) => j['job_id'] == jobId).firstOrNull;
   List<JobApplicant> get applicants =>
       source.userId == _actor ? List.unmodifiable(_rows) : const [];
+
+  Future<EmployerOfferSnapshot?> viewOffer(JobApplicant applicant) async {
+    final actor = _actor;
+    final session = sessionToken;
+    final companyId = context?.access.company?['company_id'];
+    bool current() =>
+        active &&
+        source.userId == actor &&
+        identical(session, sessionToken) &&
+        companyId is String &&
+        context?.access.allowed == true &&
+        context?.access.company?['company_id'] == companyId &&
+        job?['company_id'] == companyId &&
+        applicants.any((row) => row.id == applicant.id);
+    if (!current() || applicant.status != MyApplicationStatus.offered) {
+      throw StateError('Offer access changed.');
+    }
+    if (!compensationOffersEnabled) return null;
+    try {
+      final offer = await source.viewOffer(applicant.id);
+      if (!current()) throw StateError('Offer access changed.');
+      return offer;
+    } on PostgrestException catch (error) {
+      if (!current()) throw StateError('Offer access changed.');
+      if (error.code == 'PGRST202') return null;
+      rethrow;
+    }
+  }
+
   List<JobApplicant> search({
     String query = '',
     String status = '',
@@ -236,6 +307,7 @@ class EmployerApplicantsRepository extends ChangeNotifier {
       !_disposed && generation == _generation && source.userId == actor;
   void _reset() {
     ++_generation;
+    _sessionToken = Object();
     _pendingLoad = null;
     _actor = source.userId;
     _context = null;
@@ -303,6 +375,7 @@ class EmployerApplicantsRepository extends ChangeNotifier {
       }
       _context = context;
       if (companyChanged) {
+        _sessionToken = Object();
         _rows = [];
         _displayScope = null;
         if (quietly) notifyListeners();
@@ -328,6 +401,7 @@ class EmployerApplicantsRepository extends ChangeNotifier {
       final accessLost =
           failure is StateError || workspaceAccessDenied(failure);
       if (!quietly || _rows.isEmpty || accessLost) {
+        _sessionToken = Object();
         _context = null;
         _rows = [];
         _displayScope = null;
@@ -400,6 +474,9 @@ class EmployerApplicantsRepository extends ChangeNotifier {
       throw StateError('Keep the note within 2,000 characters.');
     }
     if (next == MyApplicationStatus.offered) {
+      if (applicant.status == MyApplicationStatus.offered) {
+        throw StateError('Use versioned Offer issuance to revise an Offer.');
+      }
       final selectedJob = job;
       if (selectedJob == null || !hasPaymentTermsMetadata(selectedJob)) {
         throw StateError('Refresh the Job terms before issuing an Offer.');

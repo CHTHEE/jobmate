@@ -62,8 +62,10 @@ void main() {
       source.hold = pending;
       final first = ui.refreshThread();
       final second = ui.refreshThread();
+      await Future<void>.delayed(Duration.zero);
       expect(source.reads, previousReads + 1);
       expect(ui.messages, hasLength(2));
+      source.hold = null;
       pending.complete(source.inbox);
       await Future.wait([first, second]);
       expect(source.reads, previousReads + 2);

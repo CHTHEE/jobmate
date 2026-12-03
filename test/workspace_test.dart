@@ -24,6 +24,7 @@ import 'package:jobmate/shared/navigation/app_routes.dart';
 import 'package:jobmate/shared/navigation/workspace_destinations.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
 import 'package:jobmate/shared/widgets/app_workspace.dart';
+import 'package:jobmate/shared/widgets/workspace_account_menu.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'support/workspace_navigation_test_helper.dart';
@@ -521,6 +522,66 @@ void main() {
   }
 
   for (final role in ['job_seeker', 'employer', 'administrator']) {
+    for (final brightness in Brightness.values) {
+      testWidgets('$role popup icons contrast with the $brightness surface', (
+        tester,
+      ) async {
+        final scheme = ColorScheme.fromSeed(
+          seedColor: JobMateTheme.primary,
+          brightness: brightness,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(colorScheme: scheme).copyWith(
+              popupMenuTheme: PopupMenuThemeData(
+                color: scheme.surface,
+                surfaceTintColor: Colors.transparent,
+              ),
+            ),
+            home: Scaffold(
+              appBar: AppBar(
+                backgroundColor: JobMateTheme.navigation,
+                foregroundColor: JobMateTheme.onNavigation,
+                actions: [
+                  WorkspaceAccountMenu(
+                    role: role,
+                    onNavigate: (_) {},
+                    darkChrome: true,
+                    loadProfile: false,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.byTooltip('Account menu'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byIcon(Icons.stars_outlined),
+          role == 'employer' ? findsOneWidget : findsNothing,
+        );
+        for (final iconData in [
+          Icons.person_outline,
+          if (role == 'employer') Icons.stars_outlined,
+          Icons.logout,
+        ]) {
+          final icon = find.byIcon(iconData);
+          final foreground =
+              tester.widget<Icon>(icon).color ??
+              IconTheme.of(tester.element(icon)).color!;
+          final luminances = [
+            foreground.computeLuminance(),
+            scheme.surface.computeLuminance(),
+          ]..sort();
+          expect(
+            (luminances.last + .05) / (luminances.first + .05),
+            greaterThanOrEqualTo(3),
+          );
+        }
+      });
+    }
+
     for (final width in [320.0, 1440.0]) {
       testWidgets('$role account menu routes correctly at $width', (
         tester,

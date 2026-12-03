@@ -51,6 +51,8 @@ app.*.map.json
 .env
 .env.*
 !.env.example
+employer_offer_hosted_functions.csv
+employer_offer_hosted_schema.csv
 
 #Temporary local working files
 /tmp/
@@ -71,6 +73,8 @@ supabase/.temp/
 !/supabase/diagnostics/workforce_group_chat_followup_preflight.sql
 !/supabase/diagnostics/workforce_group_chat_followup_postflight.sql
 !/supabase/diagnostics/workforce_group_chat_release_diagnostics.sql
+!/supabase/diagnostics/employer_offer_snapshot_preflight.sql
+!/supabase/diagnostics/employer_offer_snapshot_postflight.sql
 /supabase/patches/*
 !/supabase/patches/people_profile_visibility_v1_candidate.sql
 !/supabase/patches/people_profile_owner_completed_jobs_v1_candidate.sql

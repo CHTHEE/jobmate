@@ -11,6 +11,7 @@ import 'package:jobmate/features/work_attendance/work_attendance_routes.dart';
 import 'package:jobmate/features/work_attendance/work_evidence_pages.dart';
 import 'package:jobmate/features/work_attendance/work_shift_ui.dart';
 import 'package:jobmate/shared/navigation/app_routes.dart';
+import 'package:jobmate/shared/widgets/responsive_layout.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'work_attendance_repository_test.dart'
@@ -165,9 +166,11 @@ void main() {
     Rect bounds(int i) => tester.getRect(find.byKey(ValueKey(uid(i))));
     final first = bounds(1);
     final fourth = bounds(4);
-    expect(bounds(3).top, first.top);
+    expect(bounds(2).top, first.top);
+    expect(bounds(3).top, greaterThan(first.top));
     expect(fourth.top, greaterThan(first.top));
-    expect(fourth.left, first.left);
+    expect(bounds(3).left, first.left);
+    expect(fourth.left, bounds(2).left);
     expect(fourth.width, first.width);
 
     await tester.tap(find.byKey(const ValueKey('workspace-filters-toggle')));
@@ -260,12 +263,67 @@ void main() {
     ];
     await repository.loadWorkerAssignments();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Hide application shifts'));
-    await tester.pumpAndSettle();
+    await tap(tester, 'Hide application shifts');
     final button = find.widgetWithText(FilledButton, 'Check in');
+    expect(button, findsNothing);
+    expect(find.text('Next action: Check in'), findsOneWidget);
+    await repository.loadWorkerAssignments();
+    await tester.pumpAndSettle();
+    expect(button, findsNothing);
+    expect(find.text('Show application shifts'), findsOneWidget);
+    await expand(tester);
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
     expect(source.checkIns, 0);
   });
+
+  testWidgets(
+    'a single ready shift uses its group width without stretching actions',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 950);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      source.workerRead = () async => [
+        assignment()..['attendance_as_of'] = '2026-11-05T00:30:00Z',
+      ];
+      await showPage(tester);
+      await tester.pumpAndSettle();
+      final card = find.byKey(const ValueKey('worker-shift-$id'));
+      final action = find.widgetWithText(FilledButton, 'Check in');
+      final grid = find.ancestor(
+        of: card,
+        matching: find.byType(ResponsiveGrid),
+      );
+
+      expect(card, findsNothing);
+      expect(find.text('Next action: Check in'), findsOneWidget);
+      await expand(tester);
+      expect(card, findsOneWidget);
+      expect(find.text('Ready for Check-in'), findsOneWidget);
+      expect(tester.getSize(card).width, tester.getSize(grid).width);
+      expect(
+        tester.getSize(action).width,
+        lessThan(tester.getSize(card).width / 2),
+      );
+
+      tester.view.physicalSize = const Size(320, 950);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(card).width, tester.getSize(grid).width);
+      expect(
+        tester.getSize(action).width,
+        closeTo(tester.getSize(card).width - 32, 1),
+      );
+      await tap(tester, 'Hide application shifts');
+      expect(card, findsNothing);
+      expect(find.text('Next action: Check in'), findsOneWidget);
+      await expand(tester);
+      source.switchAccount(other);
+      await tester.pumpAndSettle();
+      expect(card, findsNothing);
+      expect(find.text('Show application shifts'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('cancelled shift retains recorded attendance and detail access', (
     tester,
@@ -360,7 +418,10 @@ void main() {
       expect(find.text('Engagement status: Open'), findsNothing);
       await tap(tester, engagementTitle);
       expect(find.text('Engagement status: Open'), findsOneWidget);
-      expect(find.text('Not yet eligible for closure'), findsOneWidget);
+      expect(
+        find.textContaining('Verifying a shift completes that shift.'),
+        findsOneWidget,
+      );
       final reason = find.text(unresolvedEngagementShiftsReason);
       final requirements = find.widgetWithText(
         OutlinedButton,
@@ -563,6 +624,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await expand(tester);
       await tap(find.text('Check in'));
       await tap(find.text('Continue without GPS'));
       await tap(find.text('Check out'));
@@ -821,6 +883,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await expand(tester);
       expect(find.text('Verification: More evidence required'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.drag(

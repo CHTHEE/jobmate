@@ -979,15 +979,23 @@ void main() {
         expect(find.text('User management'), findsOneWidget);
         expect(find.text('Loading accounts'), findsOneWidget);
         expect(reads('list_user_accounts_page_v1'), 1);
-        router.go(AppRoutes.home);
-        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          router.go(AppRoutes.home);
+          // Let the native Functions client complete the new Dashboard read.
+          for (var i = 0; i < 50; i++) {
+            await tester.pumpAndSettle();
+            if (find.text('12').evaluate().isNotEmpty) return;
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+        expect(find.text('12'), findsOneWidget);
         expect(find.text('Loading accounts'), findsNothing);
         pendingDirectory.complete();
         await tester.pumpAndSettle();
         router.go(AppRoutes.adminUsers);
         await tester.pumpAndSettle();
         expect(find.text('Loading accounts'), findsNothing);
-        expect(reads('list_user_accounts_page_v1'), 1);
+        expect(reads('list_user_accounts_page_v1'), 2);
         expect(reads('list_admin_company_directory_v2'), 0);
 
         router.go(AppRoutes.adminCompanies);
@@ -1002,7 +1010,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 200));
         expect(find.text('View company details'), findsOneWidget);
-        expect(reads('list_admin_company_directory_v2'), 1);
+        expect(reads('list_admin_company_directory_v2'), 2);
         expect(reads('get_admin_company_directory_details'), 2);
         pendingCompanyDetails.complete();
         await tester.pumpAndSettle();

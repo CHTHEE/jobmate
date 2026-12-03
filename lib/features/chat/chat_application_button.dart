@@ -14,6 +14,7 @@ class ChatApplicationButton extends StatefulWidget {
     this.enabled = true,
     this.filled = false,
     this.fullWidth = false,
+    this.compact = false,
     this.icon = Icons.chat_bubble_outline,
     this.createRepository,
     this.navigate,
@@ -21,6 +22,7 @@ class ChatApplicationButton extends StatefulWidget {
   final String applicationId;
   final bool employer, enabled;
   final bool filled, fullWidth;
+  final bool compact;
   final IconData icon;
   final ChatRepository Function()? createRepository;
 
@@ -75,14 +77,21 @@ class _ChatApplicationButtonState extends State<ChatApplicationButton> {
   Widget build(BuildContext context) {
     final onPressed = widget.enabled && !_busy ? _open : null;
     final icon = Icon(widget.icon);
-    final label = Text(
+    final description = widget.employer
+        ? 'Message Applicant'
+        : 'Message Employer';
+    final text = Text(
       _busy
           ? 'Opening conversation…'
-          : widget.employer
-          ? 'Message Applicant'
-          : 'Message Employer',
+          : widget.compact
+          ? 'Message'
+          : description,
+      semanticsLabel: widget.compact && !_busy ? description : null,
       textAlign: TextAlign.center,
     );
+    final label = widget.compact && !_busy
+        ? Tooltip(message: description, excludeFromSemantics: true, child: text)
+        : text;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: widget.fullWidth

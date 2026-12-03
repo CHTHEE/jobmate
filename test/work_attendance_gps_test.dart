@@ -329,6 +329,10 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+          final show = find.text('Show application shifts');
+          await tester.ensureVisible(show);
+          await tester.tap(show);
+          await tester.pumpAndSettle();
           await tester.ensureVisible(
             find.text(checkingIn ? 'Check in' : 'Check out'),
           );
@@ -390,6 +394,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(result, isNull);
       expect(find.text('Retry GPS'), findsOneWidget);
+      expect(find.textContaining('Latitude:'), findsNothing);
+      if (status == 'granted') {
+        await tester.tap(find.text('Location details'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Latitude:'), findsOneWidget);
+        await tester.tap(find.text('Location details'));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(
         find.widgetWithText(
           FilledButton,

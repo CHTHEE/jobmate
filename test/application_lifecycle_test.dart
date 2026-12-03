@@ -241,15 +241,19 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(find.text(status.label), findsWidgets);
-          final explanation = status == MyApplicationStatus.hired
-              ? find.textContaining(
-                  'Withdrawal and offer decline are no longer available.',
-                )
-              : find.text(status.lifecycleExplanation!);
+          final explanation = switch (status) {
+            MyApplicationStatus.hired => find.textContaining(
+              'Withdrawal and offer decline are no longer available.',
+            ),
+            MyApplicationStatus.offered => find.textContaining(
+              "You've received a job offer!",
+            ),
+            _ => find.text(status.lifecycleExplanation!),
+          };
           expect(explanation, employerView ? findsNothing : findsOneWidget);
           if (!employerView && status == MyApplicationStatus.hired) {
             expect(
-              find.textContaining('Ending a hired arrangement'),
+              find.textContaining('request engagement closure when eligible'),
               findsOneWidget,
             );
           }

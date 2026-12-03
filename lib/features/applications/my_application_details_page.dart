@@ -43,6 +43,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
   bool confirming = false;
   bool checkingPaymentSetup = false;
   Timer? _refreshTimer;
+  static const _refreshInterval = Duration(seconds: 15);
 
   Future<void> respond(
     MyJobApplication application,
@@ -57,6 +58,10 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     final current = repo;
     final version = current.sessionVersion;
     final offer = current.compensationOffer;
+    bool offerStillMatches() =>
+        action != ApplicationResponseAction.acceptOffer ||
+        current.canAcceptOffer && identical(current.compensationOffer, offer);
+
     final reminder =
         action == ApplicationResponseAction.acceptOffer &&
             offer != null &&
@@ -74,13 +79,13 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
               }
         : null;
     bool offerIsCurrent() =>
+        mounted &&
+        ModalRoute.isCurrentOf(context) != false &&
         identical(repo, current) &&
         current.currentSession(version) &&
         current.application?.id == application.id &&
         current.application?.status == application.status &&
-        current.canAcceptOffer &&
-        current.compensationOffer?.offerId == offer?.offerId &&
-        current.compensationOffer?.version == offer?.version;
+        offerStillMatches();
 
     setState(() {
       confirming = true;
@@ -117,9 +122,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
               current.application?.id == application.id &&
               current.application?.status == application.status &&
               action.allowed(application.status) &&
-              (action != ApplicationResponseAction.acceptOffer ||
-                  current.canAcceptOffer &&
-                      (reminder == null || offerIsCurrent())) &&
+              offerStillMatches() &&
               !current.responding &&
               !current.loading;
           return AlertDialog(
@@ -141,7 +144,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
                             p03CompensationOffersEnabled &&
                             current.compensationOffer != null) ...[
                           Text(
-                            'Offer version ${current.compensationOffer!.version}: ${current.compensationOffer!.salaryRange}',
+                            'Issued compensation: ${current.compensationOffer!.salaryRange}',
                           ),
                           const SizedBox(height: 8),
                         ],
@@ -169,8 +172,8 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     setState(() => confirming = false);
     if (confirmed != true ||
         !identical(repo, current) ||
-        (reminder != null && !offerIsCurrent()) ||
-        !current.currentSession(version)) {
+        !current.currentSession(version) ||
+        !offerStillMatches()) {
       return;
     }
     try {
@@ -203,21 +206,37 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     initialize();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted &&
-          ModalRoute.isCurrentOf(context) != false &&
-          !confirming &&
-          !repo.loading &&
-          !repo.responding) {
-        unawaited(repo.load(quietly: true));
-      }
-    });
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle == null || lifecycle == AppLifecycleState.resumed) {
+      _startPolling();
+    }
+  }
+
+  void _startPolling() {
+    _refreshTimer ??= Timer.periodic(
+      _refreshInterval,
+      (_) => _refreshVisible(),
+    );
+  }
+
+  void _refreshVisible() {
+    if (mounted &&
+        ModalRoute.isCurrentOf(context) != false &&
+        !confirming &&
+        !repo.responding &&
+        repo.application != null) {
+      unawaited(repo.load(quietly: true));
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !confirming && !repo.responding) {
-      unawaited(repo.load(quietly: true));
+    if (state == AppLifecycleState.resumed) {
+      _startPolling();
+      _refreshVisible();
+    } else {
+      _refreshTimer?.cancel();
+      _refreshTimer = null;
     }
   }
 
@@ -245,7 +264,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
       return;
     }
     await context.push<void>(path, extra: extra);
-    if (mounted) await repo.load();
+    if (mounted) await repo.load(quietly: true);
   }
 
   @override
@@ -350,7 +369,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
           const SizedBox(height: 16),
           HiringMembershipPanel(
             key: ValueKey(
-              '${repo.sessionVersion}:${repo.applicationReadVersion}:${application.id}',
+              '${repo.sessionVersion}:${repo.membershipReadVersion}:${application.id}',
             ),
             source: widget.source as HiringMembershipStatusSource,
             applicationId: application.id,
@@ -394,9 +413,12 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: DisputeContextAction(
+            MyApplicationIdentity(
+              application: application,
+              titleStyle: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+              trailing: DisputeContextAction(
                 role: 'job_seeker',
                 enabled: !repo.responding && !confirming,
                 contextData: DisputeSubmissionContext(
@@ -408,12 +430,6 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
                       'Application status: ${application.status.label}',
                 ),
                 onSubmitted: () => repo.load(quietly: true),
-              ),
-            ),
-            MyApplicationIdentity(
-              application: application,
-              titleStyle: theme.textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 16),
@@ -466,7 +482,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
       key: ValueKey('chat:${application.id}'),
       applicationId: application.id,
       enabled: !repo.responding && !confirming,
-      fullWidth: hired,
+      fullWidth: true,
       filled: hired,
       icon: LucideIcons.messageCircle,
     );
@@ -483,70 +499,102 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
         ? null
         : () => respond(application, action);
 
-    return WorkspaceCard(
-      title: 'Application actions',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (repo.responding) ...[
-            const LoadingProgress(label: 'Updating application'),
-            const Text('Updating application…'),
-          ],
-          if (checkingPaymentSetup)
-            const LoadingProgress(label: 'Checking payment setup'),
-          if (offerNotice != null) ...[
-            Text(offerNotice),
-            const SizedBox(height: 12),
-          ],
-          if (actions.any(
-            (action) => action != ApplicationResponseAction.withdraw,
-          )) ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final action in actions)
-                  if (action == ApplicationResponseAction.acceptOffer)
-                    FilledButton(
-                      onPressed: onResponse(action),
-                      child: Text(action.label),
-                    )
-                  else if (action == ApplicationResponseAction.declineOffer)
-                    OutlinedButton(
-                      onPressed: onResponse(action),
-                      child: Text(action.label),
-                    ),
+    final buttonStyle = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
+      iconSize: const WidgetStatePropertyAll(18),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 12),
+      ),
+    );
+    return FilledButtonTheme(
+      data: FilledButtonThemeData(
+        style:
+            FilledButtonTheme.of(context).style?.merge(buttonStyle) ??
+            buttonStyle,
+      ),
+      child: OutlinedButtonTheme(
+        data: OutlinedButtonThemeData(
+          style:
+              OutlinedButtonTheme.of(context).style?.merge(buttonStyle) ??
+              buttonStyle,
+        ),
+        child: WorkspaceCard(
+          title: 'Application actions',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (repo.responding) ...[
+                const LoadingProgress(label: 'Updating application'),
+                const Text('Updating application…'),
               ],
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (hired) ...[
-            message,
-            const SizedBox(height: 8),
-            viewJob,
-            const SizedBox(height: 12),
-            Text(
-              'Ending a hired arrangement is currently unavailable.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ] else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                viewJob,
+              if (checkingPaymentSetup)
+                const LoadingProgress(label: 'Checking payment setup'),
+              if (offerNotice != null) ...[
+                Text(offerNotice),
+                const SizedBox(height: 12),
+              ],
+              if (hired) ...[
                 message,
-                if (actions.contains(ApplicationResponseAction.withdraw))
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      foregroundColor: Theme.of(context).colorScheme.error,
+                const SizedBox(height: 8),
+                viewJob,
+                const SizedBox(height: 12),
+                Text(
+                  'Open My Work Shifts to review your shifts or request engagement closure when eligible.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ] else
+                ResponsiveGrid(
+                  minItemWidth: 172,
+                  maxColumns: 2,
+                  spacing: 8,
+                  equalRowHeight: true,
+                  children: [
+                    if (application.status == MyApplicationStatus.offered) ...[
+                      FilledButton.icon(
+                        onPressed: onResponse(
+                          ApplicationResponseAction.acceptOffer,
+                        ),
+                        icon: const Icon(LucideIcons.check, size: 18),
+                        label: const Text('Accept Offer'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: onResponse(
+                          ApplicationResponseAction.declineOffer,
+                        ),
+                        icon: const Icon(LucideIcons.x, size: 18),
+                        label: const Text('Decline Offer'),
+                      ),
+                    ],
+                    viewJob,
+                    message,
+                  ],
+                ),
+              if (actions.contains(ApplicationResponseAction.withdraw)) ...[
+                const SizedBox(height: 8),
+                const Divider(),
+                if (application.status == MyApplicationStatus.offered)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Decline the offer or withdraw your application entirely.',
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    onPressed: onResponse(ApplicationResponseAction.withdraw),
-                    child: Text(ApplicationResponseAction.withdraw.label),
                   ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  onPressed: onResponse(ApplicationResponseAction.withdraw),
+                  icon: const Icon(LucideIcons.circleX, size: 18),
+                  label: Text(ApplicationResponseAction.withdraw.label),
+                ),
               ],
-            ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -600,12 +648,13 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
                     ),
                     const SizedBox(height: 4),
                   ],
-                  Text(
-                    hired
-                        ? 'Manage any assigned shifts and attendance records in My Work. Withdrawal and offer decline are no longer available.'
-                        : status.lifecycleExplanation ??
-                              applicationStatusDescription(status),
-                  ),
+                  Text(switch (status) {
+                    MyApplicationStatus.hired => 'Manage any assigned shifts and attendance records in My Work. Withdrawal and offer decline are no longer available.',
+                    MyApplicationStatus.offered => "You've received a job offer! Review the offer below and choose whether to accept or decline.",
+                    _ =>
+                      status.lifecycleExplanation ??
+                          applicationStatusDescription(status),
+                  }),
                 ],
               ),
             ),
@@ -647,59 +696,18 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
     return 'This legacy offer has no recorded compensation terms for Payment Handling.';
   }
 
-  Widget _compensationOfferCard(BuildContext context) {
-    final offer = repo.compensationOffer;
-    return WorkspaceCard(
-      title: 'Compensation offer',
-      leading: const ApplicationIconTile(LucideIcons.wallet),
-      child: offer == null
-          ? const LoadingProgress(label: 'Loading compensation offer')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: JobMateTheme.teal50,
-                    borderRadius: BorderRadius.circular(
-                      JobMateTheme.controlRadius,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          applicationOfferAmount(offer),
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: JobMateTheme.teal800,
-                              ),
-                        ),
-                        Text(applicationOfferPeriod(offer.salaryPeriod)),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _metadata(context, 'Offer version', 'Version ${offer.version}'),
-                const SizedBox(height: 8),
-                _metadata(
-                  context,
-                  'Issued on',
-                  applicationDateTime(context, offer.issuedAt),
-                ),
-                if (repo.source is! ExactVersionCompensationOfferSource) ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Acceptance is unavailable while the separate hiring-membership workflow is active.',
-                  ),
-                ],
-              ],
-            ),
-    );
-  }
+  Widget _compensationOfferCard(BuildContext context) =>
+      ApplicationCompensationCard(
+        title: repo.application?.status == MyApplicationStatus.hired
+            ? 'Accepted compensation'
+            : 'Compensation offer',
+        terms: repo.compensationOffer,
+        note: repo.source is ExactVersionCompensationOfferSource
+            ? null
+            : const Text(
+                'Acceptance is unavailable while the separate hiring-membership workflow is active.',
+              ),
+      );
 
   Widget _timeline(BuildContext context) {
     final events = repo.events;
@@ -717,7 +725,7 @@ class _MyApplicationDetailsPageState extends State<MyApplicationDetailsPage>
           ? ModuleState(
               title: 'Unable to load status history',
               message: repo.historyError!,
-              action: repo.loadHistory,
+              action: () => repo.load(quietly: true),
               actionLabel: 'Retry history',
             )
           : events.isEmpty

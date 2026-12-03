@@ -199,7 +199,10 @@ void main() {
       expect(find.text('Add shift'), findsOneWidget);
       expect(find.text('Close Engagement'), findsNothing);
       await tap(tester, find.text('Show application shifts'));
-      expect(find.text('Not yet eligible for closure'), findsOneWidget);
+      expect(
+        find.textContaining('Verifying a shift completes that shift.'),
+        findsOneWidget,
+      );
       expect(
         find.text(
           'To close this engagement, each shift must be verified, confirmed absent, or have an audited cancellation.',

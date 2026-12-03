@@ -100,7 +100,6 @@ class AuthLayout extends StatelessWidget {
                                     const Expanded(child: AuthWordmark()),
                                   ],
                                 ),
-                                
                               ],
                             )
                           else

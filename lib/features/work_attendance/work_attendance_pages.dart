@@ -105,26 +105,32 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
           builder: (dialogContext) => ListenableBuilder(
             listenable: repository,
             builder: (_, _) => AlertDialog(
+              constraints: const BoxConstraints(maxWidth: 460),
+              icon: const Icon(Icons.logout),
               title: const Text('Confirm Check-Out?'),
-              content: const Text(
-                'Once you check out, you cannot check in again for this shift. Are you sure you want to continue?',
+              scrollable: true,
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    row.jobTitle,
+                    style: Theme.of(dialogContext).textTheme.titleMedium,
+                  ),
+                  Text(row.workplaceLocation),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Once you check out, you cannot check in again for this shift.',
+                  ),
+                ],
               ),
               actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Theme.of(dialogContext).colorScheme.error,
-                    foregroundColor: Theme.of(dialogContext)
-                        .colorScheme
-                        .onError,
-                  ),
-                  onPressed: repository.currentSession(generation)
+                AttendanceDialogActions(
+                  onCancel: () => Navigator.pop(dialogContext, false),
+                  onConfirm: repository.currentSession(generation)
                       ? () => Navigator.pop(dialogContext, true)
                       : null,
-                  child: const Text('Confirm Check-Out'),
+                  confirmLabel: 'Confirm Check-Out',
                 ),
               ],
             ),
@@ -143,6 +149,7 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
           listenable: repository,
           builder: (context, _) => WorkAttendanceLocationDialog(
             jobTitle: row.jobTitle,
+            workplace: row.workplaceLocation,
             checkingIn: checkingIn,
             captureLocation: widget.captureLocation,
             canContinue: () =>
@@ -300,7 +307,18 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
   }
 
   Widget _upcomingShiftSummary(List<WorkerWorkAssignment> shifts) {
-    final next = nextUpcomingShift(shifts.where(_matches));
+    final visible = shifts.where(_matches);
+    final actionable = visible.where(_workerActionable).firstOrNull;
+    if (actionable != null) {
+      return Text(
+        _showsClockAction(actionable) && _clockActionAvailable(actionable)
+            ? actionable.checkInAt == null
+                  ? 'Next action: Check in'
+                  : 'Next action: Check out'
+            : 'Next action: Review shift evidence',
+      );
+    }
+    final next = nextUpcomingShift(visible);
     if (next != null) return UpcomingShiftPreview(shift: next);
     return Text(
       shifts.where(_matches).any((row) => row.attendanceAsOf == null)
@@ -351,7 +369,8 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
             ? 'Loading assignments'
             : null,
         child: WorkspaceContent(
-          maxWidth: double.infinity,
+          maxWidth: 1120,
+          centered: true,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -462,6 +481,14 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
                               setState(() => _period = entry.key),
                         ),
                   ],
+                ),
+              if (!widget.history && _period != 'all')
+                Text(
+                  'Showing ${switch (_period) {
+                    'upcoming' => 'upcoming shifts',
+                    'current' => 'current shifts',
+                    _ => 'expired shifts',
+                  }}',
                 ),
               const SizedBox(height: 8),
               if (widget.history &&
@@ -725,34 +752,25 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
                                   ),
                                 ],
                               ),
-                            if (!_applicationExpanded(
-                                  shifts.first.applicationId,
-                                ) &&
-                                !widget.history &&
-                                shifts.where(_matches).any(_workerActionable))
-                              const Text(
-                                'Shifts needing action remain visible below.',
-                              ),
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: ResponsiveGrid(
-                                minItemWidth: 375,
-                                maxColumns:
-                                    widget.history &&
-                                        shifts.where(_matches).length == 1
-                                    ? 1
-                                    : 3,
-                                equalRowHeight: true,
-                                reserveEmptyColumns: true,
-                                children: [
-                                  for (final assignment in shifts.where(
-                                    _matches,
-                                  ))
-                                    if (_applicationExpanded(
-                                          shifts.first.applicationId,
-                                        ) ||
-                                        (!widget.history &&
-                                            _workerActionable(assignment)))
+                            if (_applicationExpanded(
+                              shifts.first.applicationId,
+                            ))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: ResponsiveGrid(
+                                  minItemWidth: 375,
+                                  maxColumns:
+                                      shifts.length == 1 ||
+                                          widget.history &&
+                                              shifts.where(_matches).length == 1
+                                      ? 1
+                                      : 2,
+                                  equalRowHeight: true,
+                                  reserveEmptyColumns: true,
+                                  children: [
+                                    for (final assignment in shifts.where(
+                                      _matches,
+                                    ))
                                       if (widget.history)
                                         _HistoryAssignmentCard(assignment)
                                       else
@@ -778,9 +796,9 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
                                           },
                                           disputeGateway: widget.disputeGateway,
                                         ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),
@@ -998,47 +1016,56 @@ class _AssignmentCard extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (showClock) ...[
-                    FilledButton(
-                      style: row.assignmentStatus == WorkAssignmentStatus.active
-                          ? FilledButton.styleFrom(
-                              backgroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .error,
-                              foregroundColor: Theme.of(context)
-                                  .colorScheme
-                                  .onError,
-                            )
-                          : null,
-                      onPressed: enabled
-                          ? () => onClock(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showClock) ...[
+                        FilledButton(
+                          style:
                               row.assignmentStatus ==
-                                  WorkAssignmentStatus.scheduled,
-                            )
-                          : null,
-                      child: Text(
-                        row.assignmentStatus == WorkAssignmentStatus.scheduled
-                            ? 'Check in'
-                            : 'Check out',
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  if (evidencePrimary)
-                    FilledButton.icon(
-                      onPressed: onDetails,
-                      icon: const Icon(LucideIcons.fileCheck, size: 18),
-                      label: Text(detailsLabel),
-                    )
-                  else
-                    OutlinedButton(
-                      onPressed: onDetails,
-                      child: Text(detailsLabel),
-                    ),
-                ],
+                                  WorkAssignmentStatus.active
+                              ? FilledButton.styleFrom(
+                                  backgroundColor: Theme.of(context)
+                                      .colorScheme
+                                      .error,
+                                  foregroundColor: Theme.of(context)
+                                      .colorScheme
+                                      .onError,
+                                )
+                              : null,
+                          onPressed: enabled
+                              ? () => onClock(
+                                  row.assignmentStatus ==
+                                      WorkAssignmentStatus.scheduled,
+                                )
+                              : null,
+                          child: Text(
+                            row.assignmentStatus ==
+                                    WorkAssignmentStatus.scheduled
+                                ? 'Check in'
+                                : 'Check out',
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      if (evidencePrimary)
+                        FilledButton.icon(
+                          onPressed: onDetails,
+                          icon: const Icon(LucideIcons.fileCheck, size: 18),
+                          label: Text(detailsLabel),
+                        )
+                      else
+                        OutlinedButton(
+                          onPressed: onDetails,
+                          child: Text(detailsLabel),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],

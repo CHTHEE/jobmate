@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/navigation/workspace_session.dart';
 import 'compensation_offer.dart';
+import 'hiring_membership_status.dart';
 
 const _applicationsKey = ('job_seeker', 'applications');
 const _completeApplicationsKey = ('job_seeker', 'complete-applications');
@@ -30,7 +31,7 @@ enum MyApplicationStatus {
   /// Recruitment state only: Hired does not mean the worker's shifts are done.
   String? get lifecycleExplanation => switch (this) {
     offered => 'The worker can accept or decline this offer before hiring. Withdrawal remains a separate pre-hire action.',
-    hired => 'This application is Hired. Withdrawal and offer decline are unavailable after hiring. Work shifts and their records are managed separately. Ending a hired arrangement is not supported by the current workflow.',
+    hired => 'Use My Work Shifts to review assignments and request closure when eligible.',
     declined => 'The worker declined the offer before hiring. This is separate from withdrawing an application.',
     withdrawn => 'The worker withdrew the application before hiring. This is separate from declining an offer.',
     _ => null,
@@ -297,6 +298,16 @@ class ApplicationHistoryEvent {
   final MyApplicationStatus newStatus;
   final String? changedBy, changedByName, note;
   final DateTime changedAt;
+  Object get _content => (
+    id,
+    previousStatus,
+    newStatus,
+    changedBy,
+    changedByName,
+    note,
+    changedAt,
+  );
+
   static MyApplicationStatus _status(dynamic value) =>
       MyApplicationStatus.values.firstWhere(
         (status) => status.name == value,
@@ -324,7 +335,7 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
   final String applicationId;
   late final StreamSubscription<String?> _subscription;
   String? _actor;
-  int _generation = 0, _historyRequest = 0;
+  int _generation = 0;
   bool _disposed = false;
   bool loading = true, historyLoading = false;
   bool responding = false;
@@ -342,9 +353,9 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
               source is ExactVersionCompensationOfferSource);
   int _sessionVersion = 0;
   int get sessionVersion => _sessionVersion;
+  int _membershipReadVersion = 0;
+  int get membershipReadVersion => _membershipReadVersion;
 
-  /// Identifies each authoritative application read, including fast refreshes.
-  int get applicationReadVersion => _generation;
   bool currentSession(int version) =>
       !_disposed &&
       version == _sessionVersion &&
@@ -366,17 +377,9 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     responding = false;
     responseError = null;
     ++_generation;
-    ++_historyRequest;
     _pendingDetailsLoad = null;
     _actor = source.userId;
-    _application = null;
-    _history = [];
-    _compensationOffer = null;
-    offerLoading = false;
-    offerError = null;
-    loading = false;
-    historyLoading = false;
-    historyError = null;
+    _clearDetails();
     error = 'Your session changed. Refresh to view this application.';
     notifyListeners();
   }
@@ -410,18 +413,13 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     String? actor, {
     required bool quietly,
   }) async {
+    final before = _displayedDetails;
     if (!quietly) {
-      _application = null;
-      _history = [];
-      _compensationOffer = null;
-      offerLoading = false;
-      offerError = null;
+      _clearDetails();
+      loading = true;
+      error = null;
+      notifyListeners();
     }
-    loading = !quietly;
-    historyLoading = false;
-    error = null;
-    historyError = null;
-    if (!quietly) notifyListeners();
     try {
       if (actor == null) throw StateError('Sign in to view this application.');
       final rows = await source.list();
@@ -429,52 +427,98 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
       final row = rows
           .where((row) => row['application_id'] == applicationId)
           .firstOrNull;
-      _application = row == null ? null : MyJobApplication(row);
-      loading = false;
-      if (_application == null) _history = [];
-      await Future.wait<void>([
-        loadCompensationOffer(),
-        if (_application != null) loadHistory(retainExisting: quietly),
-      ]);
+      final selected = row == null
+          ? null
+          : mapEquals(_application?.fields, row)
+          ? _application
+          : MyJobApplication(row);
+      final readsOffer =
+          selected?.status == MyApplicationStatus.offered ||
+          compensationOffersEnabled &&
+              selected?.status == MyApplicationStatus.hired;
+      if (selected == null) {
+        _clearDetails();
+        if (before != _displayedDetails || !quietly) notifyListeners();
+        return;
+      }
+
+      if (!quietly) {
+        _application = selected;
+        _updateMembershipReadVersion(selected);
+        loading = false;
+        historyLoading = true;
+        offerLoading = readsOffer;
+        notifyListeners();
+      }
+
+      // Recheck both supporting records even when the application row is
+      // unchanged. A revised offer or history update can arrive independently.
+      // Publish the background result together so old terms never appear under
+      // a newly loaded status.
+      final (history, offer) = await (
+        _readHistory(),
+        _readOffer(readsOffer ? selected.status : null),
+      ).wait;
+      if (!_current(generation, actor)) return;
+      _applyHistory(history, quietly: quietly);
+      _applyOffer(
+        offer,
+        retainExisting: quietly && selected.status == _application?.status,
+      );
+      _application = selected;
+      if (quietly) _updateMembershipReadVersion(selected);
+      historyLoading = offerLoading = false;
+      error = null;
+      if (before != _displayedDetails || !quietly) notifyListeners();
     } catch (failure) {
       if (!_current(generation, actor)) return;
-      loading = false;
       final accessLost =
           failure is StateError || workspaceAccessDenied(failure);
-      if (accessLost) {
-        _application = null;
-        _history = [];
-        _compensationOffer = null;
-      }
+      if (accessLost) _clearDetails();
       if (!quietly || _application == null || accessLost) {
         error = 'Unable to load this application. Please retry.';
+        loading = false;
+        notifyListeners();
       }
-      notifyListeners();
     }
   }
 
-  Future<void> loadCompensationOffer() async {
-    if (_disposed) return;
-    final selected = application;
-    _compensationOffer = null;
-    offerError = null;
-    // Pending offers still need classification when versioned actions are off.
-    if (selected?.status != MyApplicationStatus.offered &&
-        !(compensationOffersEnabled &&
-            selected?.status == MyApplicationStatus.hired)) {
-      offerLoading = false;
-      notifyListeners();
-      return;
+  Object get _displayedDetails => (
+    _application,
+    _history,
+    _compensationOffer,
+    error,
+    historyError,
+    offerError,
+    _membershipReadVersion,
+  );
+
+  void _updateMembershipReadVersion(MyJobApplication selected) {
+    if (selected.status == MyApplicationStatus.hired &&
+        source is HiringMembershipStatusSource) {
+      _membershipReadVersion++;
     }
-    final status = selected!.status;
-    final generation = _generation, actor = _actor;
-    offerLoading = true;
-    notifyListeners();
+  }
+
+  void _clearDetails() {
+    _application = null;
+    _history = [];
+    _compensationOffer = null;
+    loading = historyLoading = offerLoading = false;
+    _historyLoaded = false;
+    historyError = null;
+    offerError = null;
+  }
+
+  Future<({CompensationOffer? value, Object? failure})> _readOffer(
+    MyApplicationStatus? status,
+  ) async {
     try {
-      final row = await source.currentCompensationOffer(applicationId);
-      if (!_current(generation, actor)) return;
-      if (row != null) {
-        final offer = CompensationOffer.fromJson(row);
+      final row = status == null
+          ? null
+          : await source.currentCompensationOffer(applicationId);
+      final offer = row == null ? null : CompensationOffer.fromJson(row);
+      if (offer != null) {
         if (offer.applicationId != applicationId ||
             status == MyApplicationStatus.offered &&
                 (!offer.isCurrent || offer.isAccepted) ||
@@ -483,18 +527,35 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
             'Offer does not match this application state.',
           );
         }
-        _compensationOffer = offer;
       }
-    } catch (_) {
-      if (!_current(generation, actor)) return;
+      return (value: offer, failure: null);
+    } catch (failure) {
+      return (value: null, failure: failure);
+    }
+  }
+
+  void _applyOffer(
+    ({CompensationOffer? value, Object? failure}) result, {
+    required bool retainExisting,
+  }) {
+    if (result.failure case final failure?) {
+      if (!retainExisting || workspaceAccessDenied(failure)) {
+        _compensationOffer = null;
+      }
       offerError =
           'Unable to verify the current Offer. Refresh before responding.';
-    } finally {
-      if (_current(generation, actor)) {
-        offerLoading = false;
-        notifyListeners();
-      }
+      return;
     }
+    final offer = result.value;
+    final previous = _compensationOffer;
+    if (offer == null ||
+        previous?.offerId != offer.offerId ||
+        previous?.version != offer.version ||
+        previous?.isCurrent != offer.isCurrent ||
+        previous?.isAccepted != offer.isAccepted) {
+      _compensationOffer = offer;
+    }
+    offerError = null;
   }
 
   Future<void> respond(MyJobApplication selected, String action) async {
@@ -514,7 +575,21 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     }
     responding = true;
     responseError = null;
+    final confirmedOffer = _compensationOffer;
     notifyListeners();
+    if (_pendingDetailsLoad case final pending?) await pending;
+    if (!currentSession(version)) return;
+    if (application?.id != selected.id ||
+        application?.status != selected.status ||
+        choice == ApplicationResponseAction.acceptOffer &&
+            (!canAcceptOffer ||
+                !identical(confirmedOffer, _compensationOffer))) {
+      responding = false;
+      responseError = 'The application or offer changed. Review it again.';
+      notifyListeners();
+      return;
+    }
+
     Object? failure;
     try {
       // Display status from the subsequent owned application read; the RPC
@@ -543,7 +618,6 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     if (!currentSession(version)) return;
     // Reconcile success and conflicts with authoritative status and history.
     // Keep the mutation locked throughout this refresh.
-    _pendingDetailsLoad = null;
     await _load();
     if (!currentSession(version)) return;
     responding = false;
@@ -555,30 +629,42 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadHistory({bool retainExisting = false}) async {
-    if (_disposed || application == null || loading) return;
-    final generation = _generation, request = ++_historyRequest;
-    final actor = _actor;
-    historyLoading = true;
-    historyError = null;
-    if (!retainExisting) _history = [];
-    notifyListeners();
+  bool _historyLoaded = false;
+
+  Future<({List<ApplicationHistoryEvent>? value, Object? failure})>
+  _readHistory() async {
     try {
       final rows = await source.history(applicationId);
-      if (!_current(generation, actor) || request != _historyRequest) return;
-      final events = rows.map(ApplicationHistoryEvent.new).toList();
-      // The RPC supplies oldest-first ordering; retain it without inferred events.
-      _history = events;
+      return (
+        value: rows.map(ApplicationHistoryEvent.new).toList(),
+        failure: null,
+      );
     } catch (failure) {
-      if (!_current(generation, actor) || request != _historyRequest) return;
-      if (workspaceAccessDenied(failure)) {
-        _history = [];
+      return (value: null, failure: failure);
+    }
+  }
+
+  void _applyHistory(
+    ({List<ApplicationHistoryEvent>? value, Object? failure}) result, {
+    required bool quietly,
+  }) {
+    if (result.value case final events?) {
+      // The RPC supplies oldest-first ordering; retain it without inferred events.
+      if (_history.length != events.length ||
+          events.indexed.any(
+            (event) => _history[event.$1]._content != event.$2._content,
+          )) {
+        _history = events;
       }
-      historyError = 'Unable to load status history. Please retry.';
-    } finally {
-      if (_current(generation, actor) && request == _historyRequest) {
-        historyLoading = false;
-        notifyListeners();
+      _historyLoaded = true;
+      historyError = null;
+    } else {
+      if (workspaceAccessDenied(result.failure!)) {
+        if (_history.isNotEmpty) _history = [];
+        _historyLoaded = false;
+      }
+      if (!quietly || !_historyLoaded) {
+        historyError = 'Unable to load status history. Please retry.';
       }
     }
   }
@@ -588,7 +674,6 @@ class MyApplicationDetailsRepository extends ChangeNotifier {
     _disposed = true;
     ++_sessionVersion;
     ++_generation;
-    ++_historyRequest;
     _subscription.cancel();
     super.dispose();
   }

@@ -11,12 +11,14 @@ class WorkAttendanceLocationDialog extends StatefulWidget {
   const WorkAttendanceLocationDialog({
     super.key,
     required this.jobTitle,
+    this.workplace,
     required this.checkingIn,
     required this.canContinue,
     this.captureLocation,
   });
 
   final String jobTitle;
+  final String? workplace;
   final bool checkingIn;
   final bool Function() canContinue;
 
@@ -67,13 +69,21 @@ class _WorkAttendanceLocationDialogState
     final action = widget.checkingIn ? 'check-in' : 'check-out';
 
     return AlertDialog(
+      constraints: const BoxConstraints(maxWidth: 460),
+      icon: Icon(widget.checkingIn ? Icons.login : Icons.logout),
       title: Text('Confirm $action'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.jobTitle),
+            Text(
+              widget.jobTitle,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            if (widget.workplace case final String workplace
+                when workplace.isNotEmpty)
+              Text(workplace),
             const SizedBox(height: 16),
             if (!widget.canContinue())
               const Text(
@@ -92,13 +102,15 @@ class _WorkAttendanceLocationDialogState
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
-              SelectableText(
-                'Latitude: ${location?.latitude}\n'
-                'Longitude: ${location?.longitude}',
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'These coordinates will be submitted with your attendance record.',
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                title: const Text('Location details'),
+                children: [
+                  SelectableText(
+                    'Latitude: ${location?.latitude}\n'
+                    'Longitude: ${location?.longitude}',
+                  ),
+                ],
               ),
             ] else if (location != null) ...[
               Text(
@@ -114,6 +126,8 @@ class _WorkAttendanceLocationDialogState
                 'that GPS was not captured.',
               ),
             ],
+            if (!_loading && widget.canContinue())
+              TextButton(onPressed: _capture, child: const Text('Retry GPS')),
             const SizedBox(height: 16),
             const Text(
               'The server records the official attendance time '
@@ -123,18 +137,51 @@ class _WorkAttendanceLocationDialogState
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        if (!_loading && widget.canContinue())
-          TextButton(onPressed: _capture, child: const Text('Retry GPS')),
-        if (!_loading && location != null && widget.canContinue())
-          FilledButton(
-            onPressed: () => Navigator.pop(context, location),
-            child: Text(granted ? 'Confirm $action' : 'Continue without GPS'),
+        if (!widget.canContinue())
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          )
+        else
+          AttendanceDialogActions(
+            onCancel: () => Navigator.pop(context),
+            onConfirm: !_loading && location != null && widget.canContinue()
+                ? () => Navigator.pop(context, location)
+                : null,
+            confirmLabel: granted || location == null
+                ? 'Confirm $action'
+                : 'Continue without GPS',
           ),
       ],
     );
   }
+}
+
+class AttendanceDialogActions extends StatelessWidget {
+  const AttendanceDialogActions({
+    super.key,
+    required this.onCancel,
+    required this.onConfirm,
+    required this.confirmLabel,
+  });
+
+  final VoidCallback onCancel;
+  final VoidCallback? onConfirm;
+  final String confirmLabel;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: OutlinedButton(onPressed: onCancel, child: const Text('Cancel')),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: FilledButton(
+          onPressed: onConfirm,
+          child: Text(confirmLabel, textAlign: TextAlign.center),
+        ),
+      ),
+    ],
+  );
 }

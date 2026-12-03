@@ -184,18 +184,8 @@ class _CrossPartyReputationContentState
           const SizedBox(height: 12),
           if (_company)
             CompanyReputationSummary(row: snapshot.data!)
-          else ...[
+          else
             CompactWorkerReputationSummary(row: snapshot.data!),
-            if (companyTrustReputationEligibilityEnabled)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: _retry,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Refresh Reputation'),
-                ),
-              ),
-          ],
         ],
       );
     },

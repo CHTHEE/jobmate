@@ -20,6 +20,7 @@ class EmployerApplicantCard extends StatelessWidget {
     required this.updating,
     this.offerAvailable = true,
     required this.onTransition,
+    this.onViewOffer,
     this.moreAction,
   });
   final JobApplicant applicant;
@@ -30,10 +31,12 @@ class EmployerApplicantCard extends StatelessWidget {
   final bool updating;
   final bool offerAvailable;
   final ValueChanged<MyApplicationStatus> onTransition;
+  final VoidCallback? onViewOffer;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final local = applicant.appliedAt.toLocal();
     final name = applicant.name.trim();
     final words = name
@@ -44,12 +47,31 @@ class EmployerApplicantCard extends StatelessWidget {
         .map((word) => word.characters.first)
         .join()
         .toUpperCase();
+    final offered = applicant.status == MyApplicationStatus.offered;
+    final next = applicant.employerNext
+        .where(
+          (state) =>
+              state != MyApplicationStatus.rejected &&
+              (state != MyApplicationStatus.offered || offerAvailable),
+        )
+        .firstOrNull;
+    final primary = offered
+        ? FilledButton(
+            onPressed: updating ? null : onViewOffer,
+            child: const Text('View Offer'),
+          )
+        : next == null
+        ? null
+        : FilledButton(
+            onPressed: updating ? null : () => onTransition(next),
+            child: Text(employerTransitionLabel(next)),
+          );
     return Material(
-      color: Colors.white,
+      color: colors.surface,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: JobMateTheme.divider),
+        side: BorderSide(color: colors.outlineVariant),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -91,8 +113,8 @@ class EmployerApplicantCard extends StatelessWidget {
                               if (jobTitle.isNotEmpty)
                                 Text(
                                   'Applied for: $jobTitle',
-                                  style: const TextStyle(
-                                    color: JobMateTheme.body,
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -173,10 +195,13 @@ class EmployerApplicantCard extends StatelessWidget {
             ),
           ),
           Container(
+            key: const ValueKey('applicant-action-footer'),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: const BoxDecoration(
-              color: JobMateTheme.background,
-              border: Border(top: BorderSide(color: JobMateTheme.divider)),
+            decoration: BoxDecoration(
+              color: theme.brightness == Brightness.dark
+                  ? colors.surfaceContainerLow
+                  : JobMateTheme.background,
+              border: Border(top: BorderSide(color: colors.outlineVariant)),
             ),
             child: Material(
               type: MaterialType.transparency,
@@ -184,48 +209,64 @@ class EmployerApplicantCard extends StatelessWidget {
                 data: OutlinedButtonThemeData(
                   style: OutlinedButton.styleFrom(
                     side: BorderSide.none,
-                    foregroundColor: JobMateTheme.darkTeal,
+                    foregroundColor: colors.primary,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
-                      vertical: 12,
+                      vertical: 8,
                     ),
                     minimumSize: const Size(48, 48),
                   ),
                 ),
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    profileAction,
-                    ?resumeAction,
-                    for (final next in applicant.employerNext.where(
-                      (state) =>
-                          state != MyApplicationStatus.rejected &&
-                          (state != MyApplicationStatus.offered ||
-                              offerAvailable),
-                    ))
-                      FilledButton(
-                        onPressed: updating ? null : () => onTransition(next),
-                        child: Text(employerTransitionLabel(next)),
-                      ),
-                    messageAction,
-                    if (applicant.employerNext.contains(
-                      MyApplicationStatus.rejected,
-                    ))
-                      TextButton.icon(
-                        onPressed: updating
-                            ? null
-                            : () => onTransition(MyApplicationStatus.rejected),
-                        style: TextButton.styleFrom(
-                          foregroundColor: theme.colorScheme.error,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(14) / 14;
+                    final paired = constraints.maxWidth >= 360 * scale;
+                    Widget actionRow(Widget leading, Widget? trailing) {
+                      if (!paired) {
+                        return Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [leading, ?trailing],
+                        );
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: leading,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: trailing,
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        actionRow(
+                          profileAction,
+                          resumeAction ??
+                              OutlinedButton.icon(
+                                onPressed: null,
+                                icon: const Icon(Icons.picture_as_pdf_outlined),
+                                label: const Text('Resume unavailable'),
+                              ),
                         ),
-                        icon: const Icon(Icons.close, size: 17),
-                        label: Text(
-                          employerTransitionLabel(MyApplicationStatus.rejected),
-                        ),
-                      ),
-                  ],
+                        actionRow(messageAction, primary),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),

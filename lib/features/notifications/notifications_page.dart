@@ -16,12 +16,15 @@ String notificationLocalTime(BuildContext context, DateTime timestamp) {
 }
 
 /// Opens the same compact Web panel from every dashboard header.
-Future<void> showNotificationsPanel(BuildContext context) => showDialog<void>(
+Future<void> showNotificationsPanel(
+  BuildContext context, {
+  NotificationsSource? source,
+}) => showDialog<void>(
   context: context,
   builder: (dialogContext) => Dialog(
     alignment: Alignment.topRight,
     insetPadding: const EdgeInsets.all(12),
-    backgroundColor: const Color(0xFF242628),
+    backgroundColor: Theme.of(dialogContext).colorScheme.surface,
     child: ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: 440,
@@ -29,15 +32,7 @@ Future<void> showNotificationsPanel(BuildContext context) => showDialog<void>(
       ),
       child: SizedBox(
         width: 440,
-        child: Theme(
-          data: ThemeData.dark(useMaterial3: true).copyWith(
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: Colors.lightBlueAccent,
-              brightness: Brightness.dark,
-            ),
-          ),
-          child: const NotificationsPage(embedded: true),
-        ),
+        child: NotificationsPage(embedded: true, source: source),
       ),
     ),
   ),
@@ -109,11 +104,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
               padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
               child: Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Notifications',
-                      style: TextStyle(
-                        fontSize: 22,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurface,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

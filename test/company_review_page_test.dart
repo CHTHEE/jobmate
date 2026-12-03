@@ -463,7 +463,13 @@ void main() {
     await mount(tester, data);
     data.sessionChanged = true;
     await openReview(tester, 'Approve');
-    expect(find.text('Your signed-in account has changed.'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.text('Your signed-in account has changed.'),
+      ),
+      findsOneWidget,
+    );
     expect(find.byType(TextFormField), findsNothing);
     expect(data.decisions, isEmpty);
   });

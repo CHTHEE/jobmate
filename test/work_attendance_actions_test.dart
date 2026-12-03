@@ -374,6 +374,12 @@ void main() {
       repo.dispose();
       await source.changes.close();
     });
+    Future<void> tapAction(WidgetTester tester, String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
     Future<void> show(
       WidgetTester tester, {
       WorkAttendanceLocation? location,
@@ -388,12 +394,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-    }
-
-    Future<void> tapAction(WidgetTester tester, String text) async {
-      await tester.ensureVisible(find.text(text));
-      await tester.tap(find.text(text));
-      await tester.pumpAndSettle();
+      await tapAction(tester, 'Show application shifts');
     }
 
     testWidgets('GPS fallback and cancellation never submit attendance', (
@@ -436,7 +437,7 @@ void main() {
       expect(find.text('Confirm Check-Out?'), findsOneWidget);
       expect(
         find.text(
-          'Once you check out, you cannot check in again for this shift. Are you sure you want to continue?',
+          'Once you check out, you cannot check in again for this shift.',
         ),
         findsOneWidget,
       );

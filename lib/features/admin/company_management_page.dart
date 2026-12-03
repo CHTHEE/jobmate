@@ -380,8 +380,8 @@ class _CompanyManagementPageState extends State<CompanyManagementPage>
           _detailsLoading = selected != null;
         }
       });
-      if (selected != null && !preserveDetails) {
-        unawaited(_loadCompanyDetails(selected));
+      if (selected != null) {
+        unawaited(_loadCompanyDetails(selected, silent: preserveDetails));
       }
     } catch (error) {
       if (mounted && generation == _requestGeneration) {

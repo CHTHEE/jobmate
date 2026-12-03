@@ -459,7 +459,7 @@ void main() {
     expect(find.text('No companies found.'), findsOneWidget);
     gateway.empty = false;
     gateway.fail = true;
-    await tester.tap(find.byTooltip('Refresh companies'));
+    await tester.enterText(find.byType(TextField).first, 'Synthetic');
     await tester.pumpAndSettle();
     expect(
       find.textContaining('We could not load company information.'),

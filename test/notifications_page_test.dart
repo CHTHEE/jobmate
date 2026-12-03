@@ -9,6 +9,42 @@ import 'package:jobmate/features/notifications/notifications_feed.dart';
 import 'fixtures/notifications_source.dart';
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets('notification panel follows the $brightness theme', (
+      tester,
+    ) async {
+      final source = FakeNotificationsSource();
+      addTearDown(source.changes.close);
+      final theme = ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.teal,
+          brightness: brightness,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showNotificationsPanel(context, source: source),
+              child: const Text('Open panel'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open panel'));
+      await tester.pumpAndSettle();
+      final heading = tester.widget<Text>(find.text('Notifications'));
+      expect(heading.style?.color, theme.colorScheme.onSurface);
+      expect(
+        tester.widget<Dialog>(find.byType(Dialog)).backgroundColor,
+        theme.colorScheme.surface,
+      );
+      expect(find.text('Application received'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets(
     'dashboard bell receives invitations and preserves non-chat notifications',
     (tester) async {

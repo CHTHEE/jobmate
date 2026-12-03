@@ -140,6 +140,9 @@ void main() {
     expect(find.text('View Full Record'), findsOneWidget);
     expect(find.text('Show attendance details'), findsNothing);
     expect(find.text('View attendance details'), findsNothing);
+    await tap(tester, find.text('Hide application shifts'));
+    expect(find.text('Show application shifts'), findsOneWidget);
+    expect(find.text('View Full Record'), findsNothing);
   });
 
   List<Map<String, dynamic>> rows({bool company = false}) => [
@@ -155,7 +158,7 @@ void main() {
   ];
 
   testWidgets(
-    'collapsed worker group keeps overdue checkout and evidence actions visible',
+    'collapsed worker group summarizes overdue checkout and reveals actions on expansion',
     (tester) async {
       source.workerRead = () async => [
         lifecycleRow(
@@ -174,10 +177,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Show application shifts'), findsOneWidget);
-      expect(
-        find.text('Shifts needing action remain visible below.'),
-        findsOneWidget,
-      );
+      expect(find.text('Next action: Check out'), findsOneWidget);
+      expect(find.text('Check out'), findsNothing);
+      expect(find.text('Submit Evidence'), findsNothing);
+      await tap(tester, find.text('Show application shifts'));
       expect(find.text('Check out'), findsOneWidget);
       expect(find.text('Submit Evidence'), findsOneWidget);
       expect(source.checkOuts, 0);
@@ -248,25 +251,32 @@ void main() {
         await tester.pumpWidget(page);
         await tester.pumpAndSettle();
         final toggle = find.text('Show application shifts');
+        Key shiftKey(String id) => ValueKey(employer ? id : 'worker-shift-$id');
         expect(toggle, findsNWidgets(2));
-        expect(find.byKey(ValueKey(ids[2])), findsNothing);
-        expect(find.text('Sun, 8 Nov 2026'), findsOneWidget);
-        expect(find.text('Next upcoming shift'), findsNWidgets(2));
-        if (!employer) {
-          expect(find.byKey(ValueKey(ids[4])), findsOneWidget);
+        expect(find.byKey(shiftKey(ids[2])), findsNothing);
+        if (employer) {
+          expect(find.text('Sun, 8 Nov 2026'), findsOneWidget);
+          expect(find.text('Next upcoming shift'), findsNWidgets(2));
+        } else {
+          expect(
+            find.text('Next action: Review shift evidence'),
+            findsOneWidget,
+          );
+          expect(find.text('Next upcoming shift'), findsOneWidget);
+          expect(find.byKey(shiftKey(ids[4])), findsNothing);
         }
         await tap(tester, toggle.first);
         expect(toggle, findsOneWidget);
         expect(find.text('Next upcoming shift'), findsOneWidget);
-        expect(find.byKey(ValueKey(ids[6])), findsNothing);
+        expect(find.byKey(shiftKey(ids[6])), findsNothing);
         final shiftWidgets = find.byWidgetPredicate(
-          (widget) => ids.any((id) => widget.key == ValueKey(id)),
+          (widget) => ids.any((id) => widget.key == shiftKey(id)),
         );
         List<Key?> displayedOrder() => tester
             .widgetList(shiftWidgets)
             .map((widget) => widget.key)
             .toList();
-        final expected = [4, 2, 5, 1, 3, 0].map((i) => ValueKey(ids[i]));
+        final expected = [4, 2, 5, 1, 3, 0].map((i) => shiftKey(ids[i]));
         expect(displayedOrder(), expected);
         if (employer) {
           await repository.loadCompanyAssignments(id);
@@ -537,6 +547,7 @@ void main() {
           MaterialApp(home: WorkAttendancePage(repository: repository)),
         );
         await tester.pumpAndSettle();
+        await tap(tester, find.text('Show application shifts'));
         expect(
           find.widgetWithText(FilledButton, 'Check out'),
           after ? findsNothing : findsOneWidget,
@@ -624,6 +635,7 @@ void main() {
         MaterialApp(home: WorkAttendancePage(repository: repository)),
       );
       await tester.pumpAndSettle();
+      await tap(tester, find.text('Show application shifts'));
       expect(find.text('Incomplete Attendance'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Check in'), findsNothing);
       final checkOut = tester.widget<FilledButton>(
@@ -702,7 +714,12 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        if (history) await tap(tester, find.text('Show attendance records'));
+        await tap(
+          tester,
+          find.text(
+            history ? 'Show attendance records' : 'Show application shifts',
+          ),
+        );
         await tester.ensureVisible(
           find.text(history ? 'Details' : 'Submit Evidence').first,
         );

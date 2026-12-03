@@ -119,7 +119,9 @@ void main() {
       MaterialApp.router(theme: JobMateTheme.light(), routerConfig: router),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Create account'));
+    final signUp = find.text("Don't have an account? Sign up");
+    await tester.ensureVisible(signUp);
+    await tester.tap(signUp);
     await tester.pumpAndSettle();
     expect(find.text('Create your account'), findsOneWidget);
     expect(find.text('Job Seeker'), findsOneWidget);

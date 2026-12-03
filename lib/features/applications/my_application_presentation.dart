@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../shared/theme/jobmate_theme.dart';
+import '../../shared/widgets/app_workspace.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import 'compensation_offer.dart';
 import 'module2_widgets.dart';
 import 'my_applications_repository.dart';
@@ -45,7 +47,7 @@ String applicationDateTime(BuildContext context, DateTime value) {
   return '${applicationDate(local)}, ${TimeOfDay.fromDateTime(local).format(context)}';
 }
 
-String applicationOfferAmount(CompensationOffer offer) {
+String applicationOfferAmount(CompensationTerms offer) {
   final currency = offer.currency == 'MYR' ? 'RM' : offer.currency;
   final min = offer.minimumSen;
   final max = offer.maximumSen;
@@ -70,6 +72,80 @@ String applicationOfferPeriod(String period) => switch (period) {
   _ => period,
 };
 
+class ApplicationCompensationCard extends StatelessWidget {
+  const ApplicationCompensationCard({
+    super.key,
+    required this.terms,
+    this.note,
+    this.title = 'Compensation offer',
+    this.embedded = false,
+  });
+
+  final CompensationTerms? terms;
+  final Widget? note;
+  final String title;
+  final bool embedded;
+
+  @override
+  Widget build(BuildContext context) {
+    final terms = this.terms;
+    final theme = Theme.of(context);
+    Widget metadata(String label, String value) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(color: JobMateTheme.body),
+        ),
+        const SizedBox(height: 4),
+        Text(value),
+      ],
+    );
+    final details = terms == null
+        ? const LoadingProgress(label: 'Loading compensation offer')
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: JobMateTheme.teal50,
+                  borderRadius: BorderRadius.circular(
+                    JobMateTheme.controlRadius,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      applicationOfferAmount(terms),
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: JobMateTheme.teal800,
+                      ),
+                    ),
+                    Text(applicationOfferPeriod(terms.salaryPeriod)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              metadata(
+                'Issued on',
+                applicationDateTime(context, terms.issuedAt),
+              ),
+              if (note != null) ...[const SizedBox(height: 8), note!],
+            ],
+          );
+    return embedded
+        ? details
+        : WorkspaceCard(
+            title: title,
+            leading: const ApplicationIconTile(LucideIcons.wallet),
+            child: details,
+          );
+  }
+}
+
 class ApplicationIconTile extends StatelessWidget {
   const ApplicationIconTile(this.icon, {super.key});
 
@@ -91,10 +167,12 @@ class MyApplicationIdentity extends StatelessWidget {
     super.key,
     required this.application,
     required this.titleStyle,
+    this.trailing,
   });
 
   final MyJobApplication application;
   final TextStyle? titleStyle;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -119,7 +197,7 @@ class MyApplicationIdentity extends StatelessWidget {
       ],
     );
     final badge = MyApplicationStatusBadge(application.status);
-    return LayoutBuilder(
+    final header = LayoutBuilder(
       builder: (context, constraints) {
         final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
         if (constraints.maxWidth < 320 * scale) {
@@ -138,5 +216,14 @@ class MyApplicationIdentity extends StatelessWidget {
         );
       },
     );
+    return trailing == null
+        ? header
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: header),
+              trailing!,
+            ],
+          );
   }
 }

@@ -2186,8 +2186,9 @@ class WorkspaceCard extends StatelessWidget {
 }
 
 class WorkspaceStatus extends StatelessWidget {
-  const WorkspaceStatus(this.value, {super.key});
+  const WorkspaceStatus(this.value, {super.key, this.label});
   final String value;
+  final String? label;
   @override
   Widget build(BuildContext context) {
     final color = switch (value) {
@@ -2197,7 +2198,7 @@ class WorkspaceStatus extends StatelessWidget {
       _ => JobMateTheme.body,
     };
     return WorkspaceStatusLabel(
-      label: workspaceLabel(value),
+      label: label ?? workspaceLabel(value),
       color: color,
       icon: value == 'verified' ? Icons.verified_outlined : Icons.circle,
     );

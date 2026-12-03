@@ -270,7 +270,7 @@ class _RecipientEditorState extends State<_RecipientEditor> {
                         initialSelection: _bankSelection,
                         enabled: !_busy,
                         label: const Text('Bank name'),
-                        hintText: 'Search banks', 
+                        hintText: 'Search banks',
                         expandedInsets: EdgeInsets.zero,
                         menuHeight: 280,
                         enableFilter: true,

@@ -6,6 +6,21 @@ import 'package:jobmate/features/applications/my_applications_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class TestEmployerApplicantsSource implements EmployerApplicantsSource {
+  final offerReads = <String>[];
+  Future<EmployerOfferSnapshot> Function(String)? fetchOffer;
+
+  @override
+  Future<EmployerOfferSnapshot> viewOffer(String applicationId) async {
+    offerReads.add(applicationId);
+    return fetchOffer?.call(applicationId) ??
+        EmployerOfferSnapshot.fromJson({
+          'response_status': rows.firstWhere(
+            (row) => row['application_id'] == applicationId,
+          )['status'],
+          'compensation': null,
+        });
+  }
+
   String? actor = 'employer-a';
   final changes = StreamController<String?>.broadcast(sync: true);
   final requests = <String>[];
@@ -80,10 +95,12 @@ class TestEmployerApplicantsSource implements EmployerApplicantsSource {
     String? note,
   ) async {
     offerRequests.add((id, requestId, note));
+    final version = offerRequests.where((request) => request.$1 == id).length;
     final row = {
-      'offer_id': '00000000-0000-4000-8000-000000000001',
+      'offer_id':
+          '00000000-0000-4000-8000-${version.toString().padLeft(12, '0')}',
       'application_id': id,
-      'offer_version': 1,
+      'offer_version': version,
       'employment_type': 'part_time',
       'salary_period': 'hourly',
       'salary_min_sen': '1500',

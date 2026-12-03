@@ -10,8 +10,14 @@ import 'package:jobmate/features/applications/my_application_details_page.dart';
 import 'package:jobmate/features/applications/my_applications_repository.dart';
 import 'package:jobmate/features/chat/chat_application_button.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'fixtures/my_applications_source.dart';
+
+Finder _button<T extends ButtonStyleButton>(String label) => find.ancestor(
+  of: find.text(label),
+  matching: find.byWidgetPredicate((widget) => widget is T),
+);
 
 void main() {
   test('performance: owned application publishes while Offer and history are pending', () async {
@@ -41,10 +47,11 @@ void main() {
     expect(source.historyCalls, ['selected']);
     history.complete([historyRow('status-event')]);
     await Future<void>.delayed(Duration.zero);
-    expect(repo.events, hasLength(1));
+    expect(repo.events, isEmpty);
     expect(repo.offerLoading, isTrue);
     offer.complete(null);
     await Future.wait([first, overlap]);
+    expect(repo.events, hasLength(1));
     expect(repo.offerLoading, isFalse);
   });
   _polishedDetailsTests();
@@ -132,6 +139,197 @@ void main() {
           home: MyApplicationDetailsPage(applicationId: id, source: source),
         ),
       );
+
+  testWidgets('offer actions align in pairs and stack on small screens', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    source.rows = [applicationRow(id, status: 'offered')];
+    tester.view.physicalSize = const Size(1440, 1050);
+    await open(tester);
+    await tester.pumpAndSettle();
+    final accept = _button<FilledButton>('Accept Offer');
+    final decline = _button<OutlinedButton>('Decline Offer');
+    final job = _button<OutlinedButton>('View Job');
+    final message = _button<OutlinedButton>('Message Employer');
+    final withdraw = _button<OutlinedButton>('Withdraw Application');
+    Rect rect(Finder button) => tester.getRect(button);
+    expect(rect(accept).size, rect(decline).size);
+    expect(rect(accept).size, rect(job).size);
+    expect(rect(job).size, rect(message).size);
+    expect(rect(accept).top, rect(decline).top);
+    expect(rect(job).top, rect(message).top);
+    expect(rect(accept).left, rect(job).left);
+    expect(rect(decline).left, rect(message).left);
+    expect(rect(withdraw).left, rect(job).left);
+    expect(rect(withdraw).right, rect(message).right);
+    expect(rect(withdraw).top, greaterThan(rect(job).bottom));
+    tester.view.physicalSize = const Size(320, 1050);
+    await open(tester, scale: 1.6);
+    await tester.pumpAndSettle();
+    expect(rect(decline).top, greaterThan(rect(accept).top));
+    expect(rect(message).top, greaterThan(rect(job).top));
+    expect(rect(withdraw).width, rect(job).width);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('foreground polling keeps the timeline and scroll position', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    source.historyRows = [for (var i = 0; i < 14; i++) historyRow('event-$i')];
+    await open(tester);
+    await tester.pumpAndSettle();
+    final event = find.byKey(const ValueKey('event-7'));
+    await tester.ensureVisible(event);
+    await tester.pumpAndSettle();
+    final position = tester.getTopLeft(event);
+    final pending = Completer<List<Map<String, dynamic>>>();
+    source.fetchHistory = (_) => pending.future;
+
+    await tester.pump(const Duration(seconds: 15));
+    expect(source.calls, 2);
+    expect(source.historyCalls, [id, id]);
+    expect(find.text('Loading status history…'), findsNothing);
+    expect(tester.getTopLeft(event), position);
+    await tester.pump(const Duration(seconds: 30));
+    expect(source.calls, 2);
+    expect(tester.getTopLeft(event), position);
+    pending.complete(source.historyRows);
+    await tester.pump();
+    expect(tester.getTopLeft(event), position);
+
+    source.fetchHistory = null;
+    source.rows = [applicationRow(id, status: 'shortlisted')];
+    source.historyRows = [
+      ...source.historyRows,
+      historyRow('changed', status: 'shortlisted'),
+    ];
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('changed')), findsOneWidget);
+    expect(find.text('Shortlisted'), findsNWidgets(2));
+    expect(tester.getTopLeft(event), position);
+  });
+
+  testWidgets(
+    'polling pauses in the background and resumes with one schedule',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await open(tester);
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump(const Duration(seconds: 45));
+      expect(source.calls, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(source.calls, 2);
+      await tester.pump(const Duration(seconds: 15));
+      expect(source.calls, 3);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 30));
+      expect(source.calls, 3);
+    },
+  );
+
+  test(
+    'quiet refresh retains transient failures and clears denied data',
+    () async {
+      final repo = MyApplicationDetailsRepository(source, id);
+      addTearDown(repo.dispose);
+      await repo.load();
+      var notifications = 0;
+      repo.addListener(() => notifications++);
+      await repo.load(quietly: true);
+      expect(notifications, 0);
+      source.fetchHistory = (_) async => throw Exception('offline');
+      await repo.load(quietly: true);
+      expect(repo.events.single.id, 'initial');
+      expect(repo.historyError, isNull);
+      expect(notifications, 0);
+
+      source.fetchHistory = (_) async => throw const PostgrestException(
+        message: 'History access revoked',
+        code: '42501',
+      );
+      await repo.load(quietly: true);
+      expect(repo.events, isEmpty);
+      expect(repo.historyError, isNotNull);
+      expect(repo.application?.id, id);
+      source.fetch = () async => throw const PostgrestException(
+        message: 'Application access revoked',
+        code: '42501',
+      );
+      await repo.load(quietly: true);
+      expect(repo.application, isNull);
+      expect(repo.error, isNotNull);
+      expect(repo.events, isEmpty);
+    },
+  );
+
+  test(
+    'a pending revision never submits consent for a different offer',
+    () async {
+      const firstOfferId = '00000000-0000-4000-8000-000000000001';
+      const revisedOfferId = '00000000-0000-4000-8000-000000000002';
+      source.rows = [applicationRow(id, status: 'offered')];
+      source.offer = {
+        'offer_id': firstOfferId,
+        'application_id': id,
+        'offer_version': 1,
+        'employment_type': 'part_time',
+        'salary_period': 'hourly',
+        'salary_min_sen': '1200',
+        'salary_max_sen': '1400',
+        'currency': 'MYR',
+        'issued_by': '00000000-0000-4000-8000-000000000003',
+        'issued_at': '2026-11-04T10:11:37.58546Z',
+        'payment_basis_supported': true,
+        'is_current': true,
+        'is_accepted': false,
+      };
+      final repo = MyApplicationDetailsRepository(source, id);
+      addTearDown(repo.dispose);
+      await repo.load();
+      final pending = Completer<Map<String, dynamic>?>();
+      source.fetchOffer = (_) => pending.future;
+      final poll = repo.load(quietly: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(repo.compensationOffer?.offerId, firstOfferId);
+      expect(repo.offerLoading, isFalse);
+      final respond = repo.respond(repo.application!, 'accept_offer');
+      expect(repo.responding, isTrue);
+      expect(source.offerAcceptances, isEmpty);
+      final revised = {
+        ...source.offer!,
+        'offer_id': revisedOfferId,
+        'offer_version': 2,
+        'salary_max_sen': '1600',
+      };
+      pending.complete(revised);
+      await poll;
+      await respond;
+      expect(source.offerAcceptances, isEmpty);
+      expect(source.responses, isEmpty);
+      expect(repo.responseError, contains('offer changed'));
+      expect(repo.compensationOffer?.version, 2);
+      expect(repo.compensationOffer?.maximumSen, BigInt.from(1600));
+      expect(source.offerReads, [id, id]);
+
+      source.fetchOffer = null;
+      source.offer = revised;
+      source.sendOfferAcceptance = (_, _, _) async {
+        source.rows = [applicationRow(id, status: 'hired')];
+        source.offer = {...revised, 'is_accepted': true};
+      };
+      await repo.respond(repo.application!, 'accept_offer');
+      expect(source.offerAcceptances, [(id, revisedOfferId, 2)]);
+      expect(repo.application?.status, MyApplicationStatus.hired);
+      expect(repo.compensationOffer?.isAccepted, isTrue);
+    },
+  );
   for (final width in [
     320.0,
     360.0,
@@ -252,29 +450,20 @@ void main() {
       ];
       await open(tester, scale: 2);
       await tester.pumpAndSettle();
-      for (final label in [
-        amount,
-        periodLabel,
-        'Offer version',
-        'Version 3',
-        'Issued on',
-        actor,
-      ]) {
+      for (final label in [amount, periodLabel, 'Issued on', actor]) {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.textContaining('58546'), findsNothing);
+      expect(find.text('Version 3'), findsNothing);
       final latest = find.byKey(const ValueKey('latest'));
       expect(
         find.descendant(of: latest, matching: find.text('Latest')),
         findsOneWidget,
       );
       expect(find.text('Latest'), findsOneWidget);
-      final accept = find.widgetWithText(FilledButton, 'Accept Offer');
+      final accept = _button<FilledButton>('Accept Offer');
       expect(tester.widget<FilledButton>(accept).onPressed, isNotNull);
-      expect(
-        find.widgetWithText(OutlinedButton, 'Decline Offer'),
-        findsOneWidget,
-      );
+      expect(_button<OutlinedButton>('Decline Offer'), findsOneWidget);
       expect(
         tester.getTopLeft(accept).dy,
         lessThan(tester.getTopLeft(find.text('Application timeline')).dy),
@@ -306,7 +495,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text("You've been hired!"), findsOneWidget);
     expect(find.textContaining('any assigned shifts'), findsOneWidget);
-    expect(find.textContaining('Ending a hired arrangement'), findsOneWidget);
+    expect(
+      find.textContaining('request engagement closure when eligible'),
+      findsOneWidget,
+    );
     expect(find.textContaining('legacy offer'), findsOneWidget);
     expect(find.text('Compensation offer'), findsNothing);
     final message = find.widgetWithText(FilledButton, 'Message Employer');
@@ -488,19 +680,21 @@ void _polishedDetailsTests() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(FilledButton, 'Accept Offer'), findsOneWidget);
+      expect(_button<FilledButton>('Accept Offer'), findsOneWidget);
+      expect(_button<OutlinedButton>('Decline Offer'), findsOneWidget);
       expect(
-        find.widgetWithText(OutlinedButton, 'Decline Offer'),
-        findsOneWidget,
-      );
-      expect(
-        find.widgetWithText(TextButton, 'Withdraw Application'),
+        find.ancestor(
+          of: find.text('Withdraw Application'),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is OutlinedButton,
+          ),
+        ),
         findsOneWidget,
       );
       expect(find.byType(ChatApplicationButton), findsOneWidget);
       expect(find.text('Resume attached'), findsOneWidget);
       expect(
-        find.text(MyApplicationStatus.offered.lifecycleExplanation!),
+        find.textContaining("You've received a job offer!"),
         findsOneWidget,
       );
       final first = find.byKey(const ValueKey('applied'));

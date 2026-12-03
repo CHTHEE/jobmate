@@ -39,6 +39,12 @@ class _EmployerStatusChangeFormState extends State<EmployerStatusChangeForm> {
   late final Object? company;
   bool busy = false, success = false, leaving = false, invalid = false;
   String? error;
+  bool get revising =>
+      widget.next == MyApplicationStatus.offered &&
+      widget.applicant.status == MyApplicationStatus.offered;
+  String get actionLabel =>
+      revising ? 'Revise Offer' : employerTransitionLabel(widget.next);
+
   @override
   void initState() {
     super.initState();
@@ -191,11 +197,14 @@ class _EmployerStatusChangeFormState extends State<EmployerStatusChangeForm> {
           ? switch (widget.next) {
               MyApplicationStatus.shortlisted => 'Application shortlisted',
               MyApplicationStatus.interview => 'Interview stage updated',
-              MyApplicationStatus.offered => 'Offer sent',
+              MyApplicationStatus.offered =>
+                revising ? 'Offer revised' : 'Offer sent',
               MyApplicationStatus.rejected => 'Application rejected',
               _ => 'Application status updated',
             }
-          : '${employerTransitionLabel(widget.next)} applicant?',
+          : revising
+          ? 'Revise Offer?'
+          : '$actionLabel applicant?',
       actions: [
         TextButton(
           onPressed: busy ? null : close,
@@ -215,11 +224,7 @@ class _EmployerStatusChangeFormState extends State<EmployerStatusChangeForm> {
                     child: LoadingIndicator(compact: true),
                   )
                 : const Icon(Icons.check_circle_outline, size: 18),
-            label: Text(
-              busy
-                  ? 'Updating…'
-                  : 'Confirm ${employerTransitionLabel(widget.next)}',
-            ),
+            label: Text(busy ? 'Updating…' : 'Confirm $actionLabel'),
           ),
       ],
       children: [
@@ -245,7 +250,7 @@ class _EmployerStatusChangeFormState extends State<EmployerStatusChangeForm> {
                       fontSize: 13,
                     ),
                   ),
-                if (!success)
+                if (!success && !revising)
                   Wrap(
                     spacing: 8,
                     runSpacing: 4,
@@ -272,7 +277,7 @@ class _EmployerStatusChangeFormState extends State<EmployerStatusChangeForm> {
                   '${widget.applicant.name.trim().isEmpty ? 'This applicant' : widget.applicant.name} ${switch (widget.next) {
                     MyApplicationStatus.shortlisted => 'has been shortlisted successfully. You can continue reviewing this application.',
                     MyApplicationStatus.interview => 'has been moved to the interview stage successfully.',
-                    MyApplicationStatus.offered => 'has been sent a job offer successfully.',
+                    MyApplicationStatus.offered => revising ? 'has been sent a revised job offer.' : 'has been sent a job offer successfully.',
                     MyApplicationStatus.rejected => 'has been marked as rejected.',
                     _ => 'has an updated application status.',
                   }}${widget.repository.error == null ? '' : ' The applicant list could not refresh. Close this form and refresh the list.'}',
@@ -280,26 +285,29 @@ class _EmployerStatusChangeFormState extends State<EmployerStatusChangeForm> {
                 if (issuedOffer case final offer?) ...[
                   const SizedBox(height: 12),
                   Text(
-                    'Compensation Offer · Version ${offer.version}',
+                    'Issued compensation',
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   Text(offer.salaryRange),
-                  const Text(
-                    'These terms are saved as an immutable Offer version.',
-                  ),
+                  const Text('The applicant can review these issued terms.'),
                 ],
               ],
             )
           else ...[
-            Text(
-              'Change ${widget.applicant.status.label} to ${widget.next.label}?',
-            ),
-            const SizedBox(height: 8),
+            if (!revising) ...[
+              Text(
+                'Change ${widget.applicant.status.label} to ${widget.next.label}?',
+              ),
+              const SizedBox(height: 8),
+            ],
             Text(switch (widget.next) {
               MyApplicationStatus.shortlisted =>
                 'Add this applicant to the shortlist for further review.',
               MyApplicationStatus.interview => 'Move this application to the interview stage. This action does not schedule an interview.',
-              MyApplicationStatus.offered => 'Send an offer for this job. Hiring requires the worker to accept it.',
+              MyApplicationStatus.offered =>
+                revising
+                    ? 'Send a new version using the current job compensation. It replaces the outstanding offer.'
+                    : 'Send an offer for this job. Hiring requires the worker to accept it.',
               MyApplicationStatus.rejected => 'Mark this application as Rejected. Review the applicant and job before confirming.',
               _ => 'Review this status change before confirming.',
             }, style: const TextStyle(color: JobMateTheme.body, height: 1.4)),

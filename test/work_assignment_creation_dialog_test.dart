@@ -469,11 +469,8 @@ void main() {
       expect(find.text(expected), findsOneWidget);
       expect(find.text('Keep existing pin'), findsNothing);
       if (keepPin) {
-        expect(find.text('Draft pin: 3.118000, 101.677000'), findsOneWidget);
-        expect(
-          find.text('The workplace and map pin will be saved for this shift.'),
-          findsOneWidget,
-        );
+        expect(find.text('Draft pin: 3.118000, 101.677000'), findsNothing);
+        expect(find.text('Workplace pin selected'), findsOneWidget);
       }
       expect(source.creates, previousWrites);
       await tester.tap(find.text('Confirm & Save'));
@@ -528,7 +525,7 @@ void main() {
       expect(find.text('Review shift before saving'), findsOneWidget);
       expect(find.text('Saturday, 7 November 2026'), findsOneWidget);
       expect(find.text(uid(4)), findsNothing);
-      expect(find.text('8h 0m'), findsOneWidget);
+      expect(find.text('Scheduled duration: 8h 0m'), findsOneWidget);
       expect(find.text('QA workplace'), findsOneWidget);
       expect(find.byTooltip('Close assignment dialog'), findsOneWidget);
       await tester.tap(find.text('Back'));

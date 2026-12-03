@@ -54,6 +54,7 @@ class ApplicantProfileButton extends StatelessWidget {
     this.resumeOpener,
     this.createChatRepository,
     this.reputationGateway,
+    this.compact = false,
     super.key,
   });
 
@@ -65,6 +66,7 @@ class ApplicantProfileButton extends StatelessWidget {
   final ResumePdfOpener? resumeOpener;
   final ChatRepository Function()? createChatRepository;
   final CrossPartyReputationGateway? reputationGateway;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
@@ -83,7 +85,16 @@ class ApplicantProfileButton extends StatelessWidget {
       ),
     ),
     icon: const Icon(Icons.account_circle_outlined),
-    label: const Text('View applicant profile'),
+    label: compact
+        ? const Tooltip(
+            message: 'View applicant profile',
+            excludeFromSemantics: true,
+            child: Text(
+              'View Profile',
+              semanticsLabel: 'View applicant profile',
+            ),
+          )
+        : const Text('View applicant profile'),
   );
 }
 

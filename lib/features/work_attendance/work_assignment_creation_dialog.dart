@@ -716,7 +716,7 @@ class _WorkAssignmentCreationDialogState
           ],
         ),
         content: SizedBox(
-          width: 760,
+          width: _confirm ? 520 : 760,
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxHeight: MediaQuery.sizeOf(context).height * .70,
@@ -795,29 +795,40 @@ class _WorkAssignmentCreationDialogState
                             'Confirm the Malaysia date, time and worker assignment below.',
                             textAlign: TextAlign.center,
                           ),
-                          const SizedBox(height: 20),
-                          ShiftReviewTable(
-                            rows: [
-                              ('Company', _candidate!.companyName),
-                              ('Worker', _candidate!.applicantName),
-                              ('Hired job', _candidate!.jobTitle),
-                              ('Date', shiftDateLabel(_start!, full: true)),
-                              (
-                                'Scheduled time',
-                                shiftTimeRange(_start!, _end!),
-                              ),
-                              (
-                                'Scheduled duration',
-                                '${_end!.difference(_start!).inHours}h ${_end!.difference(_start!).inMinutes.remainder(60)}m',
-                              ),
-                              ('Workplace', _location.text.trim()),
-                              ('Map pin', _pinStatus),
+                          const SizedBox(height: 12),
+                          ShiftDetailPanel(
+                            title: _candidate!.applicantName,
+                            icon: Icons.person_outline,
+                            children: [
+                              Text(_candidate!.jobTitle),
+                              Text(_candidate!.companyName),
                             ],
                           ),
-                          if (_workplacePin != null)
-                            const Text(
-                              'The workplace and map pin will be saved for this shift.',
-                            ),
+                          const SizedBox(height: 8),
+                          ShiftDetailPanel(
+                            title: 'Schedule (MYT)',
+                            icon: Icons.event_outlined,
+                            children: [
+                              Text(shiftDateLabel(_start!, full: true)),
+                              Text(shiftTimeRange(_start!, _end!)),
+                              Text(
+                                'Scheduled duration: ${_end!.difference(_start!).inHours}h ${_end!.difference(_start!).inMinutes.remainder(60)}m',
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          ShiftDetailPanel(
+                            title: 'Workplace',
+                            icon: Icons.location_on_outlined,
+                            children: [
+                              Text(_location.text.trim()),
+                              Text(
+                                _workplacePin == null
+                                    ? 'No map pin selected'
+                                    : 'Workplace pin selected',
+                              ),
+                            ],
+                          ),
                           const SizedBox(height: 12),
                           const Text(
                             'Confirming creates a real assignment. Existing assignments are not edited. If the result is uncertain, check assignments before taking any further action.',
@@ -1062,6 +1073,7 @@ class _WorkAssignmentCreationDialogState
         ),
         actions: [
           _AssignmentFooter(
+            width: _confirm ? 520 : 760,
             children: [
               if (!_confirm || (locked && !saving) || accountChanged)
                 OutlinedButton(
@@ -1193,11 +1205,12 @@ class _SaveAssignmentLabel extends StatelessWidget {
 }
 
 class _AssignmentFooter extends StatelessWidget {
-  const _AssignmentFooter({required this.children});
+  const _AssignmentFooter({required this.children, required this.width});
   final List<Widget> children;
+  final double width;
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 760,
+    width: width,
     child: MediaQuery.sizeOf(context).width < 600
         ? Column(
             mainAxisSize: MainAxisSize.min,

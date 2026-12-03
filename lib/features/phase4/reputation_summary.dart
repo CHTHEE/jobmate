@@ -62,7 +62,9 @@ class _RatingSummary extends StatelessWidget {
               : excluded != null && excluded > 0
               ? 'No eligible ratings'
               : 'No ratings yet',
-          style: JobMateTheme.numberText,
+          style: rating == null
+              ? Theme.of(context).textTheme.titleMedium
+              : JobMateTheme.numberText,
         ),
         if (rating != null) RatingStars(rating: rating),
         const SizedBox(height: 8),

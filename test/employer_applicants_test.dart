@@ -160,6 +160,10 @@ void main() {
       );
       expect(find.text('DEMO / PREVIEW'), findsNothing);
       expect(find.text('Shortlist'), findsOneWidget);
+      final menu = find.byTooltip('More actions');
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
       expect(find.text('Reject'), findsOneWidget);
       expect(source.requests, ['real-job-id']);
       expect(tester.takeException(), isNull);

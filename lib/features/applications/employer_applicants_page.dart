@@ -7,18 +7,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/expandable_filter_bar.dart';
 import '../../shared/widgets/design_primitives.dart';
+import '../../shared/widgets/loading_feedback.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import 'employer_applicant_card.dart';
 import '../disputes/dispute_context_action.dart';
 import '../disputes/dispute_submission_context.dart';
+import '../jobs/employer_job_card.dart' show postingStatusLabel;
 import '../jobs/job_preview.dart';
 import '../chat/chat_application_button.dart';
 import 'employer_applicants_repository.dart';
 import 'employer_applicant_profile.dart';
 import 'module2_widgets.dart';
+import 'my_application_presentation.dart';
 import 'my_applications_repository.dart';
 import 'employer_status_change_form.dart';
 import 'employer_resume_button.dart';
@@ -28,9 +32,9 @@ class EmployerApplicantsPage extends StatefulWidget {
   const EmployerApplicantsPage({
     super.key,
     required this.source,
-    this.jobId,
+    String? jobId,
     this.applicantUnseen,
-  });
+  }) : jobId = jobId == '' ? null : jobId;
   final EmployerApplicantsSource source;
   final String? jobId;
   final ApplicantUnseenController? applicantUnseen;
@@ -121,12 +125,170 @@ class _EmployerApplicantsPageState extends State<EmployerApplicantsPage>
     if (mounted) await repo.load();
   }
 
+  Future<void> _viewOffer(JobApplicant applicant) async {
+    final repository = repo;
+    final actor = repository.source.userId;
+    final session = repository.sessionToken;
+    final companyId = repository.context?.access.company?['company_id'];
+    JobApplicant? outstandingOffer() =>
+        mounted &&
+            identical(repo, repository) &&
+            repository.active &&
+            repository.source.userId == actor &&
+            identical(repository.sessionToken, session) &&
+            repository.context?.access.allowed == true &&
+            repository.job != null &&
+            repository.context?.access.company?['company_id'] == companyId
+        ? repository.applicants
+              .where(
+                (row) =>
+                    row.id == applicant.id &&
+                    row.status == MyApplicationStatus.offered,
+              )
+              .firstOrNull
+        : null;
+    bool canRevise() =>
+        outstandingOffer() != null &&
+        !repository.updating &&
+        canOfferForJob(
+          repository.job!,
+          versionedOffersEnabled: repository.compensationOffersEnabled,
+          reissue: true,
+        );
+
+    Future<EmployerOfferSnapshot?>? read;
+    final revise = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => ListenableBuilder(
+          listenable: repository,
+          builder: (context, _) => FutureBuilder(
+            future: read ??= repository.viewOffer(applicant),
+            builder: (context, result) {
+              final current = outstandingOffer();
+              final loaded = result.connectionState == ConnectionState.done;
+              final snapshot = loaded ? result.data : null;
+              final denied =
+                  result.hasError && workspaceAccessDenied(result.error!);
+              final status = snapshot?.status ?? current?.status;
+              return AlertDialog(
+                constraints: const BoxConstraints(minWidth: 480, maxWidth: 520),
+                title: const Text('View Offer'),
+                scrollable: true,
+                content: current == null || denied
+                    ? const Text('This offer is no longer available.')
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            current.name,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(repository.job!['title'] as String),
+                          const SizedBox(height: 12),
+                          MyApplicationStatusBadge(status!),
+                          if (status == MyApplicationStatus.offered) ...[
+                            const SizedBox(height: 8),
+                            const Text('Awaiting the applicant’s response.'),
+                          ],
+                          const SizedBox(height: 12),
+                          if (!loaded)
+                            const LoadingProgress(
+                              label: 'Loading issued compensation',
+                            )
+                          else if (result.hasError) ...[
+                            const Text(
+                              'Could not load the issued compensation.',
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                final nextRead = repository.viewOffer(
+                                  applicant,
+                                );
+                                setDialogState(() {
+                                  read = nextRead;
+                                });
+                              },
+                              child: const Text('Retry'),
+                            ),
+                          ] else if (snapshot?.terms case final terms?)
+                            ApplicationCompensationCard(
+                              terms: terms,
+                              embedded: true,
+                            )
+                          else if (status == MyApplicationStatus.offered)
+                            const Text(
+                              'Sent compensation terms are unavailable in this view.',
+                            ),
+                        ],
+                      ),
+                actions: [
+                  if (loaded &&
+                      !result.hasError &&
+                      status == MyApplicationStatus.offered &&
+                      canRevise())
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(context, false),
+                            child: const Text('Close'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () => Navigator.pop(context, true),
+                            child: const Text(
+                              'Revise Offer',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Close'),
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    if (!mounted || !identical(repo, repository) || revise != true) return;
+    if (!canRevise()) return;
+    await moduleModal<void>(
+      context,
+      EmployerStatusChangeForm(
+        repository: repository,
+        applicant: outstandingOffer()!,
+        next: MyApplicationStatus.offered,
+      ),
+    );
+  }
+
   void clear() => setState(() {
     search.clear();
     status = '';
     tab = 'All';
     sort = 'Newest';
   });
+
+  Future<void> _changeStatus(
+    JobApplicant applicant,
+    MyApplicationStatus next,
+  ) => moduleModal<void>(
+    context,
+    EmployerStatusChangeForm(
+      repository: repo,
+      applicant: applicant,
+      next: next,
+    ),
+  );
 
   List<JobApplicant> _filteredRows() =>
       repo.search(query: search.text, tab: tab, status: status, sort: sort);
@@ -231,82 +393,110 @@ class _EmployerApplicantsPageState extends State<EmployerApplicantsPage>
                   actionLabel: 'Retry',
                 )
               else ...[
-                DropdownButtonFormField<String>(
-                  key: ValueKey('applicant-job-${widget.jobId}'),
-                  initialValue: job == null ? '' : widget.jobId!,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Job posting'),
-                  items: [
-                    const DropdownMenuItem(
-                      value: '',
-                      child: Text('Select a job'),
-                    ),
-                    for (final post
-                        in repo.context?.jobs ?? <Map<String, dynamic>>[])
-                      DropdownMenuItem(
-                        value: post['job_id'] as String,
-                        child: Text(
-                          '${post['title']} (${workspaceLabel(post['status'] as String)})',
-                          overflow: TextOverflow.ellipsis,
+                if (widget.jobId == null) ...[
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Job posting',
                         ),
+                        hint: const Text('Select a job'),
+                        items: [
+                          for (final post in repo.context?.jobs ?? const [])
+                            DropdownMenuItem(
+                              value: post['job_id'] as String,
+                              child: Text(
+                                '${post['title']} (${postingStatusLabel(post['status'] as String)})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (id) {
+                          if (id == null) return;
+                          context.go(
+                            Uri(
+                              path: AppRoutes.applicants,
+                              queryParameters: {'posting': id},
+                            ).toString(),
+                          );
+                        },
                       ),
-                  ],
-                  onChanged: (id) {
-                    if (id != null) {
-                      context.go(
-                        Uri(
-                          path: AppRoutes.applicants,
-                          queryParameters: id.isEmpty ? null : {'posting': id},
-                        ).toString(),
-                      );
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                if (widget.jobId == null)
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   const ModuleState(
                     title: 'Select a job to view applicants',
                     message: 'Choose a posting above or open View Applicants from My Job Postings.',
-                  )
-                else if (job == null)
+                  ),
+                ] else if (job == null)
                   const ModuleState(
                     title: 'Job unavailable',
                     message: 'This job is unavailable or you no longer have company access.',
                   )
                 else ...[
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: JobMateTheme.divider),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                  WorkspaceCard(
+                    variant: WorkspaceCardVariant.summary,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          job['title'] as String,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w600),
+                        LayoutBuilder(
+                          builder: (context, box) {
+                            final status = job['status'] as String;
+                            final badge = WorkspaceStatus(
+                              status,
+                              label: postingStatusLabel(status),
+                            );
+                            final textTheme = Theme.of(context).textTheme;
+                            final trailing =
+                                box.maxWidth >=
+                                340 *
+                                    MediaQuery.textScalerOf(context).scale(14) /
+                                    14;
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const ApplicationIconTile(Icons.work_outline),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        job['title'] as String,
+                                        style: textTheme.titleMedium,
+                                      ),
+                                      if (company?['company_name']
+                                          case final String name)
+                                        Text(name, style: textTheme.bodyMedium),
+                                      if (!trailing) badge,
+                                    ],
+                                  ),
+                                ),
+                                if (trailing) ...[
+                                  const SizedBox(width: 12),
+                                  badge,
+                                ],
+                              ],
+                            );
+                          },
                         ),
-                        if (company?['company_name'] != null)
-                          Text(
-                            company!['company_name'] as String,
-                            style: const TextStyle(color: JobMateTheme.body),
-                          ),
+                        const SizedBox(height: 4),
                         Wrap(
                           spacing: 12,
                           runSpacing: 8,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            WorkspaceStatus(job['status'] as String),
                             TextButton.icon(
                               onPressed: () => showDialog<void>(
                                 context: context,
                                 builder: (_) => JobPreview(
                                   job: job,
                                   company: company!['company_name'] as String,
-                                  logo: repo.context!.access.logo,
+                                  logo: repo.context?.access.logo,
                                 ),
                               ),
                               icon: const Icon(
@@ -411,15 +601,33 @@ class _EmployerApplicantsPageState extends State<EmployerApplicantsPage>
                                   'Application status: ${applicant.status.label}',
                             ),
                             onSubmitted: () => repo.load(quietly: true),
+                            additionalAction:
+                                applicant.employerNext.contains(
+                                  MyApplicationStatus.rejected,
+                                )
+                                ? PopupMenuItem(
+                                    value: 'reject',
+                                    onTap: () => _changeStatus(
+                                      applicant,
+                                      MyApplicationStatus.rejected,
+                                    ),
+                                    child: const ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: Icon(Icons.person_off_outlined),
+                                      title: Text('Reject'),
+                                    ),
+                                  )
+                                : null,
                           ),
                           offerAvailable: canOfferForJob(
                             job,
                             versionedOffersEnabled:
                                 repo.compensationOffersEnabled,
-                            reissue:
-                                applicant.status == MyApplicationStatus.offered,
+                            reissue: false,
                           ),
+                          onViewOffer: () => _viewOffer(applicant),
                           profileAction: ApplicantProfileButton(
+                            compact: true,
                             applicationId: applicant.id,
                             applicant: applicant,
                             jobTitle: job['title'] as String,
@@ -435,19 +643,14 @@ class _EmployerApplicantsPageState extends State<EmployerApplicantsPage>
                                   applicant: applicant,
                                 ),
                           messageAction: ChatApplicationButton(
+                            compact: true,
                             key: ValueKey('chat:${applicant.id}'),
                             applicationId: applicant.id,
                             employer: true,
                             enabled: !repo.updating,
                           ),
-                          onTransition: (next) => moduleModal<void>(
-                            context,
-                            EmployerStatusChangeForm(
-                              repository: repo,
-                              applicant: applicant,
-                              next: next,
-                            ),
-                          ),
+                          onTransition: (next) =>
+                              _changeStatus(applicant, next),
                         ),
                     ],
                   ),

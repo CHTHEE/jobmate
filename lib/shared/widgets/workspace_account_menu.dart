@@ -132,44 +132,51 @@ class _WorkspaceAccountMenuState extends State<WorkspaceAccountMenu> {
             _signOut();
         }
       },
-      itemBuilder: (context) => [
-        const PopupMenuItem(
-          value: _AccountAction.account,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.person_outline),
-              SizedBox(width: 12),
-              Flexible(child: Text('My Account')),
-            ],
-          ),
-        ),
-        if (widget.role == 'employer') ...[
-          const PopupMenuItem(
-            value: _AccountAction.reputation,
+      itemBuilder: (context) {
+        final theme = Theme.of(context);
+        final popupTheme = PopupMenuTheme.of(context);
+        final labelStyle = theme.useMaterial3
+            ? popupTheme.labelTextStyle?.resolve(const {})
+            : popupTheme.textStyle;
+        final foreground = labelStyle?.color ?? theme.colorScheme.onSurface;
+        return [
+          PopupMenuItem(
+            value: _AccountAction.account,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.stars_outlined),
-                SizedBox(width: 12),
-                Flexible(child: Text('Company Reputation')),
+                Icon(Icons.person_outline, color: foreground),
+                const SizedBox(width: 12),
+                const Flexible(child: Text('My Account')),
               ],
             ),
           ),
-        ],
-        const PopupMenuDivider(),
-        const PopupMenuItem(
-          value: _AccountAction.signOut,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.logout),
-              SizedBox(width: 12),
-              Flexible(child: Text('Sign out')),
-            ],
+          if (widget.role == 'employer')
+            PopupMenuItem(
+              value: _AccountAction.reputation,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.stars_outlined, color: foreground),
+                  const SizedBox(width: 12),
+                  const Flexible(child: Text('Company Reputation')),
+                ],
+              ),
+            ),
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            value: _AccountAction.signOut,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.logout, color: foreground),
+                const SizedBox(width: 12),
+                const Flexible(child: Text('Sign out')),
+              ],
+            ),
           ),
-        ),
-      ],
+        ];
+      },
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: JobMateTheme.space8,

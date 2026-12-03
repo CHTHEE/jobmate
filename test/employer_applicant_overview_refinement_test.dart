@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'support/workspace_navigation_test_helper.dart';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jobmate/features/applications/compensation_offer.dart';
 import 'package:go_router/go_router.dart';
 import 'package:jobmate/features/applications/employer_applicant_card.dart';
 import 'package:jobmate/features/applications/employer_applicants_page.dart';
@@ -176,7 +175,7 @@ void main() {
   );
 
   testWidgets(
-    'selector preserves posting query and never aggregates across jobs',
+    'direct posting URLs hide the selector and the unscoped route can select a job',
     (tester) async {
       source.fetchApplicants = (id) async => [
         {...applicantRow(id), 'applicant_name': 'Applicant for $id'},
@@ -202,7 +201,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Applicant for real-job-id'), findsOneWidget);
       expect(find.text('All Job Posts'), findsNothing);
-      await choose(tester, 'Job posting', 'Closed posting (closed)');
+      expect(find.text('Job posting'), findsNothing);
+      expect(find.text('View Job'), findsOneWidget);
+      expect(find.text('Edit Job'), findsOneWidget);
+      router.go('/applicants?posting=');
+      await tester.pumpAndSettle();
+      expect(find.text('Select a job to view applicants'), findsOneWidget);
+      expect(find.byType(ApplicantSummaryFilters), findsNothing);
+      await choose(tester, 'Job posting', 'Closed posting (Closed)');
       expect(
         router.routeInformationProvider.value.uri.queryParameters['posting'],
         'closed-job-id',
@@ -210,10 +216,8 @@ void main() {
       expect(find.text('Applicant for closed-job-id'), findsOneWidget);
       expect(find.text('Applicant for real-job-id'), findsNothing);
       expect(find.text('Edit Job'), findsNothing);
-      await choose(tester, 'Job posting', 'Select a job');
+      expect(find.text('Job posting'), findsNothing);
       expect(source.requests, ['real-job-id', 'closed-job-id']);
-      expect(find.text('Select a job to view applicants'), findsOneWidget);
-      expect(find.byType(ApplicantSummaryFilters), findsNothing);
       await tap(tester, find.text('Back to My Job Postings'));
       expect(find.text('Posting root'), findsOneWidget);
     },
@@ -253,7 +257,7 @@ void main() {
   testWidgets(
     'card actions preserve every status without rendering internal IDs or generic explanations',
     (tester) async {
-      var profiles = 0, resumes = 0, messages = 0;
+      var profiles = 0, resumes = 0, messages = 0, offers = 0;
       final transitions = <MyApplicationStatus>[];
       for (final status in MyApplicationStatus.values) {
         final applicant = JobApplicant({
@@ -282,30 +286,33 @@ void main() {
                     child: const Text('Message callback'),
                   ),
                   onTransition: transitions.add,
+                  onViewOffer: () => offers++,
                 ),
               ),
             ),
           ),
         );
         expect(find.text(status.label), findsOneWidget);
-        for (final next in MyApplicationStatus.values) {
-          final label = employerTransitionLabel(next);
-          if (applicant.employerNext.contains(next)) {
-            await tap(tester, find.text(label));
+        if (status == MyApplicationStatus.offered) {
+          expect(find.text('Make Offer'), findsNothing);
+          await tap(tester, find.text('View Offer'));
+        } else {
+          expect(find.text('View Offer'), findsNothing);
+          for (final next in applicant.employerNext.where(
+            (state) => state != MyApplicationStatus.rejected,
+          )) {
+            await tap(tester, find.text(employerTransitionLabel(next)));
           }
         }
         expect(
           tester.widgetList<FilledButton>(find.byType(FilledButton)).length,
-          applicant.employerNext
-              .where((next) => next != MyApplicationStatus.rejected)
-              .length,
+          status == MyApplicationStatus.offered
+              ? 1
+              : applicant.employerNext
+                    .where((next) => next != MyApplicationStatus.rejected)
+                    .length,
         );
-        expect(
-          find.text('Reject'),
-          applicant.employerNext.contains(MyApplicationStatus.rejected)
-              ? findsOneWidget
-              : findsNothing,
-        );
+        expect(find.text('Reject'), findsNothing);
         if (status.lifecycleExplanation != null) {
           expect(find.text(status.lifecycleExplanation!), findsNothing);
         }
@@ -325,17 +332,184 @@ void main() {
       expect(profiles, 8);
       expect(resumes, 8);
       expect(messages, 8);
+      expect(offers, 1);
       expect(transitions, [
         MyApplicationStatus.shortlisted,
-        MyApplicationStatus.rejected,
         MyApplicationStatus.interview,
-        MyApplicationStatus.rejected,
         MyApplicationStatus.offered,
-        MyApplicationStatus.rejected,
-        if (p03CompensationOffersEnabled) MyApplicationStatus.offered,
       ]);
     },
   );
+
+  testWidgets('desktop applicant rows align footers across resume states', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1050);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    source.rows = [
+      {
+        ...applicantRow('attached'),
+        'applicant_name':
+            'Regional Customer Service and Operations Coordinator',
+        'resume_id': 'attached-resume',
+        'cover_note': List.filled(
+          8,
+          'I can work on the advertised shifts.',
+        ).join(' '),
+      },
+      applicantRow('unattached', status: 'shortlisted'),
+    ];
+    await show(tester);
+    final attached = find.byKey(const ValueKey('attached'));
+    final unattached = find.byKey(const ValueKey('unattached'));
+    Finder inCard(Finder card, Finder child) =>
+        find.descendant(of: card, matching: child);
+    double top(Finder card, Finder child) =>
+        tester.getTopLeft(inCard(card, child)).dy;
+    expect(tester.getTopLeft(attached).dy, tester.getTopLeft(unattached).dy);
+    expect(tester.getSize(attached).height, tester.getSize(unattached).height);
+    for (final child in [
+      find.byKey(const ValueKey('applicant-action-footer')),
+      find.text('View Profile'),
+      find.text('Message'),
+    ]) {
+      expect(top(attached, child), top(unattached, child));
+    }
+    expect(
+      top(attached, find.text('View Resume')),
+      top(unattached, find.text('Resume unavailable')),
+    );
+    expect(
+      top(attached, find.text('Shortlist')),
+      top(unattached, find.text('Move to Interview')),
+    );
+    expect(
+      top(attached, find.text('View Profile')),
+      top(attached, find.text('View Resume')),
+    );
+    expect(
+      top(attached, find.text('Message')),
+      closeTo(top(attached, find.text('Shortlist')), 2),
+    );
+    expect(
+      top(attached, find.text('Message')),
+      greaterThan(top(attached, find.text('View Profile'))),
+    );
+    for (final (label, description) in [
+      ('View Profile', 'View applicant profile'),
+      ('Message', 'Message Applicant'),
+    ]) {
+      expect(
+        find.byWidgetPredicate(
+          (widget) => widget is Tooltip && widget.message == description,
+        ),
+        findsNWidgets(2),
+      );
+      expect(
+        tester
+            .widgetList<Text>(find.text(label))
+            .map((text) => text.semanticsLabel),
+        [description, description],
+      );
+    }
+    expect(find.byType(EmployerResumeButton), findsOneWidget);
+    final unavailable = tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text('Resume unavailable'),
+        matching: find.byWidgetPredicate((widget) => widget is OutlinedButton),
+      ),
+    );
+    expect(unavailable.onPressed, isNull);
+    expect(source.resumeRequests, isEmpty);
+  });
+
+  testWidgets('overflow retains dispute and eligible rejection confirmation', (
+    tester,
+  ) async {
+    source.rows = [
+      applicantRow('pending'),
+      applicantRow('hired', status: 'hired'),
+    ];
+    await show(tester);
+    final pendingMenu = find.descendant(
+      of: find.byKey(const ValueKey('pending')),
+      matching: find.byTooltip('More actions'),
+    );
+    expect(find.text('Reject'), findsNothing);
+    await tap(tester, pendingMenu);
+    expect(find.text('Report a dispute'), findsOneWidget);
+    await tap(tester, find.text('Reject'));
+    expect(find.text('Reject applicant?'), findsOneWidget);
+    expect(source.updates, isEmpty);
+    await tap(tester, find.text('Confirm Reject'));
+    expect(source.updates.single.$1, 'pending');
+    expect(source.updates.single.$2, MyApplicationStatus.rejected);
+    await tap(tester, find.text('Done'));
+    final hiredMenu = find.descendant(
+      of: find.byKey(const ValueKey('hired')),
+      matching: find.byTooltip('More actions'),
+    );
+    await tap(tester, hiredMenu);
+    expect(find.text('Report a dispute'), findsOneWidget);
+    expect(find.text('Reject'), findsNothing);
+  });
+
+  testWidgets(
+    'issued offer opens read-only status and can be explicitly revised',
+    (tester) async {
+      const id = '00000000-0000-4000-8000-000000000073';
+      source.data = EmployerPostingContext(source.data.access, [
+        for (final job in source.data.jobs)
+          {...job, 'employment_type': 'part_time', 'salary_period': 'hourly'},
+      ]);
+      source.rows = [applicantRow(id, status: 'interview')];
+      await show(tester);
+      await tap(tester, find.text('Make Offer'));
+      await tap(tester, find.text('Confirm Make Offer'));
+      expect(find.text('Offer sent'), findsOneWidget);
+      expect(find.text('Issued compensation'), findsOneWidget);
+      expect(find.textContaining('Version 1'), findsNothing);
+      await tap(tester, find.text('Done'));
+      expect(find.text('Make Offer'), findsNothing);
+      await tap(tester, find.text('View Offer'));
+      expect(find.text('Awaiting the applicant’s response.'), findsOneWidget);
+      expect(source.offerRequests, hasLength(1));
+      await tap(tester, find.text('Revise Offer'));
+      expect(find.text('Revise Offer?'), findsOneWidget);
+      expect(source.offerRequests, hasLength(1));
+      await tap(tester, find.text('Confirm Revise Offer'));
+      expect(find.text('Offer revised'), findsOneWidget);
+      expect(find.text('Issued compensation'), findsOneWidget);
+      expect(find.textContaining('Version 2'), findsNothing);
+      expect(
+        source.offerRequests.map((request) => request.$2).toSet(),
+        hasLength(2),
+      );
+      expect(source.offerRequests.map((request) => request.$1), [id, id]);
+      expect(source.updates, isEmpty);
+      await tap(tester, find.text('Done'));
+      expect(find.text('View Offer'), findsOneWidget);
+      expect(find.text('Make Offer'), findsNothing);
+    },
+  );
+
+  testWidgets('legacy outstanding offer has no revision action', (
+    tester,
+  ) async {
+    source.data = EmployerPostingContext(source.data.access, [
+      for (final job in source.data.jobs)
+        {...job, 'employment_type': 'full_time', 'salary_period': 'monthly'},
+    ]);
+    source.rows = [applicantRow('legacy', status: 'offered')];
+    await show(tester);
+    await tap(tester, find.text('View Offer'));
+    expect(find.text('Revise Offer'), findsNothing);
+    expect(find.text('Make Offer'), findsNothing);
+    expect(source.offerRequests, isEmpty);
+    expect(source.updates, isEmpty);
+  });
 
   testWidgets(
     'long identities, metadata, terminal text and filters wrap from 320 to 1920',
@@ -388,7 +562,7 @@ void main() {
         expect(find.byType(EmployerApplicantCard), findsNWidgets(2));
         expect(find.text('No resume attached'), findsNWidgets(2));
         expect(find.byType(EmployerResumeButton), findsNothing);
-        await tester.ensureVisible(find.text('Reject'));
+        await tester.ensureVisible(find.text('Shortlist'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'width $width');
       }

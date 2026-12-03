@@ -12,6 +12,7 @@ import 'package:jobmate/features/applications/module2_widgets.dart';
 import 'package:jobmate/features/applications/my_applications_repository.dart';
 import 'package:jobmate/features/chat/chat_application_button.dart';
 import 'package:jobmate/features/chat/chat_repository.dart';
+import 'package:jobmate/features/phase4/reputation_gateway.dart';
 import 'package:jobmate/shared/theme/jobmate_theme.dart';
 
 import 'fixtures/employer_applicants_source.dart';
@@ -27,6 +28,21 @@ class ProfileFixture implements ApplicantProfileRepository {
     requests.add(id);
     return fetch?.call() ?? Future.value(data);
   }
+}
+
+class ApplicantReputationFixture implements CrossPartyReputationGateway {
+  final requests = <String>[];
+  var result = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> applicantSummary(String applicationId) {
+    requests.add(applicationId);
+    return result.future;
+  }
+
+  @override
+  Future<Map<String, dynamic>> visibleCompanySummary(String companyId) =>
+      throw UnimplementedError();
 }
 
 void main() {
@@ -57,16 +73,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Widget button({FakeOpener? opener, ChatRepository Function()? chat}) =>
-      ApplicantProfileButton(
-        applicationId: chatApplication,
-        applicant: repo.applicants.single,
-        jobTitle: 'Part-Time Cafe Crew',
-        applicantsRepository: repo,
-        repository: profile,
-        resumeOpener: opener,
-        createChatRepository: chat,
-      );
+  Widget button({
+    FakeOpener? opener,
+    ChatRepository Function()? chat,
+    CrossPartyReputationGateway? reputation,
+  }) => ApplicantProfileButton(
+    applicationId: chatApplication,
+    applicant: repo.applicants.single,
+    jobTitle: 'Part-Time Cafe Crew',
+    applicantsRepository: repo,
+    repository: profile,
+    resumeOpener: opener,
+    createChatRepository: chat,
+    reputationGateway: reputation,
+  );
   Future<void> open(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -76,6 +96,60 @@ void main() {
     );
     await tap(tester, find.text('View applicant profile'));
   }
+
+  testWidgets(
+    'profile loads authorized reputation and offers retry after failure',
+    (tester) async {
+      final reputation = ApplicantReputationFixture();
+      profile.data = {
+        'profile': <String, dynamic>{},
+        'skills': [
+          {'skill_name': 'Teamwork', 'proficiency': 'Advanced'},
+        ],
+      };
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: JobMateTheme.light(),
+          home: Scaffold(body: button(reputation: reputation)),
+        ),
+      );
+      await tester.tap(find.text('View applicant profile'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(reputation.requests, [chatApplication]);
+      expect(find.text('Loading reputation'), findsOneWidget);
+      reputation.result.completeError(
+        const PostgrestException(message: 'Access denied', code: '42501'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Reputation unavailable'), findsOneWidget);
+      await tester.ensureVisible(find.text('Retry reputation'));
+      await tester.pumpAndSettle();
+      reputation.result = Completer<Map<String, dynamic>>();
+      await tester.tap(find.text('Retry reputation'));
+      await tester.pump();
+      expect(reputation.requests, [chatApplication, chatApplication]);
+      reputation.result.complete({
+        'application_id': chatApplication,
+        'core_average': null,
+        'rated_application_count': 0,
+        'published_application_count': 0,
+        'verified_completed_shift_count': 3,
+      });
+      await tester.pumpAndSettle();
+      final emptyRating = find.text('No ratings yet');
+      final context = tester.element(emptyRating);
+      expect(
+        tester.widget<Text>(emptyRating).style,
+        Theme.of(context).textTheme.titleMedium,
+      );
+      expect(find.text('Verified completed shifts'), findsOneWidget);
+      expect(find.text('0 published evaluations'), findsOneWidget);
+      expect(find.text('Teamwork - Advanced'), findsOneWidget);
+      expect(find.text('Refresh Reputation'), findsNothing);
+      expect(find.text('Retry reputation'), findsNothing);
+    },
+  );
 
   testWidgets(
     'identity, application context, empty sections and status use authorized rows without identifiers',

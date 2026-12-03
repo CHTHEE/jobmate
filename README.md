@@ -385,13 +385,18 @@ and already versioned Offers cannot fall back to legacy issuance or acceptance.
 Employer and Job Seeker payment routes do not fall back to legacy Sandbox checkout.
 
 Employers issue immutable terms from Applicants. Workers accept the exact Offer
-version from Application Details. Versioned Offers cover Part-time/Temporary
-Hourly/Daily jobs. Deployed settlement covers Part-time Hourly and Temporary
-Hourly engagements with both salary bounds, verified effective Attendance,
-Engagement Closure and no unresolved related Dispute. Confirmed absence adds
-zero payable time and does not block otherwise eligible work. Nonpositive
-verified overlap and all-zero payable work block settlement. Existing hired
-Applications without accepted versioned terms remain ineligible.
+version from Application Details. View Offer shows the response status and the
+exact issued terms for outstanding versioned offers. The operator confirmed the
+employer reader is deployed and verified the offer and acceptance flow. Revise
+Offer uses the existing issuance rules. See the
+[employer snapshot review and Dashboard steps](docs/employer_offer_snapshot_release.md).
+Versioned Offers cover Part-time/Temporary Hourly/Daily jobs. Deployed settlement
+covers Part-time Hourly and Temporary Hourly engagements
+with both salary bounds, verified effective Attendance, Engagement Closure
+and no unresolved related Dispute. Confirmed absence adds zero payable time
+and does not block otherwise eligible work. Nonpositive verified overlap and
+all-zero payable work block settlement. Existing hired Applications without
+accepted versioned terms remain ineligible.
 
 Payments shows the latest salary proposal, decision and recorded payment.
 Workers can reject a pending proposal with blocked evidence. Confirmation
@@ -732,10 +737,11 @@ The picker alone caps text scaling at 1.3 to keep its fixed-size Material contro
 usable on narrow screens; the surrounding scrollable form retains full scaling.
 Worker attendance groups shifts by hired application ID, with the job title,
 company name and shift count shown once per group. My Work Shifts starts with
-groups collapsed and previews the next upcoming shift. Shifts that need worker
-action stay accessible while collapsed. The Show application shifts control
-appears below the preview or summary. Attendance History also starts with
-groups collapsed. Show attendance records expands each group independently.
+groups collapsed and previews the next upcoming shift or required action.
+The Show application shifts control reveals all matching cards and their
+actions. Refreshes preserve each group's expanded or collapsed state. Attendance
+History also starts with groups collapsed. Show attendance records expands each
+group independently.
 Employer and worker shift lists show
 actionable shifts first, followed by upcoming shifts nearest first and past
 shifts newest first.
@@ -743,8 +749,9 @@ Collapsed worker groups highlight the next shift’s date, MYT time and saved
 workplace. Upcoming shift details lead with the schedule and check-in guidance.
 My Work Shifts and Attendance History use the available workspace width.
 Expanded shift groups and employer job overviews retain their responsive
-column widths when filters leave a partial row. Attendance History offers
-local job/company search and overview counts for loaded past shifts. A group
+column widths when filters leave a partial row. A single-shift application uses
+the group width and caps the width of its action buttons. Attendance History
+offers local job/company search and overview counts for loaded past shifts. A group
 with one matching record uses the group width, with schedule and attendance
 side by side when space permits. Effective times and verification outcomes
 are shown up front. Original records appear when they add audit information,
@@ -1032,11 +1039,11 @@ return actions; they do not get a second workspace shell.
 - Use the shared left sidebar on Web: persistent from 840 logical pixels, an off-canvas left drawer below that. Never render Android bottom navigation on Web. General content can grow to 1280 logical pixels; forms retain their narrower feature-specific limits.
 - All three roles use static Web sidebar sections, a rounded active indicator and a session-scoped compact icon rail. Sibling transitions animate the content panel and indicator for 180 ms and respect reduced motion. First-time access checks use a content placeholder. User Management loads additional rows as the list scrolls and opens account details on an Overview tab, with deeper activity and scoring fetched when their sections are opened.
 - The Web workspace uses a full-height navy sidebar with the JobMate dashboard link at the top and a matching 64 px header above the light content area. The header shows the current destination and adds its section when space permits. Typing into desktop search opens a dropdown for the existing jobs and verified-company search actions. Narrow headers use the search dialog. Both presentations share recent queries in the current workspace session.
-- Job Seekers and Employers can opt into authenticated People Search from My Account after the profile visibility candidate is deployed. Profiles default to Private. See the [public projection and deployment checks](docs/people_profile_visibility_v1.md).
-- Public Profile opens inside the viewer's shared workspace. The Professional Sharing companion adds separate opt-ins for published Reputation and system-confirmed work totals for Public Job Seeker profiles. Both are off by default. [Privacy, compatibility and deployment checks](docs/people_profile_visibility_v1.md#professional-sharing-companion)
+- Job Seekers and Employers can opt into authenticated People Search from My Account. Profiles default to Private. The owner reports that Profile Visibility v1 is deployed. See the [public projection and deployment checks](docs/people_profile_visibility_v1.md).
+- Public Profile opens inside the viewer's shared workspace. The v1 fallback keeps the owner-only radar and verified shift count when the existing Reputation RPCs authorize them. The Professional Sharing companion adds separate opt-ins for published Reputation and system-confirmed work totals for Public Job Seeker profiles. Both are off by default. [Privacy, compatibility and deployment checks](docs/people_profile_visibility_v1.md#professional-sharing-companion)
 - The Administrator Messages item shows unread mediation messages, capped at `99+`, from the existing shared unread controller. It follows message read state and account access. [Operational queue badge review](docs/admin_sidebar_badge_counts_review.md) describes which queue totals still need a permission-scoped backend contract.
 - Job Seeker and Employer workspace pages place the account avatar/menu at the top right of the AppBar, matching the Admin dashboard. Wide layouts show the person's name and role; compact layouts show the avatar and chevron. The menu opens Personal profile, Account settings and Sign out. The Job Seeker's clearly labeled reputation demo is embedded alongside the real personal profile on wide layouts and below it on compact layouts; the existing reputation URL remains available. Employer company reputation remains a separate demo reachable from the account menu. Payments (sandbox) stays in the sidebar/More menu for both roles. Dashboard remains directly available. Admin also reaches Personal profile and Account settings from its top-right menu.
-- The Job Seeker dashboard keeps search beside notifications in the top bar, a compact profile-completion checklist, demo applied-company cards, and a future-evaluations placeholder. The checklist disappears at 100% under the [Job Seeker profile criteria](#real-data-job-seeker-dashboard). The Employer's completion progress also disappears at 100%. Demo applications remain clearly labeled and separate from real account data; no evaluation score is shown until that feature exists. On Web and Android, the dashboard search button opens a panel near the top center with a light background dim, without changing the URL; Web notifications open a compact panel at the upper right. The Admin dashboard uses the same Web notification panel. Search history is kept only while that panel is open; it starts empty. Android notifications retain the existing focused page. The Jobs action opens the real Browse Jobs catalogue at `/jobs` with the optional keyword in the URL. The old `/search` URL redirects to Browse Jobs, and `/notifications` remains available. Companies calls `search_public_companies` for verified company name, industry and location only, once the new migration is reviewed and applied; People shows no results until public/private profile controls exist. The company function does not expose documents or private logos.
+- The Job Seeker dashboard keeps search beside notifications in the top bar, a compact profile-completion checklist, demo applied-company cards, and a future-evaluations placeholder. The checklist disappears at 100% under the [Job Seeker profile criteria](#real-data-job-seeker-dashboard). The Employer's completion progress also disappears at 100%. Demo applications remain clearly labeled and separate from real account data; no evaluation score is shown until that feature exists. On Web and Android, the dashboard search button opens a panel near the top center with a light background dim, without changing the URL; Web notifications open a compact panel at the upper right. The Admin dashboard uses the same Web notification panel. Search history is kept only while that panel is open; it starts empty. Android notifications retain the existing focused page. The Jobs action opens the real Browse Jobs catalogue at `/jobs` with the optional keyword in the URL. The old `/search` URL redirects to Browse Jobs, and `/notifications` remains available. Companies calls `search_public_companies` for verified company name, industry and location only, once the new migration is reviewed and applied. The company function does not expose documents or private logos. People searches profiles whose active Job Seeker or Employer owners have opted into Public visibility.
 - Do not stretch mobile-style full-width forms across large desktop screens. Size forms and dialogs appropriately for desktop.
 - Job Details centers its content within the workspace. It uses a description column and an application and facts column when space allows. Stacked views bring the application and summary ahead of the description.
 - Avoid redundant top-left AppBar back arrows when clear in-app navigation exists. Provide Cancel, Back to Job Postings, breadcrumbs or sidebar navigation as appropriate. Never rely exclusively on browser Back.
@@ -3005,6 +3012,23 @@ counts reflect recruitment status. Application Details shows the current status,
 submitted information, recorded status history and available actions. Recorded
 compensation terms appear beside the timeline on wide layouts. On narrow
 layouts, offer decisions appear above the timeline.
+
+Application Details retains the visible timeline, offer terms and scroll
+position while it checks for updates in the foreground. The View Applicants
+workspace uses the posting ID in the URL when opened from My Job Postings.
+The unscoped View Applicants destination provides a posting selector.
+Applicant cards group profile and resume together, then messaging and the
+current recruitment action. Eligible rejection is available in More actions.
+
+My Work Shifts shows actionable shifts first and separates shift verification
+from engagement closure. Workers can request closure when eligible, and employers
+can close eligible engagements from Manage Work without a prior request.
+Attendance confirmations keep GPS retry and optional capture, with raw coordinates
+under Location details. Assignment review groups the worker, MYT schedule and
+workplace. Offer displays show issued terms and date while exact version checks
+continue internally. The notification panel uses the active workspace theme.
+Recruitment responses remain in the notification feed. The current feed does not
+identify the application or company needed to reconcile them with applicant receipts.
 
 Phase 3 clarifies the existing application/offer lifecycle for both roles, with
 job/company-specific confirmation and an explicit post-hire boundary. Hired is a

@@ -137,6 +137,13 @@ void main() {
         );
       }
 
+      Future<void> expandWorkerApplication(WidgetTester tester) async {
+        final show = find.text('Show application shifts');
+        await tester.ensureVisible(show);
+        await tester.tap(show);
+        await tester.pumpAndSettle();
+      }
+
       testWidgets(
         '$role direct URL and fresh refresh revalidate assignment; direct return is safe',
         (tester) async {
@@ -165,6 +172,8 @@ void main() {
           if (employer) {
             await openEmployerJob(tester);
             await expandEmployerApplication(tester);
+          } else {
+            await expandWorkerApplication(tester);
           }
           expect(
             employer
@@ -183,10 +192,12 @@ void main() {
           router = createRouter(initial: root);
           await tester.pumpWidget(MaterialApp.router(routerConfig: router));
           await tester.pumpAndSettle();
-          if (!employer) expect(find.text('Check in'), findsOneWidget);
           if (employer) {
             await openEmployerJob(tester);
             await expandEmployerApplication(tester);
+          } else {
+            await expandWorkerApplication(tester);
+            expect(find.text('Check in'), findsOneWidget);
           }
           final evidenceAction = employer
               ? employerGroupText('Review Evidence')

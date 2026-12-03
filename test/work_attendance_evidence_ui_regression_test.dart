@@ -485,6 +485,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Close Engagement'));
         await tester.tap(find.text('Close Engagement'));
         await tester.pumpAndSettle();
         await tester.enterText(
