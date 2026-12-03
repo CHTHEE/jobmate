@@ -8,12 +8,14 @@ class ExpandableFilterBar extends StatefulWidget {
   const ExpandableFilterBar({
     super.key,
     this.search,
+    this.heading,
     required this.filters,
     this.activeCount = 0,
     this.onClear,
   });
 
   final Widget? search;
+  final Widget? heading;
   final List<Widget> filters;
   final int activeCount;
   final VoidCallback? onClear;
@@ -34,6 +36,7 @@ class _ExpandableFilterBarState extends State<ExpandableFilterBar>
     super.build(context);
     final count = widget.activeCount;
     final label = count == 0 ? 'Filters' : 'Filters ($count)';
+    final leading = widget.heading ?? widget.search;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -45,7 +48,7 @@ class _ExpandableFilterBarState extends State<ExpandableFilterBar>
             }
 
             final compact =
-                widget.search != null &&
+                leading != null &&
                 constraints.maxWidth <
                     420 * MediaQuery.textScalerOf(context).scale(14) / 14;
             final icon = Icon(_expanded ? Icons.expand_less : Icons.tune);
@@ -62,7 +65,7 @@ class _ExpandableFilterBarState extends State<ExpandableFilterBar>
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  widget.search!,
+                  leading,
                   const SizedBox(height: JobMateTheme.space8),
                   Align(
                     alignment: AlignmentDirectional.centerStart,
@@ -73,8 +76,8 @@ class _ExpandableFilterBarState extends State<ExpandableFilterBar>
             }
             return Row(
               children: [
-                if (widget.search case final search?) ...[
-                  Expanded(child: search),
+                if (leading != null) ...[
+                  Expanded(child: leading),
                   const SizedBox(width: 8),
                 ],
                 button,

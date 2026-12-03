@@ -783,6 +783,35 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  void setViewport(WidgetTester tester, double width) {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = Size(width, 1000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+  }
+
+  Finder jobCardFor(String title) =>
+      find.ancestor(of: find.text(title), matching: find.byType(Card));
+
+  Rect jobCard(WidgetTester tester, String title) =>
+      tester.getRect(jobCardFor(title));
+
+  void expectAlignedRow(WidgetTester tester, String first, String second) {
+    final left = jobCard(tester, first);
+    final right = jobCard(tester, second);
+    expect(left.top, right.top);
+    expect(left.bottom, right.bottom);
+    expect(left.left, lessThan(right.left));
+    for (final label in ['View Job', 'Save Job', 'Apply']) {
+      double actionBottom(String title) => tester
+          .getBottomLeft(
+            find.descendant(of: jobCardFor(title), matching: find.text(label)),
+          )
+          .dy;
+      expect(actionBottom(first), actionBottom(second), reason: label);
+    }
+  }
+
   Future<void> select(
     WidgetTester tester,
     String label,
@@ -893,6 +922,11 @@ void main() {
       ]);
       await select(tester, 'Location', '', 'Selangor');
       expect(find.text('Flutter Engineer other'), findsNothing);
+      await toggleFilters(tester);
+      expect(find.text('Filters (1)'), findsOneWidget);
+      expect(find.text('Active filters: Selangor'), findsOneWidget);
+      expect(find.byKey(const ValueKey('Location:Selangor')), findsNothing);
+      await toggleFilters(tester);
       await select(tester, 'Salary period', '', 'Daily');
       expect(find.text('No matching jobs found'), findsOneWidget);
       expect(items('Salary period:daily'), [
@@ -1382,29 +1416,168 @@ void main() {
     });
   }
 
+  testWidgets('one desktop match fills the same width as the AI notice', (
+    tester,
+  ) async {
+    setViewport(tester, 1600);
+    final source = _ExplanationSource((_) async => null);
+    explanationSource = source;
+    await show(tester);
+    final card = jobCard(tester, 'Flutter Engineer open');
+    final notice = tester.getRect(
+      find.byKey(const ValueKey('recommendation-insights-notice')),
+    );
+    expect(card.left, notice.left);
+    expect(card.right, notice.right);
+    expect(card.width, 1120);
+    final heading = tester.getRect(find.text('Your job matches (1)'));
+    final filters = tester.getRect(
+      find.byKey(const ValueKey('workspace-filters-toggle')),
+    );
+    expect(filters.left, greaterThan(heading.right));
+    expect(filters.top, lessThan(heading.bottom));
+    expect(source.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
   testWidgets('desktop cards form two columns with real score indicators', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1440, 1000);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+    setViewport(tester, 1440);
     jobs.rows.add(jobRow('second'));
     explanationSource = _ExplanationSource(
-      (jobs) async =>
-          _insightsResponse([for (final job in jobs) _insight(job.jobId)]),
+      (jobs) async => _insightsResponse([
+        for (final job in jobs)
+          if (job.jobId == 'second')
+            _insight(job.jobId)
+              ..['strong'] = {'why': '0', 'consider': 'r', 'next': '0'}
+              ..['partial'] = {'why': '0', 'consider': 'g', 'next': '0'}
+          else
+            _insight(job.jobId),
+      ]),
     );
     await show(tester);
+    final originalHeight = jobCard(tester, 'Flutter Engineer open').height;
     await tap(tester, 'Load AI insights');
-    final first = tester.getTopLeft(find.text('Flutter Engineer open'));
-    final second = tester.getTopLeft(find.text('Flutter Engineer second'));
-    expect(first.dy, second.dy);
-    expect(first.dx, lessThan(second.dx));
+    expectAlignedRow(
+      tester,
+      'Flutter Engineer open',
+      'Flutter Engineer second',
+    );
+    expect(
+      jobCard(tester, 'Flutter Engineer open').height,
+      greaterThan(originalHeight),
+    );
     expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
     expect(find.text('AI recommendation insights'), findsNWidgets(2));
+    expect(find.text('Why this job may suit you'), findsOneWidget);
     expect(find.text('Matching skills'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
-  });
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
+  testWidgets('filtered matches align when only one card has matching skills', (
+    tester,
+  ) async {
+    setViewport(tester, 1440);
+    jobs.rows.addAll([
+      jobRow('developer')..addAll({
+        'title': 'Junior Software Developer',
+        'employment_type': 'full_time',
+      }),
+      jobRow('admin')..addAll({
+        'title': 'Administrative Assistant',
+        'employment_type': 'full_time',
+        'requirements': ['Skills: Accounting, Bookkeeping'],
+      }),
+    ]);
+    await show(tester);
+    await toggleFilters(tester);
+    await select(tester, 'Employment type', '', 'Full-time');
+    expect(find.text('Your job matches (2)'), findsOneWidget);
+    expect(find.text('Matching skills'), findsOneWidget);
+    expectAlignedRow(
+      tester,
+      'Junior Software Developer',
+      'Administrative Assistant',
+    );
+    expect(tester.takeException(), isNull);
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
+  testWidgets('other opportunities use the same row and action alignment', (
+    tester,
+  ) async {
+    setViewport(tester, 1440);
+    readProfile = (_) async => {};
+    const longTitle =
+        'Administrative Assistant for International Student Services and Faculty Operations';
+    jobs.rows = [
+      jobRow('long')
+        ..addAll({'title': longTitle, 'published_at': '2026-11-24'}),
+      jobRow('short')..['title'] = 'Assistant',
+    ];
+    await show(tester);
+    expect(find.text('Other opportunities to explore (2)'), findsOneWidget);
+    expectAlignedRow(tester, longTitle, 'Assistant');
+    expect(tester.takeException(), isNull);
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
+  testWidgets('odd desktop results keep rank and the last card column width', (
+    tester,
+  ) async {
+    setViewport(tester, 1440);
+    const longTitle =
+        'Flutter Engineer for Mobile Application Development and Enterprise Integrations';
+    jobs.rows = [
+      jobRow('oldest')..['published_at'] = '2026-11-21',
+      jobRow('first')..addAll({
+        'published_at': '2026-11-23',
+        'title': longTitle,
+        'requirements': ['Skills: Flutter, Java'],
+      }),
+      jobRow('middle')..['requirements'] = ['Skills: Flutter, Java'],
+    ];
+    await show(tester);
+    final ranked = filterMatches(
+      matchJobs(module.browse.jobs, profile, appliedJobIds: {}, now: clock),
+    );
+    expect(ranked, hasLength(3));
+    final first = jobCard(tester, ranked[0].job.title);
+    final second = jobCard(tester, ranked[1].job.title);
+    final last = jobCard(tester, ranked[2].job.title);
+    expectAlignedRow(tester, ranked[0].job.title, ranked[1].job.title);
+    expect(last.left, first.left);
+    expect(last.width, first.width);
+    expect(last.top, greaterThanOrEqualTo(first.bottom));
+    expect(last.top, greaterThanOrEqualTo(second.bottom));
+    expect(last.height, lessThan(first.height));
+    expect(find.widgetWithText(Chip, 'Java'), findsNWidgets(2));
+    expect(find.text('Your job matches (3)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
+  for (final (platform, width, scale) in [
+    (TargetPlatform.windows, 760.0, 1.0),
+    (TargetPlatform.windows, 1440.0, 1.6),
+    (TargetPlatform.android, 1440.0, 1.0),
+  ]) {
+    testWidgets('cards stack at $width / $scale on ${platform.name}', (
+      tester,
+    ) async {
+      setViewport(tester, width);
+      jobs.rows.add(
+        jobRow('second')
+          ..['requirements'] = ['Skills: Accounting, Bookkeeping'],
+      );
+      await show(tester, scale: scale);
+      final first = jobCard(tester, 'Flutter Engineer open');
+      final second = jobCard(tester, 'Flutter Engineer second');
+      expect(first.left, second.left);
+      expect(first.width, second.width);
+      expect(first.height, greaterThan(second.height));
+      expect(second.top, greaterThanOrEqualTo(first.bottom));
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant({platform}));
+  }
 
   for (final width in [320.0, 768.0, 1440.0]) {
     testWidgets('polished insight sections and long evidence wrap at $width', (

@@ -1437,8 +1437,11 @@ profile and caller-scoped application list. It excludes expired and already
 applied jobs. A failed read shows a retry state. Save Job uses the same
 session-only list as Browse Jobs.
 
-For You uses a two-column recommendation grid when the workspace has room
-and a single column on smaller screens. A percentage and progress bar appear
+On For You, a single result fills the same content width as the AI insights
+panel. Multiple results use two columns when the desktop workspace has room,
+and one column on Android and at narrow widths. Filters sit beside Your job
+matches when there is room, with active values visible when the panel is closed.
+A percentage and progress bar appear
 when the match has enough evidence. Matching skills and the rule-based
 explanation remain visible when optional AI insights are unavailable.
 **Load AI insights** makes one explicit request per page visit.

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -193,12 +195,15 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     role: 'job_seeker',
     child: ListenableBuilder(
       listenable: sources,
-      builder: (context, child) =>
-          WorkspaceContent(maxWidth: 1120, child: buildResults(context, child)),
+      builder: (context, _) => WorkspaceContent(
+        maxWidth: 1120,
+        centered: true,
+        child: buildResults(),
+      ),
     ),
   );
 
-  Widget buildResults(BuildContext context, Widget? child) => Column(
+  Widget buildResults() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       const PageHeading(
@@ -213,7 +218,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
         ),
       ),
       const _MatchCalculation(),
-      const SizedBox(height: JobMateTheme.space16),
+      const SizedBox(height: JobMateTheme.space12),
       resultsContent(),
     ],
   );
@@ -297,12 +302,18 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     final scored = results.where((match) => match.score != null).toList();
     final unscored = results.where((match) => match.score == null).toList();
     final activeFilters = [
-      selectedLocation.isNotEmpty,
-      type.isNotEmpty,
-      salaryPeriod.isNotEmpty,
-      salaryPeriod.isNotEmpty && validSalary,
-      minimumScore != '0',
-    ].where((active) => active).length;
+      if (selectedLocation.isNotEmpty) selectedLocation,
+      if (type.isNotEmpty) jobLabel(type),
+      if (salaryPeriod.isNotEmpty) 'Pay period: ${jobLabel(salaryPeriod)}',
+      if (salaryPeriod.isNotEmpty && validSalary)
+        'Minimum pay: RM ${salaryInput.trim()}',
+      if (minimumScore != '0') 'Match: $minimumScore% and above',
+    ];
+    final matchOrder = switch (selectedSort) {
+      RecommendationSort.bestMatch => 'Ranked by your estimated profile fit.',
+      RecommendationSort.newest => 'Newest job matches first.',
+      RecommendationSort.salary => 'Highest disclosed minimum pay first.',
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -334,10 +345,14 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
             ),
           ),
         ExpandableFilterBar(
-          activeCount: activeFilters,
+          heading: scored.isEmpty
+              ? null
+              : resultHeading('Your job matches', matchOrder, scored.length),
+          activeCount: activeFilters.length,
           onClear:
               (results.isNotEmpty || matches.isEmpty) &&
-                  (activeFilters > 0 || sort != RecommendationSort.bestMatch)
+                  (activeFilters.isNotEmpty ||
+                      sort != RecommendationSort.bestMatch)
               ? clearFilters
               : null,
           filters: [
@@ -421,13 +436,22 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
             ),
           ],
         ),
-        const Padding(
+        if (activeFilters.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: JobMateTheme.space4),
+            child: Text(
+              'Active filters: ${activeFilters.join(' · ')}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        Padding(
           padding: EdgeInsets.only(top: JobMateTheme.space8),
           child: Text(
             'Selected location and employment type also count toward your estimated match.',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
-        const SizedBox(height: JobMateTheme.space16),
+        const SizedBox(height: JobMateTheme.space12),
         if (!jobs.catalogueComplete) ...[
           const Text('The full published feed could not be confirmed.'),
           const SizedBox(height: JobMateTheme.space12),
@@ -449,54 +473,43 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
           ),
         if (results.isNotEmpty && widget.explanationSource != null)
           aiNotesControl(scored, hasUnscored: unscored.isNotEmpty),
-        if (scored.isNotEmpty)
-          resultSection('Your job matches', switch (selectedSort) {
-            RecommendationSort.bestMatch =>
-              'Ranked by your estimated profile fit.',
-            RecommendationSort.newest => 'Newest job matches first.',
-            RecommendationSort.salary => 'Highest disclosed minimum pay first.',
-          }, scored),
+        if (scored.isNotEmpty) resultCards(scored),
         if (unscored.isNotEmpty) ...[
           if (scored.isNotEmpty) const SizedBox(height: JobMateTheme.space24),
-          resultSection(
+          resultHeading(
             'Other opportunities to explore',
             'These jobs may interest you, but there is not enough information to estimate your match.',
-            unscored,
+            unscored.length,
           ),
+          const SizedBox(height: JobMateTheme.space12),
+          resultCards(unscored),
         ],
       ],
     );
   }
 
-  Widget resultSection(
-    String title,
-    String description,
-    List<JobMatch> matches,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget resultHeading(String title, String description, int count) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        '$title (${matches.length})',
-        style: Theme.of(context).textTheme.titleLarge,
-      ),
+      Text('$title ($count)', style: Theme.of(context).textTheme.titleLarge),
       Text(description, style: Theme.of(context).textTheme.bodySmall),
-      const SizedBox(height: JobMateTheme.space12),
-      if (matches.length == 1)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: card(matches.single),
-          ),
-        )
-      else
-        ResponsiveGrid(
-          minItemWidth: 420,
-          maxColumns: 2,
-          children: [for (final match in matches) card(match)],
-        ),
     ],
   );
+
+  Widget resultCards(List<JobMatch> matches) {
+    final desktop = switch (defaultTargetPlatform) {
+      TargetPlatform.linux ||
+      TargetPlatform.macOS ||
+      TargetPlatform.windows => true,
+      _ => false,
+    };
+    return ResponsiveGrid(
+      minItemWidth: 420,
+      maxColumns: kIsWeb || desktop ? 2 : 1,
+      equalRowHeight: true,
+      children: [for (final match in matches) card(match)],
+    );
+  }
 
   Widget state(String title, String message) => ModuleState(
     title: title,
@@ -506,7 +519,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   );
 
   Widget aiNotesControl(List<JobMatch> results, {required bool hasUnscored}) {
-    const padding = EdgeInsets.only(bottom: JobMateTheme.space16);
+    const padding = EdgeInsets.only(bottom: JobMateTheme.space12);
     if (insightRequests.hasLoaded) {
       final showCoverage =
           hasUnscored ||
@@ -634,116 +647,122 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       ],
     );
     final indicator = EstimatedMatchBadge(score: score);
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+            if (constraints.maxWidth >= 380 * scale) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: identity),
+                  const SizedBox(width: JobMateTheme.space12),
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: indicator,
+                    ),
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                identity,
+                const SizedBox(height: JobMateTheme.space12),
+                indicator,
+              ],
+            );
+          },
+        ),
+        if (score != null) ...[
+          const SizedBox(height: JobMateTheme.space12),
+          ExcludeSemantics(
+            child: LinearProgressIndicator(
+              value: score / 100,
+              minHeight: 4,
+              color: JobMateTheme.secondary,
+              backgroundColor: JobMateTheme.divider,
+              borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+            ),
+          ),
+        ],
+        const SizedBox(height: JobMateTheme.space16),
+        Wrap(
+          spacing: JobMateTheme.space12,
+          runSpacing: JobMateTheme.space8,
+          children: [
+            if (job.text('location').isNotEmpty)
+              JobListingMetadata(LucideIcons.mapPin, job.text('location')),
+            if (job.text('employment_type').isNotEmpty)
+              JobListingMetadata(
+                LucideIcons.briefcase,
+                jobLabel(job.text('employment_type')),
+              ),
+            if (salary != salaryNotDisclosed)
+              JobListingMetadata(Icons.payments_outlined, salary),
+          ],
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: JobMateTheme.space8),
+          child: Divider(color: JobMateTheme.divider),
+        ),
+        if (match.matchedSkills.isNotEmpty) ...[
+          Text('Matching skills', style: theme.textTheme.titleSmall),
+          const SizedBox(height: JobMateTheme.space4),
+          Wrap(
+            spacing: JobMateTheme.space8,
+            runSpacing: JobMateTheme.space4,
+            children: [
+              for (final skill in match.matchedSkills)
+                Chip(
+                  label: Text(
+                    skill,
+                    style: const TextStyle(color: JobMateTheme.teal800),
+                  ),
+                  backgroundColor: JobMateTheme.teal50,
+                  side: BorderSide.none,
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+          const SizedBox(height: JobMateTheme.space8),
+        ],
+        if (match.skillsToDevelop.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: JobMateTheme.space8),
+            child: Text(
+              'Skills to develop: ${match.skillsToDevelop.join(', ')}',
+            ),
+          ),
+        Text(
+          match.explanation.isEmpty && score == null
+              ? 'There is not enough comparable information to estimate your match. Review the job details to see if it suits you.'
+              : match.explanation,
+          style: sections.isNotEmpty && score != null
+              ? theme.textTheme.bodySmall
+              : const TextStyle(color: JobMateTheme.body, height: 1.5),
+        ),
+        if (sections.isNotEmpty) ...[
+          const SizedBox(height: JobMateTheme.space12),
+          _InsightCallout(sections),
+        ],
+        const SizedBox(height: JobMateTheme.space16),
+      ],
+    );
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(JobMateTheme.space16),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-                if (constraints.maxWidth >= 380 * scale) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: identity),
-                      const SizedBox(width: JobMateTheme.space12),
-                      Flexible(
-                        child: Align(
-                          alignment: Alignment.topRight,
-                          child: indicator,
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    identity,
-                    const SizedBox(height: JobMateTheme.space12),
-                    indicator,
-                  ],
-                );
-              },
-            ),
-            if (score != null) ...[
-              const SizedBox(height: JobMateTheme.space12),
-              ExcludeSemantics(
-                child: LinearProgressIndicator(
-                  value: score / 100,
-                  minHeight: 4,
-                  color: JobMateTheme.secondary,
-                  backgroundColor: JobMateTheme.divider,
-                  borderRadius: BorderRadius.circular(
-                    JobMateTheme.controlRadius,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: JobMateTheme.space16),
-            Wrap(
-              spacing: JobMateTheme.space12,
-              runSpacing: JobMateTheme.space8,
-              children: [
-                if (job.text('location').isNotEmpty)
-                  JobListingMetadata(LucideIcons.mapPin, job.text('location')),
-                if (job.text('employment_type').isNotEmpty)
-                  JobListingMetadata(
-                    LucideIcons.briefcase,
-                    jobLabel(job.text('employment_type')),
-                  ),
-                if (salary != salaryNotDisclosed)
-                  JobListingMetadata(Icons.payments_outlined, salary),
-              ],
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: JobMateTheme.space8),
-              child: Divider(color: JobMateTheme.divider),
-            ),
-            if (match.matchedSkills.isNotEmpty) ...[
-              Text('Matching skills', style: theme.textTheme.titleSmall),
-              const SizedBox(height: JobMateTheme.space4),
-              Wrap(
-                spacing: JobMateTheme.space8,
-                runSpacing: JobMateTheme.space4,
-                children: [
-                  for (final skill in match.matchedSkills)
-                    Chip(
-                      label: Text(
-                        skill,
-                        style: const TextStyle(color: JobMateTheme.teal800),
-                      ),
-                      backgroundColor: JobMateTheme.teal50,
-                      side: BorderSide.none,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                ],
-              ),
-              const SizedBox(height: JobMateTheme.space8),
-            ],
-            if (match.skillsToDevelop.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: JobMateTheme.space8),
-                child: Text(
-                  'Skills to develop: ${match.skillsToDevelop.join(', ')}',
-                ),
-              ),
-            Text(
-              match.explanation.isEmpty && score == null
-                  ? 'There is not enough comparable information to estimate your match. Review the job details to see if it suits you.'
-                  : match.explanation,
-              style: sections.isNotEmpty && score != null
-                  ? theme.textTheme.bodySmall
-                  : const TextStyle(color: JobMateTheme.body, height: 1.5),
-            ),
-            if (sections.isNotEmpty) ...[
-              const SizedBox(height: JobMateTheme.space12),
-              _InsightCallout(sections),
-            ],
-            const SizedBox(height: JobMateTheme.space16),
+            content,
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -865,32 +884,31 @@ class _AiInsightsNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Container(
+      key: const ValueKey('recommendation-insights-notice'),
       padding: const EdgeInsets.all(JobMateTheme.space12),
       decoration: BoxDecoration(
         color: JobMateTheme.teal50,
         border: Border.all(color: JobMateTheme.teal100),
         borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Semantics(
-            liveRegion: true,
-            child: Row(
+          Container(
+            padding: const EdgeInsets.all(JobMateTheme.space8),
+            decoration: BoxDecoration(
+              color: JobMateTheme.teal100,
+              borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+            ),
+            child: Icon(icon, size: 16, color: JobMateTheme.teal800),
+          ),
+          const SizedBox(width: JobMateTheme.space8),
+          Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  padding: const EdgeInsets.all(JobMateTheme.space8),
-                  decoration: BoxDecoration(
-                    color: JobMateTheme.teal100,
-                    borderRadius: BorderRadius.circular(
-                      JobMateTheme.controlRadius,
-                    ),
-                  ),
-                  child: Icon(icon, size: 16, color: JobMateTheme.teal800),
-                ),
-                const SizedBox(width: JobMateTheme.space8),
-                Expanded(
+                Semantics(
+                  liveRegion: true,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -906,13 +924,13 @@ class _AiInsightsNotice extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (footer case final content?) ...[
+                  const SizedBox(height: JobMateTheme.space8),
+                  content,
+                ],
               ],
             ),
           ),
-          if (footer case final content?) ...[
-            const SizedBox(height: JobMateTheme.space8),
-            content,
-          ],
         ],
       ),
     );
