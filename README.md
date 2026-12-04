@@ -39,6 +39,14 @@ Unread dots use existing RPC/Realtime results; cross-tab read-state clearing has
 a 30-second repair refresh without publication changes. See
 [Chat UI polish and acceptance](docs/chat_ui_polish.md).
 
+An ordinary application conversation offers **Request dispute** for the
+Job Seeker and Employer. The form links recruitment issues to that exact
+application and reads its related shifts on demand for work and payment issues.
+If several shifts match, the user chooses one. The conversation stays private
+and evidence can be supplied through the existing case workflow. Workforce
+groups and mediation threads do not have this application action. Platform
+conduct and account safety concerns use the separate **My reports** workspace.
+
 Structured finalization and text-only dispute mediation are enabled by default.
 The existing VS Code Chrome Debug profile uses these application defaults.
 See [Dispute Resolution deployment and acceptance](#dispute-resolution-phase-2c-deployed-and-accepted).
@@ -182,16 +190,21 @@ cases in that order, oldest first within each status. Resolved and Rejected
 share one group, newest first. **Newest first** and **Oldest first** ignore
 status when ordering. Equal timestamps use the dispute ID in ascending order.
 
-Before rolling out this Flutter version, review and install the additive
-[Admin queue sorting candidate](supabase/patches/admin_dispute_queue_sort_candidate.sql)
-on the confirmed target. The optional Debug flag `ENABLE_GROUPED_DISPUTE_LIST`
-also requires the separate [grouped sorting candidate](supabase/patches/admin_grouped_dispute_queue_sort_candidate.sql)
-and its existing Related Cases prerequisites. Related groups keep their cases
-together and use the first case in the selected order to position the group.
-Both candidates default to review-only and verify the new RPC's permissions in
-the installation transaction. After approval and installation, check pagination
+Until the new RPC is installed, the queue uses the deployed grouped RPC when
+PostgREST reports the missing endpoint. It keeps grouped results, ID search,
+filters and totals, and labels the fixed newest-first order. Related groups
+stay together. With the new RPC, their first case in the selected order
+determines the position of the group.
+
+Run the [read-only compatibility diagnostic](supabase/diagnostics/admin_dispute_queue_sort_readonly.sql)
+against the confirmed target. Expect 7 PASS, 1 ABSENT for the new RPC and
+1 runtime REVIEW. Resolve any FAIL before approving the existing
+[Admin queue sorting candidate](supabase/patches/admin_dispute_queue_sort_candidate.sql).
+Its approval guard defaults to false. After manual approval and installation,
+rerun the diagnostic and expect 8 PASS and 1 runtime REVIEW. Check pagination
 and all three sorts as an authorized Admin with matching cases spanning multiple
-pages. The existing Participant list and Dispute Details RPCs remain available.
+pages. The earlier optional grouped sorting candidate is superseded for this
+client. Participant and Dispute Details RPCs remain available.
 
 ### Company Management Phase 2D (prepared, not deployed)
 
@@ -2802,6 +2815,25 @@ For focused job changes, use `flutter test test/job_postings_test.dart`. Run oth
 - [ ] Temporary AI failure, rate limit, malformed response and session-expiry handling; preserve text and manual editing.
 
 ### Cross-party Reputation MVP (prepared SQL; Flutter verified)
+
+My Account and Company Reputation keep their visible summary while fetching
+updates through the existing Reputation RPCs. They use the authorized Dispute
+Realtime signal and refresh on return, resume and subscription reconnect. The
+profile preview and full section share a single subscription and snapshot.
+The regular Refresh button is replaced by automatic updates and Retry on errors.
+
+The deployed browser-visible Dispute signal does not carry reciprocal evaluation,
+verified work, Attendance Resolution or Company Trust changes. Those changes
+are picked up on the next authorized refresh. The separate
+[Reputation signals candidate](supabase/patches/reputation_live_signals_v1_candidate.sql)
+adds scoped invalidations for those sources without publishing raw records or
+changing calculations. The candidate requires manual review and deployment, then
+`--dart-define=JOBMATE_REPUTATION_REALTIME_SIGNALS=true` to verify its optional
+Realtime feed. Confirm that the first private evaluation emits no event, both
+sides refresh after reciprocal submission, only the worker receives their work
+updates, unauthorized accounts receive no signals, and Trust changes do not
+expose the company or its score to workers. The Flutter feature has no new RPC
+dependency.
 
 The existing Applicant Profile dialog now shows an application-authorized
 applicant Reputation summary. The existing verified Company Profile dialog,

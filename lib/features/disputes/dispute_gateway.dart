@@ -27,8 +27,7 @@ const historicalClassificationEnabled =
       defaultValue: false,
     );
 
-// Grouped Admin pagination requires the separately reviewed grouped queue RPC.
-// Keep it opt-in until that additive read-only contract is deployed.
+// Keep the additional grouped-case detail reads opt-in.
 const groupedDisputeListEnabled =
     kDebugMode &&
     bool.fromEnvironment('ENABLE_GROUPED_DISPUTE_LIST', defaultValue: false);
@@ -141,6 +140,11 @@ enum AdminDisputeSort {
   const AdminDisputeSort(this.label);
   final String label;
 }
+
+typedef AdminDisputeQueuePage = ({
+  List<Map<String, dynamic>> rows,
+  bool supportsSort,
+});
 
 Map<String, dynamic> adminDisputeQueueRpcParams({
   required String? search,
@@ -326,8 +330,7 @@ abstract interface class DisputeGateway {
     required int limit,
     required int offset,
   });
-  Future<List<Map<String, dynamic>>> adminQueue({
-    required bool grouped,
+  Future<AdminDisputeQueuePage> adminQueue({
     required String? search,
     required String? category,
     required String? status,
@@ -447,8 +450,7 @@ class SupabaseDisputeGateway
   );
 
   @override
-  Future<List<Map<String, dynamic>>> adminQueue({
-    required bool grouped,
+  Future<AdminDisputeQueuePage> adminQueue({
     required String? search,
     required String? category,
     required String? status,
@@ -456,27 +458,37 @@ class SupabaseDisputeGateway
     required int limit,
     required int offset,
   }) async {
-    final operation = grouped
-        ? 'list_admin_dispute_groups_v2'
-        : 'list_admin_dispute_queue_v1';
-    final result = await _call(
-      operation,
-      adminDisputeQueueRpcParams(
-        search: search,
-        category: category,
-        status: status,
-        sort: sort,
-        limit: limit,
-        offset: offset,
-      ),
-      diagnose: true,
+    const operation = 'list_admin_dispute_queue_v1';
+    final params = adminDisputeQueueRpcParams(
+      search: search,
+      category: category,
+      status: status,
+      sort: sort,
+      limit: limit,
+      offset: offset,
     );
+    final dynamic result;
     try {
-      return grouped ? groupedDisputeRowsFromRpc(result) : _rows(result);
-    } catch (error) {
-      _debugDisputeFailure('$operation response', error);
-      rethrow;
+      result = await _call(operation, params);
+    } on PostgrestException catch (error) {
+      if (error.code != 'PGRST202' ||
+          !error.message.startsWith(
+            'Could not find the function public.$operation(',
+          ) ||
+          !error.message.endsWith('in the schema cache')) {
+        _debugDisputeFailure(operation, error);
+        rethrow;
+      }
+      // The older RPC preserves authorization, filters, and group pagination.
+      params.remove('p_sort');
+      final legacy = await _call(
+        'list_admin_dispute_groups_v1',
+        params,
+        diagnose: true,
+      );
+      return (rows: groupedDisputeRowsFromRpc(legacy), supportsSort: false);
     }
+    return (rows: groupedDisputeRowsFromRpc(result), supportsSort: true);
   }
 
   @override

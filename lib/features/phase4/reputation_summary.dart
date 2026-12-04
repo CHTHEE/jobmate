@@ -59,8 +59,10 @@ class _RatingSummary extends StatelessWidget {
         Text(
           rating != null
               ? formatRating(rating)
-              : excluded != null && excluded > 0
+              : excluded != null && excluded > 0 && eligible == 0
               ? 'No eligible ratings'
+              : published > 0
+              ? 'Insufficient observed ratings'
               : 'No ratings yet',
           style: rating == null
               ? Theme.of(context).textTheme.titleMedium
@@ -117,6 +119,19 @@ bool _hasObservedSkills(List<RadarChartCriterion> criteria) => criteria.any(
   (criterion) => criterion.score != null && !criterion.notObserved,
 );
 
+String _unavailableSkillRatings(Map<String, dynamic> row) {
+  if (row['criteria_unavailable'] == true) {
+    return 'The skill breakdown is temporarily unavailable.';
+  }
+  if (_count(row, 'published_application_count') == 0) {
+    return 'No published skill ratings are available yet.';
+  }
+  if (row['eligible_application_count'] == 0) {
+    return 'No eligible skill ratings are available.';
+  }
+  return 'There are not enough observed skill ratings to show a chart.';
+}
+
 class WorkerReputationSummary extends StatelessWidget {
   const WorkerReputationSummary({super.key, required this.row});
 
@@ -153,6 +168,7 @@ class WorkerReputationSummary extends StatelessWidget {
       children: [
         ResponsiveGrid(
           maxColumns: 2,
+          equalRowHeight: true,
           children: [
             WorkspaceCard(
               title: 'Evaluation Rating',
@@ -185,16 +201,10 @@ class WorkerReputationSummary extends StatelessWidget {
               ? 'Published received evaluations. Additional skills do not count toward the Evaluation Rating.'
               : 'Published received evaluations · Core skills only',
           leading: const Icon(Icons.insights_outlined),
-          child: row['criteria_unavailable'] == true
-              ? const Text(
-                  'The eligible skill breakdown is unavailable. Refresh Reputation to try again.',
-                )
-              : !_hasObservedSkills(criteria)
-              ? Text(
-                  row.containsKey('eligible_application_count')
-                      ? 'No eligible skill ratings are available.'
-                      : 'No published skill ratings are available yet.',
-                )
+          child:
+              row['criteria_unavailable'] == true ||
+                  !_hasObservedSkills(criteria)
+              ? Text(_unavailableSkillRatings(row))
               : LayoutBuilder(
                   builder: (context, constraints) {
                     final chart = EvaluationRadarChart(
@@ -279,7 +289,7 @@ class CompactWorkerReputationSummary extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final chart = !_hasObservedSkills(criteria)
-              ? const Text('No published skill ratings are available yet.')
+              ? Text(_unavailableSkillRatings(row))
               : Column(
                   children: [
                     EvaluationRadarChart(
@@ -378,16 +388,20 @@ class CompanyReputationSummary extends StatelessWidget {
         children: [
           _RatingSummary(row),
           const SizedBox(height: 8),
-          if (radarCriteria.length >= 3) ...[
+          if (_hasObservedSkills(radarCriteria)) ...[
             EvaluationRadarChart(
               criteria: radarCriteria,
               presentation: RadarChartPresentation.compact,
             ),
             const SizedBox(height: 8),
           ],
-          if (criteria.isEmpty)
-            const Text('No published criterion ratings yet.')
-          else
+          if (!_hasObservedSkills(radarCriteria))
+            Text(
+              _count(row, 'published_application_count') == 0
+                  ? 'No published criterion ratings yet.'
+                  : _unavailableSkillRatings(row),
+            ),
+          if (criteria.isNotEmpty)
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               expandedCrossAxisAlignment: CrossAxisAlignment.stretch,

@@ -17,5 +17,16 @@ class DisputeListFixture implements DisputeGateway {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> adminQueue({
+    required bool grouped,
+    required String? search,
+    required String? category,
+    required String? status,
+    required AdminDisputeSort sort,
+    required int limit,
+    required int offset,
+  }) => list(true, limit: limit, offset: offset);
+
+  @override
   Never noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

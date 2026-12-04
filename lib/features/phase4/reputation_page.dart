@@ -7,10 +7,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
 import '../../shared/navigation/app_routes.dart';
+import '../../shared/navigation/workspace_branches.dart';
+import '../../shared/navigation/workspace_session.dart';
 import '../../shared/widgets/app_workspace.dart';
 import '../../shared/widgets/design_primitives.dart';
 import 'phase4_store.dart';
 import 'reputation_gateway.dart';
+import 'reputation_invalidation.dart';
 import 'reputation_summary.dart';
 
 class ReputationPage extends StatelessWidget {
@@ -54,6 +57,8 @@ class ReputationContent extends StatefulWidget {
     this.showPageHeading = false,
     this.gateway,
     this.sessionSource,
+    this.invalidationSource,
+    this.active = true,
     this.refreshToken = 0,
     this.workerLayout,
     this.onViewFull,
@@ -65,6 +70,8 @@ class ReputationContent extends StatefulWidget {
   final bool showPageHeading;
   final ReputationGateway? gateway;
   final ReputationSessionSource? sessionSource;
+  final ReputationInvalidationSource? invalidationSource;
+  final bool active;
   final int refreshToken;
   final Widget Function(Widget compact, Widget full)? workerLayout;
   final VoidCallback? onViewFull;
@@ -78,11 +85,17 @@ class _ReputationContentState extends State<ReputationContent>
   late ReputationGateway _gateway;
   ReputationSessionSource? _sessionSource;
   StreamSubscription<String?>? _sessionSubscription;
+  ReputationInvalidationSource? _invalidationSource;
+  StreamSubscription<void>? _invalidationSubscription;
+  Timer? _debounce;
   String? _actorId;
   bool _sessionInvalid = false;
   int _requestGeneration = 0;
-  late Future<Object> _summary;
-  bool _covered = false;
+  Object? _summary;
+  bool _loadFailed = false;
+  bool _loading = false;
+  bool _refreshQueued = false;
+  bool _visible = false;
 
   bool get _refreshEligibility =>
       companyTrustReputationEligibilityEnabled && !widget.employer;
@@ -90,34 +103,30 @@ class _ReputationContentState extends State<ReputationContent>
   @override
   void initState() {
     super.initState();
-    if (companyTrustReputationEligibilityEnabled) {
-      WidgetsBinding.instance.addObserver(this);
-    }
+    WidgetsBinding.instance.addObserver(this);
     _configure();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_refreshEligibility) return;
-    final covered = ModalRoute.isCurrentOf(context) == false;
-    if (_covered && !covered && !_sessionInvalid) _summary = _load();
-    _covered = covered;
+    _syncVisibility();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        _refreshEligibility &&
-        !_covered) {
-      _retry();
-    }
+    _syncVisibility();
   }
 
   void _configure() {
+    _stopInvalidations();
     unawaited(_sessionSubscription?.cancel());
     _sessionSubscription = null;
     _sessionInvalid = false;
+    _summary = null;
+    _loading = false;
+    _loadFailed = false;
+    _visible = false;
     final injectedGateway = widget.gateway;
     final injectedSession = widget.sessionSource;
     if (injectedGateway == null) {
@@ -125,9 +134,13 @@ class _ReputationContentState extends State<ReputationContent>
       _gateway = SupabaseReputationGateway(client);
       _sessionSource =
           injectedSession ?? SupabaseReputationSessionSource(client);
+      _invalidationSource =
+          widget.invalidationSource ??
+          SupabaseReputationInvalidationSource(client);
     } else {
       _gateway = injectedGateway;
       _sessionSource = injectedSession;
+      _invalidationSource = widget.invalidationSource;
     }
     final source = _sessionSource;
     _actorId = source?.currentUserId;
@@ -137,28 +150,104 @@ class _ReputationContentState extends State<ReputationContent>
         if (userId != _actorId) _invalidateSession();
       }, onError: (Object error, StackTrace stack) => _invalidateSession());
     }
-    _summary = _load();
   }
 
   void _invalidateSession() {
     if (!mounted || _sessionInvalid) return;
+    _stopInvalidations();
     setState(() {
       _sessionInvalid = true;
+      _summary = null;
       _requestGeneration++;
     });
   }
 
-  Future<Object> _load() async {
-    if (_sessionInvalid) {
-      throw StateError('Your account changed. Reopen Reputation to continue.');
+  bool _current(int generation) =>
+      mounted &&
+      generation == _requestGeneration &&
+      !_sessionInvalid &&
+      (_sessionSource == null || _sessionSource!.currentUserId == _actorId);
+
+  void _syncVisibility() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final visible =
+        widget.active &&
+        WorkspaceBranch.isVisible(context) &&
+        (lifecycle == null || lifecycle == AppLifecycleState.resumed);
+    if (_visible == visible || _sessionInvalid) return;
+    _visible = visible;
+    if (!visible) {
+      _stopInvalidations();
+      return;
     }
-    final generation = ++_requestGeneration;
-    final actorId = _actorId;
+    if (_actorId case final actor?) {
+      _invalidationSubscription = _invalidationSource
+          ?.changes(actor, employer: widget.employer)
+          .listen((_) => _queueRefresh(), onError: (Object _) {});
+    }
+    _refresh();
+  }
+
+  void _stopInvalidations() {
+    _debounce?.cancel();
+    _debounce = null;
+    _refreshQueued = false;
+    unawaited(_invalidationSubscription?.cancel());
+    _invalidationSubscription = null;
+  }
+
+  void _queueRefresh() {
+    if (!_visible || _sessionInvalid) return;
+    _debounce ??= Timer(const Duration(milliseconds: 200), () {
+      _debounce = null;
+      _refresh();
+    });
+  }
+
+  Future<void> _refresh() async {
+    if (!_visible || _sessionInvalid) return;
+    _debounce?.cancel();
+    _debounce = null;
+    if (_loading) {
+      _refreshQueued = true;
+      return;
+    }
+    final generation = _requestGeneration;
+    if (!_current(generation)) return;
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
+    try {
+      final summary = await _load(generation);
+      if (_current(generation)) setState(() => _summary = summary);
+    } catch (error) {
+      if (!_current(generation)) return;
+      setState(() {
+        if (workspaceAccessDenied(error) || error is StateError) {
+          _summary = null;
+        }
+        _loadFailed = true;
+      });
+    } finally {
+      if (_current(generation)) {
+        setState(() => _loading = false);
+        if (_refreshQueued) {
+          _refreshQueued = false;
+          unawaited(_refresh());
+        }
+      }
+    }
+  }
+
+  Future<Object> _load(int generation) async {
+    final gateway = _gateway;
     Object result;
     if (widget.employer) {
-      result = await _gateway.companySummaries();
+      result = await gateway.companySummaries();
     } else {
-      final summary = await _gateway.workerSummary();
+      final summary = await gateway.workerSummary();
+      if (!_current(generation)) return summary;
       var criteria = const <Map<String, dynamic>>[];
       var recentEvaluations = const <Map<String, dynamic>>[];
       var additionalSkills = const <Map<String, dynamic>>[];
@@ -166,9 +255,9 @@ class _ReputationContentState extends State<ReputationContent>
       int? excludedApplicationCount;
       var criteriaUnavailable = false;
       var historyUnavailable = false;
-      if (_gateway is ReputationCriteriaGateway) {
+      if (gateway is ReputationCriteriaGateway) {
         try {
-          final data = await (_gateway as ReputationCriteriaGateway)
+          final data = await (gateway as ReputationCriteriaGateway)
               .workerPublishedData();
           criteria = data.criteria;
           recentEvaluations = data.recentEvaluations;
@@ -176,8 +265,9 @@ class _ReputationContentState extends State<ReputationContent>
           eligibleApplicationCount = data.eligibleApplicationCount;
           excludedApplicationCount = data.excludedApplicationCount;
           historyUnavailable = data.historyUnavailable;
-        } catch (_) {
-          criteriaUnavailable = _refreshEligibility;
+        } catch (error) {
+          if (workspaceAccessDenied(error) || error is StateError) rethrow;
+          criteriaUnavailable = true;
         }
       }
       final eligibilityCounts = <String, int>{};
@@ -199,13 +289,6 @@ class _ReputationContentState extends State<ReputationContent>
         ...eligibilityCounts,
       };
     }
-    if (generation != _requestGeneration ||
-        _sessionInvalid ||
-        (_sessionSource != null &&
-            (_sessionSource!.currentUserId == null ||
-                _sessionSource!.currentUserId != actorId))) {
-      throw StateError('Your account changed. Reopen Reputation to continue.');
-    }
     return result;
   }
 
@@ -214,151 +297,139 @@ class _ReputationContentState extends State<ReputationContent>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.employer != widget.employer ||
         oldWidget.gateway != widget.gateway ||
-        oldWidget.sessionSource != widget.sessionSource) {
+        oldWidget.sessionSource != widget.sessionSource ||
+        oldWidget.invalidationSource != widget.invalidationSource) {
       _requestGeneration++;
       _configure();
-    } else if (oldWidget.refreshToken != widget.refreshToken &&
-        !_sessionInvalid) {
-      _requestGeneration++;
-      _summary = _load();
+      _syncVisibility();
+    } else if (oldWidget.active != widget.active) {
+      _syncVisibility();
+    } else if (oldWidget.refreshToken != widget.refreshToken) {
+      _refresh();
     }
-  }
-
-  void _retry() {
-    if (_sessionInvalid) return;
-    setState(() {
-      _summary = _load();
-    });
   }
 
   @override
   void dispose() {
-    if (companyTrustReputationEligibilityEnabled) {
-      WidgetsBinding.instance.removeObserver(this);
-    }
+    WidgetsBinding.instance.removeObserver(this);
+    _stopInvalidations();
     _requestGeneration++;
     unawaited(_sessionSubscription?.cancel());
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Object>(
-    future: _summary,
-    builder: (context, snapshot) {
-      Widget body;
-      if (_sessionInvalid) {
-        body = WorkspaceCard(
-          title: 'Reputation unavailable',
-          child: const Text(
-            'Your account changed or signed out. Reopen Reputation after signing in.',
-          ),
-        );
-      } else if (snapshot.connectionState != ConnectionState.done) {
-        body = const PageLoading(label: 'Loading reputation');
-      } else if (snapshot.hasError) {
-        body = WorkspaceCard(
-          title: 'Reputation unavailable',
-          child: const Text(
-            'We could not load the verified summary. Try again.',
-          ),
-        );
-      } else if (widget.employer) {
-        body = _companyContent(
-          (snapshot.data! as List).cast<Map<String, dynamic>>(),
-        );
-      } else {
-        body = WorkerReputationSummary(
-          row: snapshot.data! as Map<String, dynamic>,
-        );
-      }
-      final full = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.showPageHeading)
-            PageHeading(
-              title: widget.employer ? 'Company Reputation' : 'My Reputation',
-              description: widget.employer
-                  ? 'Published worker feedback for the companies you manage.'
-                  : 'Published company feedback and your verified work.',
-            ),
-          if (!_sessionInvalid && snapshot.hasError)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: widget.interactive ? _retry : null,
-                icon: const Icon(Icons.refresh),
-                label: const Text('Retry'),
-              ),
-            ),
-          body,
-          if (widget.interactive &&
-              !_sessionInvalid &&
-              snapshot.connectionState == ConnectionState.done &&
-              !snapshot.hasError)
-            Wrap(
-              spacing: 12,
-              children: [
-                if (_refreshEligibility)
-                  TextButton.icon(
-                    onPressed: _retry,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Refresh Reputation'),
-                  ),
-                if (!widget.employer)
-                  TextButton.icon(
-                    onPressed: () {
-                      final route = widget.employer
-                          ? AppRoutes.employerSoftSkillEvaluations
-                          : AppRoutes.softSkillEvaluations;
-                      context.go('$route?view=received');
-                    },
-                    icon: const Icon(Icons.rate_review_outlined),
-                    label: const Text('View all received evaluations'),
-                  ),
-                TextButton.icon(
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      title: const Text('How ratings are calculated'),
-                      content: SingleChildScrollView(
-                        child: Text(
-                          'Reputation uses eligible received evaluations published after both sides submit. Each rated application has equal weight. '
-                          'Only observed core skills count. Additional criteria and Not Observed responses are excluded from the core rating. '
-                          'Unresolved disputes can exclude evaluations and verified shifts. Attendance and punctuality are not scored. '
-                          'Company feedback belongs to the company and is not assigned to individual members.'
-                          '${_refreshEligibility ? ' Company Trust can exclude published evaluations from the aggregate while preserving them in history.' : ''}',
-                        ),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Close'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  icon: const Icon(Icons.info_outline),
-                  label: const Text('How ratings work'),
-                ),
-              ],
-            ),
-        ],
+  Widget build(BuildContext context) {
+    final summary = _summary;
+    final breakdownFailed =
+        summary is Map &&
+        (summary['criteria_unavailable'] == true ||
+            summary['recent_evaluations_unavailable'] == true);
+    final canShowRetry =
+        _current(_requestGeneration) && (_loadFailed || breakdownFailed);
+    final retry = Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton.icon(
+        onPressed: widget.interactive && !_loading ? _refresh : null,
+        icon: const Icon(Icons.refresh),
+        label: const Text('Retry'),
+      ),
+    );
+    Widget body;
+    if (_sessionInvalid || !_current(_requestGeneration)) {
+      body = WorkspaceCard(
+        title: 'Reputation unavailable',
+        child: const Text(
+          'Your account changed or signed out. Reopen Reputation after signing in.',
+        ),
       );
-      final layout = widget.workerLayout;
-      if (widget.employer || layout == null) return full;
-      final compact =
-          !_sessionInvalid &&
-              snapshot.connectionState == ConnectionState.done &&
-              !snapshot.hasError
-          ? CompactWorkerReputationSummary(
-              row: snapshot.data! as Map<String, dynamic>,
-              onViewFull: widget.interactive ? widget.onViewFull : null,
-            )
-          : full;
-      return layout(compact, full);
-    },
-  );
+    } else if (summary == null && !_loadFailed) {
+      body = const PageLoading(label: 'Loading reputation');
+    } else if (summary == null) {
+      body = WorkspaceCard(
+        title: 'Reputation unavailable',
+        child: const Text('We could not load the verified summary. Try again.'),
+      );
+    } else if (widget.employer) {
+      body = _companyContent((summary as List).cast<Map<String, dynamic>>());
+    } else {
+      body = WorkerReputationSummary(row: summary as Map<String, dynamic>);
+    }
+    final full = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.showPageHeading)
+          PageHeading(
+            title: widget.employer ? 'Company Reputation' : 'My Reputation',
+            description: widget.employer
+                ? 'Published worker feedback for the companies you manage.'
+                : 'Published company feedback and your verified work.',
+          ),
+        body,
+        if (canShowRetry) retry,
+        if (widget.interactive &&
+            _current(_requestGeneration) &&
+            summary != null)
+          Wrap(
+            spacing: 12,
+            children: [
+              if (!widget.employer)
+                TextButton.icon(
+                  onPressed: () {
+                    final route = widget.employer
+                        ? AppRoutes.employerSoftSkillEvaluations
+                        : AppRoutes.softSkillEvaluations;
+                    context.go('$route?view=received');
+                  },
+                  icon: const Icon(Icons.rate_review_outlined),
+                  label: const Text('View all received evaluations'),
+                ),
+              TextButton.icon(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('How ratings are calculated'),
+                    content: SingleChildScrollView(
+                      child: Text(
+                        'Reputation uses eligible received evaluations published after both sides submit. Each rated application has equal weight. '
+                        'Only observed core skills count. Additional criteria and Not Observed responses are excluded from the core rating. '
+                        'Unresolved disputes can exclude evaluations and verified shifts. Attendance and punctuality are not scored. '
+                        'Company feedback belongs to the company and is not assigned to individual members.'
+                        '${_refreshEligibility ? ' Company Trust can exclude published evaluations from the aggregate while preserving them in history.' : ''}',
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ),
+                icon: const Icon(Icons.info_outline),
+                label: const Text('How ratings work'),
+              ),
+            ],
+          ),
+      ],
+    );
+    final layout = widget.workerLayout;
+    if (widget.employer || layout == null) return full;
+    final compact = _current(_requestGeneration) && summary != null
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              CompactWorkerReputationSummary(
+                row: summary as Map<String, dynamic>,
+                onViewFull: widget.interactive ? widget.onViewFull : null,
+              ),
+              if (canShowRetry) retry,
+            ],
+          )
+        : full;
+    return layout(compact, full);
+  }
 
   Widget _companyContent(List<Map<String, dynamic>> rows) {
     if (rows.isEmpty) {

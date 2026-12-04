@@ -7,12 +7,10 @@ class AdminDisputeQueueList extends StatelessWidget {
   const AdminDisputeQueueList({
     super.key,
     required this.rows,
-    required this.grouped,
     required this.onOpen,
   });
 
   final List<Map<String, dynamic>> rows;
-  final bool grouped;
   final ValueChanged<Map<String, dynamic>> onOpen;
 
   @override
@@ -23,7 +21,7 @@ class AdminDisputeQueueList extends StatelessWidget {
             constraints.maxWidth >=
             830 * MediaQuery.textScalerOf(context).scale(14) / 14;
         final tableRows = [
-          for (final entry in rows.map((row) => _QueueEntry(row, grouped)))
+          for (final entry in rows.map(_QueueEntry.new))
             if (entry.groupId != null)
               _group(context, entry, wide)
             else
@@ -179,13 +177,11 @@ class AdminDisputeQueueList extends StatelessWidget {
 }
 
 class _QueueEntry {
-  _QueueEntry(this.row, this.grouped);
+  _QueueEntry(this.row);
 
   final Map<String, dynamic> row;
-  final bool grouped;
-
-  String get key => (grouped ? row['entry_key'] : row['dispute_id']) as String;
-  String? get groupId => grouped ? row['related_group_id'] as String? : null;
+  String get key => row['entry_key'] as String;
+  String? get groupId => row['related_group_id'] as String?;
   Iterable<Object?> get categories => row['categories'] as List;
   String get summary {
     final statuses = cases.map((entry) => entry['status']).toSet();
@@ -194,9 +190,7 @@ class _QueueEntry {
         : 'Mixed statuses';
   }
 
-  String get date =>
-      ((grouped ? row['latest_created_at'] : row['created_at']) as String?) ??
-      '';
+  String get date => (row['latest_created_at'] as String?) ?? '';
   List<Map<String, dynamic>> get cases =>
-      grouped ? (row['children'] as List).cast<Map<String, dynamic>>() : [row];
+      (row['children'] as List).cast<Map<String, dynamic>>();
 }

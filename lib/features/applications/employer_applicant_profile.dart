@@ -71,18 +71,16 @@ class ApplicantProfileButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => OutlinedButton.icon(
     key: ValueKey('applicant-profile:$applicationId'),
-    onPressed: () => showDialog<void>(
-      context: context,
-      builder: (_) => _ApplicantProfileDialog(
-        applicationId: applicationId,
-        repository: repository,
-        applicant: applicant,
-        jobTitle: jobTitle,
-        applicantsRepository: applicantsRepository,
-        resumeOpener: resumeOpener,
-        createChatRepository: createChatRepository,
-        reputationGateway: reputationGateway,
-      ),
+    onPressed: () => showApplicantProfile(
+      context,
+      applicationId: applicationId,
+      repository: repository,
+      applicant: applicant,
+      jobTitle: jobTitle,
+      applicantsRepository: applicantsRepository,
+      resumeOpener: resumeOpener,
+      createChatRepository: createChatRepository,
+      reputationGateway: reputationGateway,
     ),
     icon: const Icon(Icons.account_circle_outlined),
     label: compact
@@ -97,6 +95,30 @@ class ApplicantProfileButton extends StatelessWidget {
         : const Text('View applicant profile'),
   );
 }
+
+Future<void> showApplicantProfile(
+  BuildContext context, {
+  required String applicationId,
+  ApplicantProfileRepository? repository,
+  JobApplicant? applicant,
+  String? jobTitle,
+  EmployerApplicantsRepository? applicantsRepository,
+  ResumePdfOpener? resumeOpener,
+  ChatRepository Function()? createChatRepository,
+  CrossPartyReputationGateway? reputationGateway,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _ApplicantProfileDialog(
+    applicationId: applicationId,
+    repository: repository,
+    applicant: applicant,
+    jobTitle: jobTitle,
+    applicantsRepository: applicantsRepository,
+    resumeOpener: resumeOpener,
+    createChatRepository: createChatRepository,
+    reputationGateway: reputationGateway,
+  ),
+);
 
 class _ApplicantProfileDialog extends StatefulWidget {
   const _ApplicantProfileDialog({

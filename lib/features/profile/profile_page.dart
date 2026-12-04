@@ -845,6 +845,9 @@ class _ProfilePageState extends State<ProfilePage> {
     if (_role == 'job_seeker') {
       return ReputationContent(
         interactive: !_isEditing && !_isBusy,
+        active:
+            _selectedSection == MyAccountSection.profile ||
+            _selectedSection == MyAccountSection.reputation,
         refreshToken: _reputationRefreshToken,
         onViewFull: () => _selectSection(MyAccountSection.reputation),
         workerLayout: (compact, full) => _buildSectionStack(compact, full),

@@ -1,9 +1,76 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:file_selector/file_selector.dart';
+// ignore: depend_on_referenced_packages
+import 'package:http/http.dart' as http;
+// ignore: depend_on_referenced_packages
+import 'package:http/testing.dart';
 import 'package:jobmate/features/profile/job_seeker_profile_sections.dart';
+import 'package:jobmate/shared/theme/jobmate_theme.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test(
+    'skills repository sends one insert with every skill and its owner',
+    () async {
+      const owner = '71be46a2-70be-44c0-a8ca-83fe075488e3';
+      final requests = <http.Request>[];
+      final client = SupabaseClient(
+        'https://skills.example.invalid',
+        'fixture-key',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          requests.add(request);
+          return http.Response(
+            request.body,
+            201,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      await client.auth.setInitialSession(
+        jsonEncode({
+          'access_token':
+              'eyJhbGciOiJub25lIn0.eyJyb2xlIjoiYXV0aGVudGljYXRlZCJ9.',
+          'token_type': 'bearer',
+          'user': {'id': owner},
+        }),
+      );
+      final repository = SupabaseJobSeekerProfileRepository(client);
+      const skills = [
+        (name: ' Dart ', proficiency: 'advanced'),
+        (name: 'Flutter', proficiency: null),
+      ];
+      final saved = await repository.addSkills(owner, skills);
+      expect(requests, hasLength(1));
+      expect(requests.single.method, 'POST');
+      expect(requests.single.url.path, '/rest/v1/job_seeker_skills');
+      final rows = (jsonDecode(requests.single.body) as List).cast<Map>();
+      expect(rows.map((row) => row['skill_name']), ['Dart', 'Flutter']);
+      expect(rows.map((row) => row['proficiency']), ['advanced', null]);
+      expect(rows.map((row) => row['user_id']), [owner, owner]);
+      expect(rows.map((row) => row['skill_id']).toSet(), hasLength(2));
+      expect(saved, rows);
+      await expectLater(
+        repository.addSkills('another-user', skills),
+        throwsStateError,
+      );
+      await expectLater(
+        repository.addSkills(owner, [
+          ...skills,
+          (name: 'dart', proficiency: null),
+        ]),
+        throwsArgumentError,
+      );
+      expect(requests, hasLength(1));
+    },
+  );
+
   testWidgets('empty profile sections show useful empty states', (
     tester,
   ) async {
@@ -52,7 +119,7 @@ void main() {
     );
   });
 
-  testWidgets('skill can be added and displayed from the saved batch', (
+  testWidgets('Save includes a typed skill and shows it without reloading', (
     tester,
   ) async {
     final repository = _MemoryProfileRepository();
@@ -67,6 +134,156 @@ void main() {
 
     expect(repository.data['skills'], hasLength(1));
     expect(find.text('Dart'), findsOneWidget);
+    expect(repository.loadCalls, 1);
+  });
+
+  testWidgets('queues typed and suggested skills with per-skill proficiency', (
+    tester,
+  ) async {
+    final repository = _MemoryProfileRepository()
+      ..data['skills'] = [
+        {'skill_id': 'existing', 'skill_name': 'Public speaking'},
+      ];
+    await _openSkills(tester, repository);
+    final input = find.byType(TextField);
+    await tester.enterText(input, '  ');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Enter a skill name up to 100 characters.'),
+      findsOneWidget,
+    );
+    await tester.enterText(input, ' Public Speaking ');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('This skill is already on your profile.'), findsOneWidget);
+    await tester.enterText(input, 'Dart');
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Advanced').last);
+    await tester.pumpAndSettle();
+    await tester.tap(input);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('Dart · advanced'), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    await tester.enterText(input, ' DART ');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('This skill is already in your list.'), findsOneWidget);
+    await tester.enterText(input, 'Excel');
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Remove Excel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'Teamwork'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 skills ready to save'), findsOneWidget);
+    expect(repository.skillBatches, isEmpty);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(repository.skillBatches, [
+      [
+        (name: 'Dart', proficiency: 'advanced'),
+        (name: 'Teamwork', proficiency: null),
+      ],
+    ]);
+    expect(repository.data['skills']!.map((row) => row['skill_name']), [
+      'Public speaking',
+      'Dart',
+      'Teamwork',
+    ]);
+    expect(find.text('Teamwork'), findsOneWidget);
+    expect(repository.loadCalls, 1);
+  });
+
+  testWidgets(
+    'pending save blocks repeated submission and failed draft retries',
+    (tester) async {
+      final pendingSave = Completer<void>();
+      final repository = _MemoryProfileRepository()
+        ..pendingSkillSave = pendingSave.future;
+      await _openSkills(tester, repository);
+      await tester.tap(find.widgetWithText(ActionChip, 'Communication'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      final saving = find.widgetWithText(FilledButton, 'Saving…');
+      expect(tester.widget<FilledButton>(saving).onPressed, isNull);
+      expect(repository.skillBatches, hasLength(1));
+      pendingSave.completeError(StateError('Simulated save failure'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Unable to save your changes. Your input is still here.'),
+        findsOneWidget,
+      );
+      expect(find.widgetWithText(InputChip, 'Communication'), findsOneWidget);
+      expect(repository.data['skills'], isEmpty);
+      repository.pendingSkillSave = null;
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(repository.skillBatches, hasLength(2));
+      expect(repository.skillBatches.first, repository.skillBatches.last);
+      expect(find.text('Communication'), findsOneWidget);
+    },
+  );
+
+  testWidgets('keeps or discards staged skills through the profile prompt', (
+    tester,
+  ) async {
+    final repository = _MemoryProfileRepository();
+    await _openSkills(tester, repository);
+    await tester.tap(find.widgetWithText(ActionChip, 'Teamwork'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard profile changes?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 skill ready to save'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add skills'), findsNothing);
+    expect(repository.skillBatches, isEmpty);
+  });
+
+  testWidgets('skill chips wrap in the narrow dialog with larger text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 740);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.4;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final repository = _MemoryProfileRepository();
+    await _openSkills(tester, repository);
+    for (final skill in [
+      'Communication',
+      'Time management',
+      'Customer service',
+    ]) {
+      final suggestion = find.widgetWithText(ActionChip, skill);
+      await tester.ensureVisible(suggestion);
+      await tester.pumpAndSettle();
+      await tester.tap(suggestion);
+      await tester.pumpAndSettle();
+    }
+    final firstChip = find.widgetWithText(InputChip, 'Communication');
+    final lastChip = find.widgetWithText(InputChip, 'Customer service');
+    expect(
+      tester.getTopLeft(lastChip).dy,
+      greaterThan(tester.getTopLeft(firstChip).dy),
+    );
+    expect(tester.takeException(), isNull);
+    final save = find.widgetWithText(FilledButton, 'Save');
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(repository.skillBatches.single, hasLength(3));
   });
 
   testWidgets('skill can be updated and removed', (tester) async {
@@ -344,6 +561,7 @@ Widget _app(
   String userId = 'job-seeker-1',
   bool canEdit = true,
 }) => MaterialApp(
+  theme: JobMateTheme.light(),
   home: Scaffold(
     body: SingleChildScrollView(
       child: JobSeekerProfileSections(
@@ -354,6 +572,16 @@ Widget _app(
     ),
   ),
 );
+
+Future<void> _openSkills(
+  WidgetTester tester,
+  _MemoryProfileRepository repository,
+) async {
+  await tester.pumpWidget(_app(repository));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Add Skills'));
+  await tester.pumpAndSettle();
+}
 
 class _MemoryProfileRepository implements JobSeekerProfileRepository {
   final JobSeekerProfileData data = {
@@ -369,6 +597,8 @@ class _MemoryProfileRepository implements JobSeekerProfileRepository {
   bool failFirstLoad = false;
   int loadCalls = 0;
   final loadedUserIds = <String>[];
+  final skillBatches = <List<JobSeekerSkillDraft>>[];
+  Future<void>? pendingSkillSave;
 
   @override
   Future<JobSeekerProfileData> load(String userId) async {
@@ -398,6 +628,8 @@ class _MemoryProfileRepository implements JobSeekerProfileRepository {
     String userId,
     List<JobSeekerSkillDraft> skills,
   ) async {
+    skillBatches.add(skills);
+    await pendingSkillSave;
     final stored = data['skills']!;
     final rows = [
       for (final (index, skill) in skills.indexed)

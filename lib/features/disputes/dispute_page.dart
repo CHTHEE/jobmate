@@ -180,6 +180,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
   String? statusFilter;
   String _appliedSearch = '';
   AdminDisputeSort _sort = AdminDisputeSort.attention;
+  bool? _queueSupportsSort;
   WorkspaceView? _queueView;
   bool _queueInitialized = false;
   double? _restoreQueueOffset;
@@ -260,6 +261,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
           _appliedSearch = '';
           _searchController.clear();
           _sort = AdminDisputeSort.attention;
+          _queueSupportsSort = null;
           _restoreQueueOffset = null;
           loading = nextActor != null && !_modalSessionEnded;
           error = _modalSessionEnded
@@ -314,6 +316,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       final String? category,
       final String? status,
       final AdminDisputeSort sort,
+      final bool? supportsSort,
       final int pageOffset,
       final double scrollOffset,
     )) {
@@ -322,6 +325,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       categoryFilter = category;
       statusFilter = status;
       _sort = sort;
+      _queueSupportsSort = supportsSort;
       offset = pageOffset;
       _restoreQueueOffset = scrollOffset;
     }
@@ -337,6 +341,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       categoryFilter,
       statusFilter,
       _sort,
+      _queueSupportsSort,
       offset,
       _restoreQueueOffset ??
           (_queueScroll.hasClients ? _queueScroll.offset : 0.0),
@@ -521,50 +526,50 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       if (!current()) return;
       final id = requestedId;
       final useAdminQueue = id == null && requestedAdmin;
-      final useGroupedList = useAdminQueue && grouped;
-      Future<List<Map<String, dynamic>>> loadAdminQueuePage(int pageOffset) =>
+      Future<AdminDisputeQueuePage> loadAdminQueuePage(int pageOffset) =>
           gateway
               .adminQueue(
-                grouped: useGroupedList,
                 search: search.isEmpty ? null : search,
                 category: category,
                 status: status,
                 sort: sort,
-                limit: useGroupedList ? pageSize : pageSize + 1,
+                limit: pageSize,
                 offset: pageOffset,
               )
               .timeout(_readTimeout);
       var resolvedOffset = offset;
-      var nextRows = id == null
-          ? useAdminQueue
-                ? await loadAdminQueuePage(resolvedOffset)
-                : await gateway
-                      .list(
-                        requestedAdmin,
-                        limit: pageSize + 1,
-                        offset: resolvedOffset,
-                      )
-                      .timeout(_readTimeout)
-          : <Map<String, dynamic>>[];
-      if (useAdminQueue && nextRows.isEmpty && resolvedOffset > 0) {
+      bool? supportsSort;
+      var nextRows = <Map<String, dynamic>>[];
+      if (useAdminQueue) {
+        var page = await loadAdminQueuePage(resolvedOffset);
         if (!current()) return;
-        final firstPage = await loadAdminQueuePage(0);
-        if (!current()) return;
-        if (!useGroupedList || firstPage.isEmpty) {
+        if (resolvedOffset > 0 && _queueSupportsSort != page.supportsSort) {
           resolvedOffset = 0;
-          nextRows = firstPage;
-        } else {
-          final availableCount = firstPage.first['total_count'] as int;
-          final lastPageOffset = ((availableCount - 1) ~/ pageSize) * pageSize;
-          resolvedOffset = lastPageOffset;
-          nextRows = lastPageOffset == 0
+          page = await loadAdminQueuePage(0);
+        } else if (resolvedOffset > 0 && page.rows.isEmpty) {
+          final firstPage = await loadAdminQueuePage(0);
+          if (!current()) return;
+          resolvedOffset = 0;
+          if (firstPage.rows.isNotEmpty &&
+              firstPage.supportsSort == page.supportsSort) {
+            final count = firstPage.rows.first['total_count'] as int;
+            resolvedOffset = ((count - 1) ~/ pageSize) * pageSize;
+          }
+          page = resolvedOffset == 0
               ? firstPage
-              : await loadAdminQueuePage(lastPageOffset);
-          if (nextRows.isEmpty) {
+              : await loadAdminQueuePage(resolvedOffset);
+          if (page.rows.isEmpty ||
+              page.supportsSort != firstPage.supportsSort) {
             resolvedOffset = 0;
-            nextRows = firstPage;
+            page = firstPage;
           }
         }
+        supportsSort = page.supportsSort;
+        nextRows = page.rows;
+      } else if (id == null) {
+        nextRows = await gateway
+            .list(requestedAdmin, limit: pageSize + 1, offset: resolvedOffset)
+            .timeout(_readTimeout);
       }
       final nextDetail = id == null
           ? null
@@ -620,20 +625,15 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         role = nextRole!;
         accountStatus = nextStatus;
         offset = resolvedOffset;
-        rows = useGroupedList ? nextRows : nextRows.take(pageSize).toList();
-        totalCount = useGroupedList && nextRows.isNotEmpty
-            ? nextRows.first['total_count'] as int
-            : useGroupedList
-            ? 0
-            : resolvedOffset +
-                  rows.length +
-                  (nextRows.length > pageSize ? 1 : 0);
-        totalDisputeCount = useGroupedList && nextRows.isNotEmpty
-            ? nextRows.first['total_dispute_count'] as int
-            : useGroupedList
-            ? 0
-            : totalCount;
-        hasMore = useGroupedList
+        _queueSupportsSort = supportsSort;
+        rows = useAdminQueue ? nextRows : nextRows.take(pageSize).toList();
+        totalCount = useAdminQueue && rows.isNotEmpty
+            ? rows.first['total_count'] as int
+            : 0;
+        totalDisputeCount = useAdminQueue && rows.isNotEmpty
+            ? rows.first['total_dispute_count'] as int
+            : 0;
+        hasMore = useAdminQueue
             ? resolvedOffset + nextRows.length < totalCount
             : nextRows.length > pageSize;
         detail = nextDetail;
@@ -1621,9 +1621,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
       textInputAction: TextInputAction.search,
       maxLength: 100,
       decoration: InputDecoration(
-        labelText: widget.groupedList
-            ? 'Search Dispute, Incident or Related Group ID'
-            : 'Search dispute type, status or ID',
+        labelText: 'Search Dispute, Incident or Related Group ID',
         counterText: '',
         prefixIcon: const Icon(Icons.search),
         suffixIcon: _searchController.text.isEmpty
@@ -1686,23 +1684,26 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
         spacing: 4,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          SizedBox(
-            width: 220,
-            child: DropdownButtonFormField<AdminDisputeSort>(
-              key: ValueKey(_sort),
-              initialValue: _sort,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Sort by',
-                isDense: true,
+          if (_queueSupportsSort == false)
+            const Text('Newest submissions first. Other sorts are unavailable.')
+          else
+            SizedBox(
+              width: 220,
+              child: DropdownButtonFormField<AdminDisputeSort>(
+                key: ValueKey(_sort),
+                initialValue: _sort,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Sort by',
+                  isDense: true,
+                ),
+                items: [
+                  for (final sort in AdminDisputeSort.values)
+                    DropdownMenuItem(value: sort, child: Text(sort.label)),
+                ],
+                onChanged: (sort) => _applyQueueFilters(sort: sort),
               ),
-              items: [
-                for (final sort in AdminDisputeSort.values)
-                  DropdownMenuItem(value: sort, child: Text(sort.label)),
-              ],
-              onChanged: (sort) => _applyQueueFilters(sort: sort),
             ),
-          ),
         ],
       ),
     ],
@@ -1728,12 +1729,10 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
               ? 'Loading results…'
               : error != null
               ? 'Results unavailable'
-              : widget.groupedList && rows.isNotEmpty
+              : rows.isNotEmpty
               ? 'Showing rows ${offset + 1}–${offset + rows.length} of '
                     '$totalCount · $totalDisputeCount disputes in results'
-              : widget.groupedList
-              ? '0 disputes in results'
-              : '${rows.length} ${rows.length == 1 ? 'dispute' : 'disputes'} shown on this page',
+              : '0 disputes in results',
         ),
         const SizedBox(height: 8),
         if (loading)
@@ -1764,11 +1763,7 @@ class _DisputePageState extends State<DisputePage> with WidgetsBindingObserver {
                   : null,
             )
           else ...[
-            AdminDisputeQueueList(
-              rows: rows,
-              grouped: widget.groupedList,
-              onOpen: _openDispute,
-            ),
+            AdminDisputeQueueList(rows: rows, onOpen: _openDispute),
           ],
           if (offset > 0 || hasMore)
             ResponsivePagination(

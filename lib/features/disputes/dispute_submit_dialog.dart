@@ -13,12 +13,14 @@ Future<String?> showDisputeSubmitDialog(
   BuildContext context, {
   required DisputeGateway gateway,
   DisputeSubmissionContext? submissionContext,
+  ApplicationDisputeScope? applicationScope,
 }) => showDialog<String>(
   context: context,
   barrierDismissible: false,
   builder: (_) => DisputeSubmitDialog(
     gateway: gateway,
     submissionContext: submissionContext,
+    applicationScope: applicationScope,
   ),
 );
 
@@ -27,10 +29,12 @@ class DisputeSubmitDialog extends StatefulWidget {
     super.key,
     required this.gateway,
     this.submissionContext,
-  });
+    this.applicationScope,
+  }) : assert(submissionContext == null || applicationScope == null);
 
   final DisputeGateway gateway;
   final DisputeSubmissionContext? submissionContext;
+  final ApplicationDisputeScope? applicationScope;
 
   @override
   State<DisputeSubmitDialog> createState() => _DisputeSubmitDialogState();
@@ -86,15 +90,30 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
       hasMore = false;
     });
     try {
-      final result = await widget.gateway.eligible(
-        category,
-        limit: pageSize + 1,
-        offset: offset,
-      );
+      final scope = widget.applicationScope;
+      final result = scope == null
+          ? await widget.gateway.eligible(
+              category,
+              limit: pageSize + 1,
+              offset: offset,
+            )
+          : category == 'recruitment'
+          ? <Map<String, dynamic>>[
+              {'related_id': scope.application.relatedId},
+            ]
+          : await scope.listShifts(limit: pageSize + 1, offset: offset);
       if (!mounted || _sessionEnded) return;
+      if (scope != null && !scope.isCurrent()) {
+        description.clear();
+        setState(() => _sessionEnded = true);
+        return;
+      }
       setState(() {
         records = result.take(pageSize).toList();
         hasMore = result.length > pageSize;
+        if (scope != null && offset == 0 && result.length == 1) {
+          relatedId = result.single['related_id'] as String;
+        }
       });
     } catch (_) {
       if (mounted) setState(() => error = 'Unable to load eligible records.');
@@ -125,6 +144,11 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
 
   Future<void> _submit() async {
     if (saving || _sessionEnded) return;
+    if (widget.applicationScope?.isCurrent() == false) {
+      description.clear();
+      setState(() => _sessionEnded = true);
+      return;
+    }
     final text = description.text.trim();
     if (relatedId == null || text.isEmpty || text.runes.length > 4000) {
       setState(() {
@@ -154,8 +178,7 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
     }
   }
 
-  Widget _contextSummary(BuildContext context) {
-    final data = widget.submissionContext!;
+  Widget _contextSummary(BuildContext context, DisputeSubmissionContext data) {
     final values = <String>[
       data.jobTitle,
       if (data.companyName?.trim().isNotEmpty == true) data.companyName!,
@@ -171,16 +194,19 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              disputeCategoryLabel(category),
+              contextual
+                  ? disputeCategoryLabel(category)
+                  : 'Related application',
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 6),
             for (final value in values) Text(value),
             const SizedBox(height: 6),
-            Text(
-              'This dispute will be linked to this exact record.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            if (contextual)
+              Text(
+                'This dispute will be linked to this exact record.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
           ],
         ),
       ),
@@ -192,8 +218,12 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
     mainAxisSize: MainAxisSize.min,
     children: [
       if (contextual)
-        _contextSummary(context)
+        _contextSummary(context, widget.submissionContext!)
       else ...[
+        if (widget.applicationScope case final scope?) ...[
+          _contextSummary(context, scope.application),
+          const SizedBox(height: 12),
+        ],
         DropdownButtonFormField<String>(
           initialValue: category,
           isExpanded: true,
@@ -226,8 +256,12 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
             child: TextButton(onPressed: _load, child: const Text('Retry')),
           )
         else if (records.isEmpty)
-          const Text('No eligible records on this page.')
-        else
+          Text(
+            widget.applicationScope != null && offset == 0
+                ? 'No related shifts are available for this application.'
+                : 'No eligible records on this page.',
+          )
+        else if (widget.applicationScope == null || category != 'recruitment')
           DropdownButtonFormField<String>(
             initialValue: relatedId,
             isExpanded: true,
@@ -251,29 +285,30 @@ class _DisputeSubmitDialogState extends State<DisputeSubmitDialog> {
                     _recordError = null;
                   }),
           ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            TextButton(
-              onPressed: loading || saving || offset == 0
-                  ? null
-                  : () {
-                      offset -= pageSize;
-                      _load();
-                    },
-              child: const Text('Previous'),
-            ),
-            TextButton(
-              onPressed: loading || saving || !hasMore
-                  ? null
-                  : () {
-                      offset += pageSize;
-                      _load();
-                    },
-              child: const Text('Next'),
-            ),
-          ],
-        ),
+        if (widget.applicationScope == null || offset > 0 || hasMore)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: loading || saving || offset == 0
+                    ? null
+                    : () {
+                        offset -= pageSize;
+                        _load();
+                      },
+                child: const Text('Previous'),
+              ),
+              TextButton(
+                onPressed: loading || saving || !hasMore
+                    ? null
+                    : () {
+                        offset += pageSize;
+                        _load();
+                      },
+                child: const Text('Next'),
+              ),
+            ],
+          ),
       ],
       const SizedBox(height: 12),
       TextField(

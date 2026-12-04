@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import 'package:jobmate/features/applications/job_details_page.dart';
 import 'package:jobmate/features/applications/module2_repository.dart';
 import 'package:jobmate/features/search/universal_search_page.dart';
 import 'package:jobmate/shared/navigation/app_routes.dart';
+import 'package:jobmate/shared/navigation/workspace_memory.dart';
 
 import 'fixtures/my_applications_source.dart';
 import 'fixtures/published_jobs_source.dart';
@@ -13,10 +16,12 @@ import 'published_jobs_test.dart' show publishedRow;
 
 class _CompanySearch implements PublicCompanySearch {
   int calls = 0;
+  Future<List<PublicCompanyResult>> Function(String)? response;
 
   @override
   Future<List<PublicCompanyResult>> find(String query) async {
     calls++;
+    if (response case final load?) return load(query);
     return const [
       PublicCompanyResult(
         id: 'company-1',
@@ -29,6 +34,109 @@ class _CompanySearch implements PublicCompanySearch {
 }
 
 void main() {
+  testWidgets(
+    'inline company search coalesces requests and drops stale results',
+    (tester) async {
+      final first = Completer<List<PublicCompanyResult>>();
+      final second = Completer<List<PublicCompanyResult>>();
+      final search = _CompanySearch()
+        ..response = (query) => query == 'First' ? first.future : second.future;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topCenter,
+              child: UniversalSearchPage(inline: true, companySearch: search),
+            ),
+          ),
+        ),
+      );
+      final input = find.byKey(const ValueKey('workspace-search-input'));
+      await tester.enterText(input, 'First');
+      await tester.pump();
+      await tester.tap(find.text('Companies'));
+      await tester.pump();
+      expect(find.text('Searching companies'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      expect(search.calls, 1);
+      await tester.enterText(input, 'Second');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      expect(search.calls, 2);
+      first.complete(const [
+        PublicCompanyResult(
+          id: 'first',
+          name: 'Stale Studio',
+          industry: '',
+          location: '',
+        ),
+      ]);
+      second.complete(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('Stale Studio'), findsNothing);
+      expect(find.text('No verified companies found'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'inline and fallback share recent queries only for the current session',
+    (tester) async {
+      var actor = 'first';
+      final session = WorkspaceMemory(actor: () => actor);
+      addTearDown(session.dispose);
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => Scaffold(
+              body: Column(
+                children: [
+                  UniversalSearchPage(inline: true, session: session),
+                  Builder(
+                    builder: (context) => TextButton(
+                      onPressed: () =>
+                          showJobMateSearchPanel(context, session: session),
+                      child: const Text('Open compact search'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.browseJobs,
+            builder: (_, _) => const Text('Jobs catalogue'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      final input = find.byKey(const ValueKey('workspace-search-input'));
+      await tester.enterText(input, 'Flutter');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('Jobs catalogue'), findsOneWidget);
+      expect(router.state.uri.queryParameters['q'], 'Flutter');
+      router.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open compact search'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.text('Flutter'),
+        ),
+        findsOneWidget,
+      );
+      actor = 'second';
+      session.reset();
+      await tester.pumpAndSettle();
+      expect(find.text('Flutter'), findsNothing);
+      expect(find.text('No recent searches in this session.'), findsOneWidget);
+    },
+  );
+
   for (final width in [320.0, 1440.0]) {
     testWidgets('dashboard search opens a light top-center dialog at $width', (
       tester,

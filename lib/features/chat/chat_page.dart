@@ -12,8 +12,14 @@ import '../../shared/navigation/workspace_session.dart';
 import '../../shared/navigation/workspace_memory.dart';
 import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/app_workspace.dart';
+import '../applications/employer_applicant_profile.dart';
 import '../applications/module2_widgets.dart';
+import '../disputes/dispute_gateway.dart';
+import '../disputes/dispute_page.dart';
+import '../disputes/dispute_submission_context.dart';
+import '../disputes/dispute_submit_dialog.dart';
 import 'chat_dependencies.dart';
+import 'chat_dispute_shifts.dart';
 import 'chat_attachment_draft.dart';
 import 'chat_models.dart';
 import 'chat_ui_controller.dart';
@@ -35,6 +41,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../shared/widgets/loading_feedback.dart';
 
+enum _ApplicationChatAction { profile, related, dispute }
+
 class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
@@ -47,6 +55,8 @@ class ChatPage extends StatefulWidget {
     this.administrator = false,
     this.embedded = false,
     this.unreadCounts,
+    this.disputeGateway,
+    this.disputeShifts,
   });
   final bool employer;
   final bool workforce;
@@ -56,6 +66,8 @@ class ChatPage extends StatefulWidget {
   final ChatAttachmentsController? attachments;
   final bool administrator, embedded;
   final ChatUnreadCounts? unreadCounts;
+  final DisputeGateway? disputeGateway;
+  final ChatDisputeShiftLoader? disputeShifts;
   @override
   State<ChatPage> createState() => ChatPageState();
 }
@@ -86,6 +98,7 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _attemptedRead;
   Timer? _mediationRepair;
   bool _archiving = false;
+  bool _disputeOpen = false;
   bool _embeddedSessionEnded = false;
   bool get _textOnly =>
       widget.administrator ||
@@ -1386,6 +1399,136 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return file == null ? IntrinsicWidth(child: bubble) : bubble;
   }
 
+  Widget _applicationActions(ChatConversation row) {
+    final source = _chat.repository.source;
+    final client = source is SupabaseChatSource ? source.client : null;
+    final canRequest = widget.disputeGateway != null || client != null;
+    final actor = _chat.actorId;
+    final generation = _selectionGeneration;
+    return PopupMenuButton<_ApplicationChatAction>(
+      tooltip: 'Conversation actions',
+      enabled: !_disputeOpen,
+      onSelected: (action) {
+        if (actor == null ||
+            actor != _chat.actorId ||
+            generation != _selectionGeneration ||
+            _chat.selectedId != row.id ||
+            _chat.threadError != null) {
+          return;
+        }
+        switch (action) {
+          case _ApplicationChatAction.profile:
+            unawaited(
+              showApplicantProfile(
+                context,
+                applicationId: row.applicationId!,
+                jobTitle: row.jobTitle,
+              ),
+            );
+          case _ApplicationChatAction.related:
+            final location = widget.employer
+                ? Uri(
+                    path: AppRoutes.applicants,
+                    queryParameters: {'posting': row.jobId!},
+                  ).toString()
+                : '${AppRoutes.applications}/${row.applicationId}';
+            unawaited(context.push<void>(location));
+          case _ApplicationChatAction.dispute:
+            unawaited(_requestDispute(row, client));
+        }
+      },
+      itemBuilder: (_) => [
+        if (widget.employer && client != null)
+          const PopupMenuItem(
+            value: _ApplicationChatAction.profile,
+            child: Text('View applicant profile'),
+          ),
+        PopupMenuItem(
+          value: _ApplicationChatAction.related,
+          child: Text(
+            widget.employer
+                ? 'View job applicants'
+                : 'View related application',
+          ),
+        ),
+        if (canRequest)
+          const PopupMenuItem(
+            value: _ApplicationChatAction.dispute,
+            child: Text('Request dispute'),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _requestDispute(
+    ChatConversation row,
+    SupabaseClient? client,
+  ) async {
+    final actor = _chat.actorId;
+    final generation = _selectionGeneration;
+    final employer = widget.employer;
+    bool current() =>
+        mounted &&
+        actor != null &&
+        actor == _chat.actorId &&
+        (client == null || client.auth.currentUser?.id == actor) &&
+        generation == _selectionGeneration &&
+        row.id == _chat.selectedId &&
+        employer == widget.employer;
+    if (_disputeOpen || !current()) return;
+    final gateway = widget.disputeGateway ?? SupabaseDisputeGateway(client!);
+    setState(() => _disputeOpen = true);
+    try {
+      final id = await showDisputeSubmitDialog(
+        context,
+        gateway: gateway,
+        applicationScope: ApplicationDisputeScope(
+          application: DisputeSubmissionContext(
+            category: 'recruitment',
+            relatedId: row.applicationId!,
+            jobTitle: row.jobTitle,
+            companyName: row.companyName,
+            workerName: row.workerName,
+            recordLabel: 'Application status: ${row.status.label}',
+          ),
+          isCurrent: current,
+          listShifts: ({required limit, required offset}) {
+            if (!current()) {
+              throw StateError('This conversation is no longer available.');
+            }
+            if (widget.disputeShifts case final load?) {
+              return load(
+                row,
+                employer: employer,
+                limit: limit,
+                offset: offset,
+              );
+            }
+            if (client == null) {
+              throw StateError('Shift access is unavailable.');
+            }
+            return loadChatDisputeShifts(
+              client,
+              row,
+              employer: employer,
+              limit: limit,
+              offset: offset,
+            );
+          },
+        ),
+      );
+      if (!mounted || !current() || id == null) return;
+      await showDisputeSubmissionSuccess(
+        context,
+        disputeId: id,
+        gateway: gateway,
+        role: employer ? 'employer' : 'job_seeker',
+      );
+    } finally {
+      if (mounted) setState(() => _disputeOpen = false);
+    }
+  }
+
   Widget _thread({required bool compact}) {
     final row = _chat.selected;
     final compose = _canCompose;
@@ -1486,6 +1629,16 @@ class ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   onPressed: _archiving ? null : () => _archiveMediation(row!),
                   icon: const Icon(Icons.archive_outlined),
                 ),
+              if (row != null &&
+                  row.applicationId != null &&
+                  row.jobId != null &&
+                  !widget.embedded &&
+                  !widget.administrator &&
+                  !widget.workforce &&
+                  !row.isMediation &&
+                  _chat.actorId != null &&
+                  _chat.threadError == null)
+                _applicationActions(row),
               if (row != null && !row.archived && _groupManagement != null)
                 if (compact)
                   IconButton(
