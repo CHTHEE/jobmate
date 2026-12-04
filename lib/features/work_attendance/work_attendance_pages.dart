@@ -104,35 +104,21 @@ class _WorkAttendancePageState extends State<WorkAttendancePage> {
           context: context,
           builder: (dialogContext) => ListenableBuilder(
             listenable: repository,
-            builder: (_, _) => AlertDialog(
-              constraints: const BoxConstraints(maxWidth: 460),
-              icon: const Icon(Icons.logout),
-              title: const Text('Confirm Check-Out?'),
-              scrollable: true,
-              content: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    row.jobTitle,
-                    style: Theme.of(dialogContext).textTheme.titleMedium,
-                  ),
-                  Text(row.workplaceLocation),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Once you check out, you cannot check in again for this shift.',
-                  ),
-                ],
+            builder: (_, _) => AttendanceConfirmationDialog(
+              checkingIn: false,
+              title: 'Confirm Check-Out?',
+              jobTitle: row.jobTitle,
+              workplace: row.workplaceLocation,
+              content: const Text(
+                'Once you check out, you cannot check in again for this shift.',
               ),
-              actions: [
-                AttendanceDialogActions(
-                  onCancel: () => Navigator.pop(dialogContext, false),
-                  onConfirm: repository.currentSession(generation)
-                      ? () => Navigator.pop(dialogContext, true)
-                      : null,
-                  confirmLabel: 'Confirm Check-Out',
-                ),
-              ],
+              actions: AttendanceDialogActions(
+                onCancel: () => Navigator.pop(dialogContext, false),
+                onConfirm: repository.currentSession(generation)
+                    ? () => Navigator.pop(dialogContext, true)
+                    : null,
+                confirmLabel: 'Confirm Check-Out',
+              ),
             ),
           ),
         );
@@ -923,6 +909,39 @@ class _AssignmentCard extends StatelessWidget {
             '${AppRoutes.workAttendance}/${row.assignmentId}/evidence',
           )
         : null;
+    final actions = [
+      if (showClock)
+        FilledButton(
+          style: row.assignmentStatus == WorkAssignmentStatus.active
+              ? FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                )
+              : null,
+          onPressed: enabled
+              ? () => onClock(
+                  row.assignmentStatus == WorkAssignmentStatus.scheduled,
+                )
+              : null,
+          child: Text(
+            row.assignmentStatus == WorkAssignmentStatus.scheduled
+                ? 'Check in'
+                : 'Check out',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      if (evidencePrimary)
+        FilledButton.icon(
+          onPressed: onDetails,
+          icon: const Icon(LucideIcons.fileCheck, size: 18),
+          label: Text(detailsLabel, textAlign: TextAlign.center),
+        )
+      else
+        OutlinedButton(
+          onPressed: onDetails,
+          child: Text(detailsLabel, textAlign: TextAlign.center),
+        ),
+    ];
     return Card.outlined(
       key: ValueKey(row.assignmentId),
       margin: EdgeInsets.zero,
@@ -936,7 +955,7 @@ class _AssignmentCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: Text(
@@ -960,7 +979,7 @@ class _AssignmentCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 4),
                 Wrap(
                   spacing: 8,
                   runSpacing: 4,
@@ -978,10 +997,16 @@ class _AssignmentCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Text('Workplace: ${row.workplaceLocation}'),
-                WorkplaceMapAction(uri: row.workplaceMapLink),
-                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Workplace: ${row.workplaceLocation}'),
+                      WorkplaceMapAction(uri: row.workplaceMapLink),
+                    ],
+                  ),
+                ),
                 if (row.verificationStatus ==
                     WorkVerificationStatus.moreEvidenceRequired)
                   const Text(
@@ -1014,59 +1039,35 @@ class _AssignmentCard extends StatelessWidget {
                   ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (showClock) ...[
-                        FilledButton(
-                          style:
-                              row.assignmentStatus ==
-                                  WorkAssignmentStatus.active
-                              ? FilledButton.styleFrom(
-                                  backgroundColor: Theme.of(context)
-                                      .colorScheme
-                                      .error,
-                                  foregroundColor: Theme.of(context)
-                                      .colorScheme
-                                      .onError,
-                                )
-                              : null,
-                          onPressed: enabled
-                              ? () => onClock(
-                                  row.assignmentStatus ==
-                                      WorkAssignmentStatus.scheduled,
-                                )
-                              : null,
-                          child: Text(
-                            row.assignmentStatus ==
-                                    WorkAssignmentStatus.scheduled
-                                ? 'Check in'
-                                : 'Check out',
-                          ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Divider(height: 17),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final scale =
+                        MediaQuery.textScalerOf(context).scale(14) / 14;
+                    if (actions.length > 1 &&
+                        constraints.maxWidth >= 560 * scale) {
+                      return IntrinsicHeight(
+                        child: Row(
+                          spacing: 8,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final action in actions)
+                              Expanded(child: action),
+                          ],
                         ),
-                        const SizedBox(height: 8),
-                      ],
-                      if (evidencePrimary)
-                        FilledButton.icon(
-                          onPressed: onDetails,
-                          icon: const Icon(LucideIcons.fileCheck, size: 18),
-                          label: Text(detailsLabel),
-                        )
-                      else
-                        OutlinedButton(
-                          onPressed: onDetails,
-                          child: Text(detailsLabel),
-                        ),
-                    ],
-                  ),
+                      );
+                    }
+                    return Column(
+                      spacing: 8,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: actions,
+                    );
+                  },
                 ),
-              ),
+              ],
             ),
           ],
         ),

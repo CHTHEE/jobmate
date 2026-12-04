@@ -343,6 +343,18 @@ void main() {
           }
           await tester.pumpAndSettle();
           expect(source.received, isNull);
+          final confirmLabel = status == 'granted'
+              ? checkingIn
+                    ? 'Confirm check-in'
+                    : 'Confirm check-out'
+              : 'Continue without GPS';
+          final cancel = find.widgetWithText(OutlinedButton, 'Cancel');
+          final confirm = find.widgetWithText(FilledButton, confirmLabel);
+          expect(tester.getSize(cancel), tester.getSize(confirm));
+          if (status == 'granted') {
+            expect(find.byIcon(Icons.check_circle), findsOneWidget);
+            expect(find.textContaining('Latitude:'), findsNothing);
+          }
           await tester.tap(
             find.widgetWithText(
               FilledButton,
@@ -364,10 +376,17 @@ void main() {
     ) async {
       WorkAttendanceLocation? result;
       final location = status == 'granted'
-          ? WorkAttendanceLocation.granted(latitude: 3.139, longitude: 101.6869)
+          ? WorkAttendanceLocation.granted(
+              latitude: 3.13912349,
+              longitude: 101.68698765,
+            )
           : status == 'denied'
           ? const WorkAttendanceLocation.denied()
           : const WorkAttendanceLocation.unavailable();
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
@@ -398,7 +417,11 @@ void main() {
       if (status == 'granted') {
         await tester.tap(find.text('Location details'));
         await tester.pumpAndSettle();
-        expect(find.textContaining('Latitude:'), findsOneWidget);
+        final coordinates = tester.widget<SelectableText>(
+          find.byType(SelectableText),
+        );
+        expect(coordinates.data, 'Latitude: 3.139123\nLongitude: 101.686988');
+        expect(coordinates.textAlign, TextAlign.start);
         await tester.tap(find.text('Location details'));
         await tester.pumpAndSettle();
       }

@@ -750,7 +750,8 @@ workplace. Upcoming shift details lead with the schedule and check-in guidance.
 My Work Shifts and Attendance History use the available workspace width.
 Expanded shift groups and employer job overviews retain their responsive
 column widths when filters leave a partial row. A single-shift application uses
-the group width and caps the width of its action buttons. Attendance History
+the group width. Clock and evidence actions sit side by side on wide cards and
+stack at full width on narrower cards. Attendance History
 offers local job/company search and overview counts for loaded past shifts. A group
 with one matching record uses the group width, with schedule and attendance
 side by side when space permits. Effective times and verification outcomes

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/theme/jobmate_theme.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
 import 'work_attendance_location_service.dart';
@@ -68,93 +69,177 @@ class _WorkAttendanceLocationDialogState
     final granted = location?.status == 'granted';
     final action = widget.checkingIn ? 'check-in' : 'check-out';
 
-    return AlertDialog(
-      constraints: const BoxConstraints(maxWidth: 460),
-      icon: Icon(widget.checkingIn ? Icons.login : Icons.logout),
-      title: Text('Confirm $action'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.jobTitle,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            if (widget.workplace case final String workplace
-                when workplace.isNotEmpty)
-              Text(workplace),
-            const SizedBox(height: 16),
-            if (!widget.canContinue())
-              const Text(
-                'Your account changed. Close this dialog and reopen attendance.',
-              )
-            else if (_loading) ...[
-              const LoadingStatus(label: 'Getting your location'),
-              const SizedBox(height: 12),
-              const Text(
-                'Requesting your current device location. '
-                'This may take up to 15 seconds.',
-              ),
-            ] else if (granted) ...[
-              const Text(
-                'Location captured successfully.',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
+    return AttendanceConfirmationDialog(
+      checkingIn: widget.checkingIn,
+      title: 'Confirm $action',
+      jobTitle: widget.jobTitle,
+      workplace: widget.workplace,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!widget.canContinue())
+            const Text(
+              'Your account changed. Close this dialog and reopen attendance.',
+            )
+          else if (_loading) ...[
+            const LoadingStatus(label: 'Getting your location'),
+            const SizedBox(height: 4),
+            const Text('This may take up to 15 seconds.'),
+          ] else if (location != null) ...[
+            _LocationStatus(status: location.status, onRetry: _capture),
+            if (granted)
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                dense: true,
                 title: const Text('Location details'),
                 children: [
                   SelectableText(
-                    'Latitude: ${location?.latitude}\n'
-                    'Longitude: ${location?.longitude}',
+                    'Latitude: ${location.latitude?.toStringAsFixed(6)}\n'
+                    'Longitude: ${location.longitude?.toStringAsFixed(6)}',
+                    textAlign: TextAlign.start,
                   ),
                 ],
-              ),
-            ] else if (location != null) ...[
-              Text(
-                location.status == 'denied'
-                    ? 'Location permission was denied.'
-                    : 'Your device location is unavailable.',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
+              )
+            else ...[
+              const SizedBox(height: 4),
               const Text(
-                'You can retry GPS or continue without location. '
-                'If you continue, the attendance record will show '
-                'that GPS was not captured.',
+                'You can continue without GPS. Your record will show that location was unavailable.',
               ),
             ],
-            if (!_loading && widget.canContinue())
-              TextButton(onPressed: _capture, child: const Text('Retry GPS')),
-            const SizedBox(height: 16),
+          ],
+          if (widget.canContinue()) ...[
+            const SizedBox(height: 8),
             const Text(
-              'The server records the official attendance time '
-              'and checks whether this action is allowed.',
+              'Your attendance time and eligibility are confirmed when you submit.',
             ),
           ],
-        ),
+        ],
       ),
-      actions: [
-        if (!widget.canContinue())
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          )
-        else
-          AttendanceDialogActions(
-            onCancel: () => Navigator.pop(context),
-            onConfirm: !_loading && location != null && widget.canContinue()
-                ? () => Navigator.pop(context, location)
-                : null,
-            confirmLabel: granted || location == null
-                ? 'Confirm $action'
-                : 'Continue without GPS',
-          ),
-      ],
+      actions: !widget.canContinue()
+          ? TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            )
+          : AttendanceDialogActions(
+              onCancel: () => Navigator.pop(context),
+              onConfirm: !_loading && location != null && widget.canContinue()
+                  ? () => Navigator.pop(context, location)
+                  : null,
+              confirmLabel: granted || location == null
+                  ? 'Confirm $action'
+                  : 'Continue without GPS',
+            ),
     );
   }
+}
+
+class _LocationStatus extends StatelessWidget {
+  const _LocationStatus({required this.status, required this.onRetry});
+
+  final String status;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final granted = status == 'granted';
+    final message = Row(
+      children: [
+        if (granted) ...[
+          const Icon(Icons.check_circle, color: JobMateTheme.success, size: 20),
+          const SizedBox(width: 8),
+        ],
+        Expanded(
+          child: Text(switch (status) {
+            'granted' => 'Location captured successfully.',
+            'denied' => 'Location permission was denied.',
+            _ => 'Your device location is unavailable.',
+          }, style: const TextStyle(fontWeight: FontWeight.w600)),
+        ),
+      ],
+    );
+    final retry = TextButton(
+      onPressed: onRetry,
+      child: const Text('Retry GPS'),
+    );
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final maxDialogWidth = (MediaQuery.sizeOf(context).width - 32).clamp(
+      0,
+      AttendanceConfirmationDialog.maxWidth,
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: granted ? JobMateTheme.success.withValues(alpha: .08) : null,
+        borderRadius: BorderRadius.circular(JobMateTheme.controlRadius),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: maxDialogWidth - 60 >= 300 * scale
+            ? Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: message),
+                  retry,
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [message, retry],
+              ),
+      ),
+    );
+  }
+}
+
+class AttendanceConfirmationDialog extends StatelessWidget {
+  const AttendanceConfirmationDialog({
+    super.key,
+    required this.checkingIn,
+    required this.title,
+    required this.jobTitle,
+    required this.workplace,
+    required this.content,
+    required this.actions,
+  });
+
+  final bool checkingIn;
+  final String title;
+  final String jobTitle;
+  final String? workplace;
+  final Widget content;
+  final Widget actions;
+  static const maxWidth = 460.0;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    constraints: const BoxConstraints(maxWidth: maxWidth),
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    scrollable: true,
+    icon: Icon(checkingIn ? Icons.login : Icons.logout),
+    iconPadding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+    titlePadding: const EdgeInsets.symmetric(horizontal: 20),
+    title: Text(title, textAlign: TextAlign.center),
+    contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+    actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(jobTitle, style: Theme.of(context).textTheme.titleMedium),
+          if (workplace case final String name when name.isNotEmpty) Text(name),
+          const SizedBox(height: 10),
+          content,
+        ],
+      ),
+    ),
+    actions: [actions],
+  );
 }
 
 class AttendanceDialogActions extends StatelessWidget {
@@ -170,18 +255,24 @@ class AttendanceDialogActions extends StatelessWidget {
   final String confirmLabel;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: OutlinedButton(onPressed: onCancel, child: const Text('Cancel')),
-      ),
-      const SizedBox(width: 8),
-      Expanded(
-        child: FilledButton(
-          onPressed: onConfirm,
-          child: Text(confirmLabel, textAlign: TextAlign.center),
+  Widget build(BuildContext context) => IntrinsicHeight(
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: onCancel,
+            child: const Text('Cancel'),
+          ),
         ),
-      ),
-    ],
+        const SizedBox(width: 8),
+        Expanded(
+          child: FilledButton(
+            onPressed: onConfirm,
+            child: Text(confirmLabel, textAlign: TextAlign.center),
+          ),
+        ),
+      ],
+    ),
   );
 }

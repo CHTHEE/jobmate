@@ -173,6 +173,14 @@ void main() {
     expect(fourth.left, bounds(2).left);
     expect(fourth.width, first.width);
 
+    tester.view.physicalSize = const Size(320, 950);
+    await tester.pumpAndSettle();
+    expect(bounds(2).top, greaterThan(bounds(1).top));
+    expect(bounds(2).left, bounds(1).left);
+    expect(bounds(2).width, bounds(1).width);
+    tester.view.physicalSize = const Size(1600, 1000);
+    await tester.pumpAndSettle();
+
     await tester.tap(find.byKey(const ValueKey('workspace-filters-toggle')));
     await tester.pumpAndSettle();
     final upcoming = find.widgetWithText(ChoiceChip, 'Upcoming');
@@ -277,7 +285,7 @@ void main() {
   });
 
   testWidgets(
-    'a single ready shift uses its group width without stretching actions',
+    'a single ready shift keeps equal actions side by side or stacked',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 950);
       tester.view.devicePixelRatio = 1;
@@ -290,6 +298,10 @@ void main() {
       await tester.pumpAndSettle();
       final card = find.byKey(const ValueKey('worker-shift-$id'));
       final action = find.widgetWithText(FilledButton, 'Check in');
+      final details = find.descendant(
+        of: card,
+        matching: find.byType(OutlinedButton),
+      );
       final grid = find.ancestor(
         of: card,
         matching: find.byType(ResponsiveGrid),
@@ -301,9 +313,17 @@ void main() {
       expect(card, findsOneWidget);
       expect(find.text('Ready for Check-in'), findsOneWidget);
       expect(tester.getSize(card).width, tester.getSize(grid).width);
+      expect(tester.getSize(action), tester.getSize(details));
+      expect(tester.getTopLeft(action).dy, tester.getTopLeft(details).dy);
       expect(
-        tester.getSize(action).width,
-        lessThan(tester.getSize(card).width / 2),
+        tester.getTopLeft(details).dx,
+        greaterThan(tester.getTopRight(action).dx),
+      );
+      expect(
+        find.text(
+          'You can check in now. Your eligibility will be confirmed when you submit.',
+        ),
+        findsOneWidget,
       );
 
       tester.view.physicalSize = const Size(320, 950);
@@ -312,6 +332,12 @@ void main() {
       expect(
         tester.getSize(action).width,
         closeTo(tester.getSize(card).width - 32, 1),
+      );
+      expect(tester.getSize(action).width, tester.getSize(details).width);
+      expect(tester.getTopLeft(action).dx, tester.getTopLeft(details).dx);
+      expect(
+        tester.getTopLeft(details).dy,
+        greaterThan(tester.getBottomLeft(action).dy),
       );
       await tap(tester, 'Hide application shifts');
       expect(card, findsNothing);
