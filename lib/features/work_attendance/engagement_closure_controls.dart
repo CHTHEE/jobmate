@@ -5,6 +5,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../shared/widgets/loading_feedback.dart';
 
 import 'work_attendance_lifecycle.dart';
+import 'work_attendance_models.dart';
+import 'work_shift_ui.dart';
 
 /// The Phase A RPCs are the authorization and eligibility boundary.
 abstract interface class EngagementClosureGateway {
@@ -17,6 +19,32 @@ abstract interface class EngagementClosureGateway {
 
 const unresolvedEngagementShiftsReason =
     'Every Shift must be verified, confirmed absent, or have an audited cancellation.';
+const unresolvedShiftReservationReason =
+    'An unresolved Shift reservation must be created or cancelled before closure.';
+
+abstract interface class ShiftReservationRecoveryGateway {
+  Future<List<PendingShiftReservation>> pendingReservations(
+    String applicationId,
+  );
+  Future<void> cancelReservation(String requestId, String reason);
+}
+
+class PendingShiftReservation {
+  const PendingShiftReservation({
+    required this.requestId,
+    required this.start,
+    required this.end,
+    required this.createdAt,
+    required this.workplace,
+  });
+
+  final String requestId;
+  final DateTime start, end, createdAt;
+  final String workplace;
+
+  String get schedule =>
+      '${shiftDateLabel(start, full: true)} · ${shiftTimeRange(start, end)}';
+}
 
 @immutable
 class EngagementClosureStatusSnapshot {
@@ -33,7 +61,8 @@ class EngagementClosureStatusSnapshot {
   bool get isClosed => status?['closure_status'] == 'closed';
 }
 
-class SupabaseEngagementClosureGateway implements EngagementClosureGateway {
+class SupabaseEngagementClosureGateway
+    implements EngagementClosureGateway, ShiftReservationRecoveryGateway {
   SupabaseEngagementClosureGateway(this.client);
   final SupabaseClient client;
   late final String? _actorId = client.auth.currentUser?.id;
@@ -81,6 +110,50 @@ class SupabaseEngagementClosureGateway implements EngagementClosureGateway {
       throw const FormatException('Invalid closure timestamp.');
     }
     return parsed.toUtc();
+  }
+
+  @override
+  Future<List<PendingShiftReservation>> pendingReservations(
+    String applicationId,
+  ) async {
+    final scope = workUuid(applicationId);
+    final result = await _call('list_pending_work_assignment_reservations', {
+      'p_application_id': scope,
+    });
+    if (result is! List) {
+      throw const FormatException('Invalid shift reservation response.');
+    }
+    final ids = <String>{};
+    return result.map((row) {
+      if (row is! Map || row['application_id'] != scope) {
+        throw const FormatException('Invalid shift reservation scope.');
+      }
+      final id = workUuid(row['request_id']);
+      final start = _timestamp(row['scheduled_start']);
+      final end = _timestamp(row['scheduled_end']);
+      final workplace = row['workplace_location'];
+      if (!ids.add(id) ||
+          !end.isAfter(start) ||
+          workplace is! String ||
+          workplace.trim().isEmpty) {
+        throw const FormatException('Invalid shift reservation fields.');
+      }
+      return PendingShiftReservation(
+        requestId: id,
+        start: start,
+        end: end,
+        createdAt: _timestamp(row['created_at']),
+        workplace: workplace,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<void> cancelReservation(String requestId, String reason) async {
+    await _call('cancel_work_assignment_request', {
+      'p_request_id': workUuid(requestId),
+      'p_reason': reason,
+    });
   }
 
   @override
@@ -158,6 +231,7 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
       widget.gateway ??
       SupabaseEngagementClosureGateway(Supabase.instance.client);
   bool _busy = false;
+  bool _reviewingReservations = false;
   bool _statusLoading = true;
   Map<String, dynamic>? _status;
   String? _message;
@@ -257,8 +331,132 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
     );
   }
 
+  Future<void> _reviewReservations(
+    ShiftReservationRecoveryGateway recovery,
+  ) async {
+    if (_busy || _reviewingReservations) return;
+    final applicationId = widget.applicationId;
+    bool current() =>
+        mounted &&
+        !widget.worker &&
+        widget.applicationId == applicationId &&
+        identical(_gateway, recovery);
+    setState(() {
+      _reviewingReservations = true;
+      _message = null;
+    });
+    try {
+      Future<List<PendingShiftReservation>>? pending;
+      final selected = await showDialog<PendingShiftReservation>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Pending shift reservations'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: FutureBuilder(
+                future: current()
+                    ? pending ??= recovery.pendingReservations(applicationId)
+                    : null,
+                builder: (context, snapshot) {
+                  if (!current()) return const Text('This engagement changed.');
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const LoadingProgress(
+                      label: 'Checking reservations',
+                    );
+                  }
+                  final error = snapshot.error;
+                  if (error != null) {
+                    return Text(
+                      error is PostgrestException && error.code == 'PGRST202'
+                          ? 'Online reservation review is unavailable. Ask JobMate support to review the pending reservation for this engagement.'
+                          : 'Unable to check reservations. Verify your company access or try again.',
+                    );
+                  }
+                  final rows = snapshot.requireData;
+                  if (rows.isEmpty) {
+                    return const Text(
+                      'No pending reservations found. Close this dialog to refresh engagement status.',
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Select a reservation to review cancellation. Past reservations still require a decision.',
+                      ),
+                      for (final row in rows)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(row.schedule),
+                          subtitle: Text(
+                            '${row.workplace}\nReserved ${attendanceMyt(row.createdAt)}',
+                          ),
+                          onTap: () => Navigator.pop(dialogContext, row),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || !current()) return;
+      if (selected != null) {
+        final reason = await showDialog<String>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => _ClosureReasonDialog(
+            title: 'Cancel shift reservation',
+            prompt: 'Cancellation reason',
+            confirmLabel: 'Cancel reservation',
+            explanation:
+                '${selected.schedule}\n${selected.workplace}\n\nThis records an audited cancellation of the reservation.',
+          ),
+        );
+        if (!current()) return;
+        if (reason != null) {
+          setState(() => _busy = true);
+          await recovery.cancelReservation(selected.requestId, reason);
+          if (!current()) return;
+          await _loadStatus();
+          if (current() && _status != null) {
+            setState(() => _message = 'Shift reservation cancelled.');
+          }
+          return;
+        }
+      }
+      await _loadStatus();
+    } catch (error) {
+      if (!current()) return;
+      await _loadStatus();
+      if (current()) {
+        setState(() {
+          _failed = true;
+          _message ??= _serverMessage(error);
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _reviewingReservations = false;
+        });
+      }
+    }
+  }
+
   Future<void> _act() async {
     if (_busy ||
+        _reviewingReservations ||
         _statusLoading ||
         _status?['closure_status'] == 'closed' ||
         (!widget.worker && _status?['eligible'] != true)) {
@@ -414,6 +612,20 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
                       ? 'To close this engagement, each shift must be verified, confirmed absent, or have an audited cancellation.'
                       : '${_status!['eligibility_reason']}',
                 ),
+              if (!widget.worker &&
+                  _status!['eligible'] == false &&
+                  _status!['eligibility_reason'] ==
+                      unresolvedShiftReservationReason &&
+                  _gateway is ShiftReservationRecoveryGateway)
+                TextButton.icon(
+                  onPressed: _busy || _reviewingReservations
+                      ? null
+                      : () => _reviewReservations(
+                          _gateway as ShiftReservationRecoveryGateway,
+                        ),
+                  icon: const Icon(Icons.event_busy_outlined),
+                  label: const Text('Review pending reservations'),
+                ),
               if (_status!['response_reason'] is String &&
                   (_status!['response_reason'] as String).isNotEmpty)
                 Text('Company response: ${_status!['response_reason']}'),
@@ -435,7 +647,7 @@ class _EngagementClosureControlsState extends State<EngagementClosureControls> {
                             .onPrimaryContainer,
                       )
                     : null,
-                onPressed: _busy
+                onPressed: _busy || _reviewingReservations
                     ? null
                     : widget.worker && _status!['eligible'] != true
                     ? () => showDialog<void>(
@@ -677,11 +889,13 @@ class _ClosureReasonDialog extends StatefulWidget {
     required this.title,
     required this.prompt,
     this.confirmLabel = 'Continue',
+    this.explanation,
   });
 
   final String title;
   final String prompt;
   final String confirmLabel;
+  final String? explanation;
 
   @override
   State<_ClosureReasonDialog> createState() => _ClosureReasonDialogState();
@@ -697,7 +911,18 @@ class _ClosureReasonDialogState extends State<_ClosureReasonDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
+  Widget build(BuildContext context) {
+    final dialog = _buildDialog(context);
+    if (widget.explanation == null) return dialog;
+    return ValueListenableBuilder(
+      valueListenable: _controller,
+      builder: (context, value, child) =>
+          PopScope(canPop: value.text.trim().isEmpty, child: child!),
+      child: dialog,
+    );
+  }
+
+  Widget _buildDialog(BuildContext context) => AlertDialog(
     constraints: BoxConstraints(
       maxWidth: 560,
       maxHeight: MediaQuery.sizeOf(context).height * .88,
@@ -712,9 +937,10 @@ class _ClosureReasonDialogState extends State<_ClosureReasonDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.title == 'Close engagement'
-                  ? 'All required shift outcomes have been resolved. Closing this engagement prevents scheduling new shifts. This does not approve or process payment.'
-                  : 'Record the reason for this engagement request. This does not approve or process payment.',
+              widget.explanation ??
+                  (widget.title == 'Close engagement'
+                      ? 'All required shift outcomes have been resolved. Closing this engagement prevents scheduling new shifts. This does not approve or process payment.'
+                      : 'Record the reason for this engagement request. This does not approve or process payment.'),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -732,7 +958,7 @@ class _ClosureReasonDialogState extends State<_ClosureReasonDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+        child: Text(widget.explanation == null ? 'Cancel' : 'Keep reservation'),
       ),
       FilledButton(
         onPressed: () {

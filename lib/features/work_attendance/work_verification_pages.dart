@@ -927,6 +927,9 @@ class _WorkVerificationPageState extends State<WorkVerificationPage> {
                                       engagement['eligibility_reason'] ==
                                               unresolvedEngagementShiftsReason
                                           ? 'Closure available once all shifts are resolved.'
+                                          : engagement['eligibility_reason'] ==
+                                                unresolvedShiftReservationReason
+                                          ? 'Expand this application to review pending reservations.'
                                           : 'Closure is not yet available.',
                                       style: Theme.of(context)
                                           .textTheme

@@ -41,6 +41,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'company_review_page_test.dart' as verification;
 import 'company_workers_repository_test.dart' show hired, workerShift;
+import 'fixtures/dispute_gateway_fixture.dart';
 import 'fixtures/employer_applicants_source.dart';
 import 'fixtures/offline_realtime.dart';
 import 'work_assignment_creation_repository_test.dart'
@@ -264,15 +265,14 @@ class _Disputes implements DisputeGateway {
   }) async => [row];
 
   @override
-  Future<List<Map<String, dynamic>>> adminQueue({
-    required bool grouped,
+  Future<AdminDisputeQueuePage> adminQueue({
     required String? search,
     required String? category,
     required String? status,
     required AdminDisputeSort sort,
     required int limit,
     required int offset,
-  }) => list(true, limit: limit, offset: offset);
+  }) async => fixtureAdminDisputePage([row], limit: limit, offset: offset);
 
   @override
   Future<Map<String, dynamic>> details(String id, bool admin) async => row;

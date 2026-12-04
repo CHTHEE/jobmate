@@ -102,6 +102,26 @@ class CandidateSource implements WorkAssignmentCreationSource {
   }
 }
 
+class _AtomicCandidateSource extends CandidateSource
+    implements AtomicWorkAssignmentCreationSource {
+  int atomicCalls = 0;
+  Future<Object?> Function(Map<String, dynamic>) atomic = (_) async => uid(90);
+  Future<WorkAssignmentCandidateRead> Function(String) savedShifts = (
+    _,
+  ) async => complete([]);
+
+  @override
+  Future<Object?> createAssignmentAtomically(Map<String, dynamic> parameters) {
+    atomicCalls++;
+    return atomic(parameters);
+  }
+
+  @override
+  Future<WorkAssignmentCandidateRead> listAssignmentsWithWorkplace(
+    String companyId,
+  ) => savedShifts(companyId);
+}
+
 void main() {
   late CandidateSource source;
   late WorkAssignmentCreationRepository repo;
@@ -116,6 +136,102 @@ void main() {
   tearDown(() async {
     repo.dispose();
     await source.changes.close();
+  });
+
+  group('atomic shift creation', () {
+    late _AtomicCandidateSource atomic;
+    late WorkAssignmentCandidate row;
+    late WorkAssignmentCreationRepository atomicRepository;
+    final start = DateTime.utc(2026, 12, 4, 1, 30);
+    final end = DateTime.utc(2026, 12, 4, 1, 45);
+
+    setUp(() async {
+      atomic = _AtomicCandidateSource();
+      final repository = WorkAssignmentCreationRepository(
+        atomic,
+        ledger: WorkAssignmentCreationLedger(),
+        now: () => DateTime.utc(2026, 12, 1),
+      );
+      addTearDown(() async {
+        repository.dispose();
+        await atomic.changes.close();
+      });
+      await repository.load();
+      row = repository.state.candidates.single;
+      atomicRepository = repository;
+    });
+
+    Future<WorkAssignmentCreateResult> create() => atomicRepository.create(
+      candidate: row,
+      start: start,
+      end: end,
+      location: 'Fixture site',
+      workplaceLatitude: 3.12,
+      workplaceLongitude: 101.67,
+    );
+
+    test('confirmed shift uses one atomic write and duplicate submission stays blocked', () async {
+      atomic.atomic = (payload) async {
+        expect(payload, {
+          'p_application_id': uid(4),
+          'p_scheduled_start': start.toIso8601String(),
+          'p_scheduled_end': end.toIso8601String(),
+          'p_workplace_location': 'Fixture site',
+          'p_workplace_latitude': 3.12,
+          'p_workplace_longitude': 101.67,
+        });
+        return uid(90);
+      };
+      expect((await create()).assignmentId, uid(90));
+      expect((await create()).status, WorkAssignmentCreateStatus.uncertain);
+      expect(atomic.atomicCalls, 1);
+      expect(atomic.reservations, 0);
+      expect(atomic.creates, 0);
+    });
+
+    test('missing RPC preserves coordinate-aware compatibility; authorization denial never falls back', () async {
+      atomic.atomic = (_) async =>
+          throw const PostgrestException(message: 'denied', code: '42501');
+      expect((await create()).status, WorkAssignmentCreateStatus.rejected);
+      expect(atomic.reservations, 0);
+      atomic.atomic = (_) async =>
+          throw const PostgrestException(message: 'missing', code: 'PGRST202');
+      expect((await create()).assignmentId, uid(90));
+      expect(atomic.reservations, 1);
+      expect(atomic.creates, 1);
+      expect(atomic.parameters?['p_workplace_latitude'], 3.12);
+    });
+
+    test('lost atomic response reconciles only a complete matching shift without another write', () async {
+      atomic.atomic = (_) async => throw TimeoutException('lost');
+      expect((await create()).status, WorkAssignmentCreateStatus.uncertain);
+      final saved = assignment(company: true)
+        ..['assignment_id'] = uid(90)
+        ..['application_id'] = uid(4)
+        ..['job_id'] = uid(3)
+        ..['worker_id'] = uid(5)
+        ..['scheduled_start'] = start.toIso8601String()
+        ..['scheduled_end'] = end.toIso8601String()
+        ..['workplace_location'] = 'Fixture site'
+        ..['workplace_latitude'] = 3.12
+        ..['workplace_longitude'] = 101.67;
+      atomic.savedShifts = (_) async => complete([
+        {...saved, 'application_id': uid(80)},
+        {...saved, 'assignment_id': uid(91), 'workplace_latitude': 3.13},
+      ]);
+      expect(
+        (await atomicRepository.reconcile(row)).status,
+        WorkAssignmentCreateStatus.uncertain,
+      );
+      atomic.savedShifts = (company) async {
+        expect(company, uid(2));
+        return complete([saved]);
+      };
+      expect((await atomicRepository.reconcile(row)).assignmentId, uid(90));
+      expect(atomic.atomicCalls, 1);
+      expect(atomic.reservations, 0);
+      expect(atomic.creates, 0);
+    });
   });
 
   Map<String, dynamic> applicant(int n, {String status = 'hired'}) => {

@@ -814,22 +814,24 @@ application from Work Verification, with explicit worker/job/company/MYT schedul
 and workplace confirmation. A valid workplace from the selected posting
 prefills the new shift. The employer can change that text before confirming,
 and each shift stores its own reviewed workplace. Creation requires the
-server-issued request-ID contract; there is no direct-write fallback. Uncertain
-responses block further writes for that application's running session.
-Reconciliation uses the request ID only.
+server-backed idempotency contract. Uncertain responses block further writes for
+that application's running session until a read confirms the saved shift.
+Reconciliation uses the request ID for two-step writes and a complete,
+authorized exact-shift match for atomic writes.
 Migration `20261106000100_work_assignment_creation_idempotency.sql`
 is deployed and catalog-verified. Environments without that contract fail closed. Server
 request identity and duplicate protection survive client restart; local unresolved
 locks do not. Never refresh/restart to retry an uncertain action.
 Reopening a dialog for an unresolved application retains the read-only Check
-current assignment action; it reconciles the original request without another
-creation attempt. See the [Module 2/4 integration review](docs/module2_module4_integration_review.md)
+current assignment action. See the [Module 2/4 integration review](docs/module2_module4_integration_review.md)
 for regression coverage and remaining backend/device acceptance gates.
 
 Assignment creation saves the reviewed address and optional pin per shift
-through the coordinate-aware v2 request contract. If the v2 reservation RPC
-is missing, a reviewed text-only shift can be explicitly saved in compatibility
-mode. Pending requests and pinned shifts are never downgraded.
+through the atomic coordinate-aware RPC when it is available. The same server
+transaction reserves the request, creates the shift and links the assignment.
+If PostgREST reports the atomic endpoint missing, creation uses the existing
+two-step v2 contract. If the v2 reservation RPC is also missing, an employer can
+explicitly confirm text-only compatibility for a shift without a pin.
 Confirming a Geoapify result in the shift picker fills the shift address and
 pin together. Confirming a manually moved pin keeps the existing shift address.
 Editing a pinned shift address clears the pin from the draft until the employer
@@ -838,6 +840,12 @@ Work Verification and My Work Shifts, including history, display the saved shift
 address and offer a Google Maps link when that shift has a valid saved pin.
 See [Stage 2B.2 deployment and rollback notes](docs/work_assignment_workplace_coordinates_review.md).
 No live assignments or evidence/verification records were changed.
+
+When closure is blocked by a reservation, employers can expand the application
+and open **Review pending reservations**. The application-scoped listing needs
+the separately reviewed read RPC. Employers explicitly choose any reservation
+to cancel and provide an audit reason through the existing cancellation RPC.
+See [reservation diagnosis and recovery](docs/engagement_reservation_recovery.md).
 
 Phase 4 future-shift editing/cancellation is audit-only: no verified edit/cancel
 RPC exists in the checked-in contracts, so no UI actions were added. The existing

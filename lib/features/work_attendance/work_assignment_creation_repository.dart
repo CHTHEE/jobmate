@@ -33,12 +33,21 @@ abstract class WorkAssignmentCreationSource {
   Future<Object?> createAssignment(Map<String, dynamic> parameters);
 }
 
+abstract interface class AtomicWorkAssignmentCreationSource {
+  Future<Object?> createAssignmentAtomically(Map<String, dynamic> parameters);
+  Future<WorkAssignmentCandidateRead> listAssignmentsWithWorkplace(
+    String companyId,
+  );
+}
+
 /// Supabase adapter. Existing job access checks are reused unchanged.
 /// Existing listing RPC names/parameters are retained. Unlike the older list
 /// adapters, count=exact is requested so HTTP row caps cannot silently omit an
 /// existing assignment. Creation is explicit and transport retries are disabled.
 class SupabaseWorkAssignmentCreationSource
-    implements WorkAssignmentCreationSource {
+    implements
+        WorkAssignmentCreationSource,
+        AtomicWorkAssignmentCreationSource {
   SupabaseWorkAssignmentCreationSource(
     this.client, {
     String? companyContext,
@@ -88,6 +97,23 @@ class SupabaseWorkAssignmentCreationSource
       _read('list_company_work_assignments', {
         'p_company_id': workUuid(companyId),
       });
+
+  @override
+  Future<WorkAssignmentCandidateRead> listAssignmentsWithWorkplace(
+    String companyId,
+  ) => _read('list_company_work_assignments_lifecycle_v2', {
+    'p_company_id': workUuid(companyId),
+  });
+
+  @override
+  Future<Object?> createAssignmentAtomically(
+    Map<String, dynamic> parameters,
+  ) async {
+    if (userId == null) throw const AuthException('Authentication required');
+    return await client
+        .rpc('create_work_assignment_v2', params: parameters)
+        .retry(enabled: false, requestTimeout: const Duration(seconds: 30));
+  }
 
   @override
   Future<Object?> reserveAssignment(Map<String, dynamic> parameters) async {
@@ -151,6 +177,7 @@ class _CreationAttempt {
   WorkAssignmentCreateStatus status = WorkAssignmentCreateStatus.submitting;
   String? assignmentId;
   String? requestId;
+  bool atomic = false;
 }
 
 @immutable
@@ -436,17 +463,39 @@ class WorkAssignmentCreationRepository extends ChangeNotifier {
         },
       });
       dispatched = true;
-      attempt.requestId = workUuid(await source.reserveAssignment(parameters));
-      if (!current()) {
-        attempt.status = WorkAssignmentCreateStatus.uncertain;
-        return rejected(
-          'Account or company context changed. Check requests before continuing.',
-        );
+      Object? response;
+      if (!useLegacyTextOnly && source is AtomicWorkAssignmentCreationSource) {
+        attempt.atomic = true;
+        try {
+          response = await (source as AtomicWorkAssignmentCreationSource)
+              .createAssignmentAtomically(parameters);
+        } on PostgrestException catch (error) {
+          if (error.code != 'PGRST202') rethrow;
+          // Only PostgREST's missing endpoint response permits compatibility.
+          attempt.atomic = false;
+          if (!current()) {
+            ledger._attempts.remove(key);
+            return rejected(
+              'Account or company context changed. Reload before continuing.',
+            );
+          }
+        }
       }
-      final response = await source.createAssignment({
-        ...parameters,
-        'p_request_id': attempt.requestId,
-      });
+      if (!attempt.atomic) {
+        attempt.requestId = workUuid(
+          await source.reserveAssignment(parameters),
+        );
+        if (!current()) {
+          attempt.status = WorkAssignmentCreateStatus.uncertain;
+          return rejected(
+            'Account or company context changed. Check requests before continuing.',
+          );
+        }
+        response = await source.createAssignment({
+          ...parameters,
+          'p_request_id': attempt.requestId,
+        });
+      }
       // Even a stale completion must retain the attempt lock for its old account.
       if (!current()) {
         attempt.status = WorkAssignmentCreateStatus.uncertain;
@@ -467,6 +516,7 @@ class WorkAssignmentCreationRepository extends ChangeNotifier {
       // it. After a request ID exists, the reservation must be reconciled.
       if (!useLegacyTextOnly &&
           dispatched &&
+          !attempt.atomic &&
           attempt.requestId == null &&
           error is PostgrestException &&
           error.code == 'PGRST202') {
@@ -590,8 +640,28 @@ class WorkAssignmentCreationRepository extends ChangeNotifier {
       if (!current() || _company(access) != candidate.companyId) {
         return uncertain;
       }
-      if (attempt.requestId == null) return uncertain;
-      final result = await source.lookupAssignmentRequest(attempt.requestId!);
+      final Object? result;
+      if (attempt.atomic) {
+        // An atomic response contains only the assignment ID. Confirm the
+        // saved shift through a complete authorized read of its exact payload.
+        final read = await (source as AtomicWorkAssignmentCreationSource)
+            .listAssignmentsWithWorkplace(candidate.companyId);
+        final matches = _assigned(_complete(read)).where(
+          (row) =>
+              row.applicationId == candidate.applicationId &&
+              row.jobId == candidate.jobId &&
+              row.workerId == candidate.workerId &&
+              row.scheduledStart == attempt.start &&
+              row.scheduledEnd == attempt.end &&
+              row.workplaceLocation == attempt.location &&
+              row.workplacePin == attempt.pin &&
+              row.assignmentStatus != WorkAssignmentStatus.cancelled,
+        );
+        result = matches.length == 1 ? matches.single.assignmentId : null;
+      } else {
+        if (attempt.requestId == null) return uncertain;
+        result = await source.lookupAssignmentRequest(attempt.requestId!);
+      }
       if (result == null) return uncertain;
       final assignmentId = workUuid(result);
       final finalAccess = await source.loadAccess();
@@ -611,7 +681,9 @@ class WorkAssignmentCreationRepository extends ChangeNotifier {
           .add((attempt.start, attempt.end));
       return WorkAssignmentCreateResult(
         WorkAssignmentCreateStatus.success,
-        'The server confirmed this creation request.',
+        attempt.atomic
+            ? 'The server confirmed the saved shift.'
+            : 'The server confirmed this creation request.',
         assignmentId: attempt.assignmentId,
       );
     } catch (_) {

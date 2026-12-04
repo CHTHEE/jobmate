@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jobmate/shared/widgets/loading_feedback.dart';
 import 'package:jobmate/features/work_attendance/engagement_closure_controls.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'work_assignment_creation_dialog_test.dart'
     show FakeEngagementClosureGateway;
@@ -16,6 +17,59 @@ class _CountingGateway extends FakeEngagementClosureGateway {
     return DateTime.utc(2026, 11, 10);
   }
 }
+
+class _ReservationGateway extends _CountingGateway
+    implements ShiftReservationRecoveryGateway {
+  final pending = <PendingShiftReservation>[];
+  final checks = <String>[];
+  final cancellations = <(String, String)>[];
+  bool deny = false;
+  bool otherShiftUnresolved = false;
+
+  @override
+  Future<Map<String, dynamic>> status(String applicationId) async => {
+    'closure_status': closes > 0
+        ? 'closed'
+        : pending.isNotEmpty || otherShiftUnresolved
+        ? 'ineligible'
+        : 'open',
+    'eligible': pending.isEmpty && !otherShiftUnresolved,
+    'eligibility_reason': otherShiftUnresolved
+        ? unresolvedEngagementShiftsReason
+        : pending.isNotEmpty
+        ? unresolvedShiftReservationReason
+        : null,
+  };
+
+  @override
+  Future<List<PendingShiftReservation>> pendingReservations(
+    String applicationId,
+  ) async {
+    checks.add(applicationId);
+    if (deny) {
+      throw const PostgrestException(message: 'Access denied.', code: '42501');
+    }
+    return pending.toList();
+  }
+
+  @override
+  Future<void> cancelReservation(String requestId, String reason) async {
+    cancellations.add((requestId, reason));
+    if (deny) {
+      throw const PostgrestException(message: 'Access denied.', code: '42501');
+    }
+    pending.removeWhere((row) => row.requestId == requestId);
+  }
+}
+
+PendingShiftReservation reservation(String id, String place, int day) =>
+    PendingShiftReservation(
+      requestId: id,
+      start: DateTime.utc(2026, 12, day, 1, 30),
+      end: DateTime.utc(2026, 12, day, 1, 45),
+      createdAt: DateTime.utc(2026, 11, 28),
+      workplace: place,
+    );
 
 Widget controls(
   EngagementClosureGateway gateway, {
@@ -33,6 +87,95 @@ Widget controls(
 );
 
 void main() {
+  testWidgets(
+    'explicit reservation recovery refreshes status and permits direct closure',
+    (tester) async {
+      final gateway = _ReservationGateway()
+        ..pending.addAll([
+          reservation('first', 'Past fixture location', 3),
+          reservation('second', 'Other fixture location', 5),
+        ]);
+      await tester.pumpWidget(controls(gateway));
+      await tester.pumpAndSettle();
+      final review = find.text('Review pending reservations');
+      expect(review, findsOneWidget);
+      expect(find.text('Close Engagement'), findsNothing);
+      expect(gateway.checks, isEmpty);
+
+      Future<void> confirmCancellation(String location, String reason) async {
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining(location));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), reason);
+        await tester.tap(
+          find.widgetWithText(FilledButton, 'Cancel reservation'),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await confirmCancellation('Past fixture location', 'Slot was abandoned');
+      expect(gateway.cancellations, [('first', 'Slot was abandoned')]);
+      expect(gateway.checks, ['fixture-application']);
+      expect(gateway.pending.single.requestId, 'second');
+      expect(find.text('Close Engagement'), findsNothing);
+      await confirmCancellation('Other fixture location', 'No longer needed');
+      expect(gateway.cancellations.last, ('second', 'No longer needed'));
+      expect(gateway.closes, 0);
+
+      await tester.tap(find.text('Close Engagement'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'All work verified');
+      await tester.tap(find.widgetWithText(FilledButton, 'Close engagement'));
+      await tester.pumpAndSettle();
+      expect(gateway.closes, 1);
+      expect(find.text('Engagement status: Closed'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'unauthorized reservation reads and writes preserve the closure gate',
+    (tester) async {
+      final gateway = _ReservationGateway()
+        ..deny = true
+        ..pending.add(reservation('first', 'Private fixture workplace', 3));
+      await tester.pumpWidget(controls(gateway));
+      await tester.pumpAndSettle();
+      final review = find.text('Review pending reservations');
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Verify your company access'), findsOneWidget);
+      expect(find.textContaining('Private fixture workplace'), findsNothing);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(gateway.cancellations, isEmpty);
+
+      gateway.deny = false;
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Private fixture workplace'));
+      await tester.pumpAndSettle();
+      gateway.deny = true;
+      await tester.enterText(find.byType(TextField), 'Fixture reason');
+      await tester.tap(find.widgetWithText(FilledButton, 'Cancel reservation'));
+      await tester.pumpAndSettle();
+      expect(find.text('Access denied.'), findsOneWidget);
+      expect(gateway.pending, hasLength(1));
+      expect(find.text('Close Engagement'), findsNothing);
+    },
+  );
+
+  testWidgets('an unresolved second shift continues to block closure', (
+    tester,
+  ) async {
+    final gateway = _ReservationGateway()..otherShiftUnresolved = true;
+    await tester.pumpWidget(controls(gateway));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('each shift must be verified'), findsOneWidget);
+    expect(find.text('Close Engagement'), findsNothing);
+    expect(gateway.closes, 0);
+  });
+
   testWidgets('closure status timeout ends loading and permits a fresh retry', (
     tester,
   ) async {
