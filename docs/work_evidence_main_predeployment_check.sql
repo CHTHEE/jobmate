@@ -1,3 +1,4 @@
+-- Supply the approved identifiers privately before running this diagnostic.
 -- Step 101J: READ-ONLY PREFLIGHT, prepared but NOT executed by the agent.
 -- Run sections in order in the intended MAIN DEVELOPMENT project's SQL Editor,
 -- using the SAME trusted role intended to deploy 20261105000200. Independently
@@ -397,7 +398,7 @@ ORDER BY c.relname, l.granted, l.pid;
 -- Do not substitute demo IDs or infer assignment identity from a job title.
 -- Expect EXISTS only; this emits no worker/company/name/path/description data.
 WITH target AS (
-    SELECT '5e103e8a-e51b-41e9-ba8d-6789cb09eea0'::uuid AS assignment_id
+    SELECT NULL::uuid AS assignment_id
 )
 SELECT CASE WHEN t.assignment_id IS NULL THEN 'BLOCKED: assignment UUID not configured'
             WHEN EXISTS (SELECT 1 FROM public.work_assignments AS a

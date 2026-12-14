@@ -29,5 +29,5 @@ test('original pg_net precheck remains fail closed and new transport is explicit
   assert.ok(review.includes('No runnable registration script has been created.'));
   assert.ok(review.includes('CURLOPT_FOLLOWLOCATION=1'));
   assert.ok(review.includes('DEBUG2'));
-  assert.ok(review.includes('https://ibbyejgpjboearzhvwlr.supabase.co/functions/v1/chat-basic-attachments?op=cleanup'));
+  assert.ok(review.includes('https://YOUR_PROJECT.supabase.co/functions/v1/chat-basic-attachments?op=cleanup'));
 });

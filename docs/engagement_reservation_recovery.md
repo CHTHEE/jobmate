@@ -25,9 +25,7 @@ Clients that use the older split contract can still leave reservations.
 ## Hosted diagnosis and approval
 
 1. With explicit authorization, run the [read-only diagnostic](../supabase/diagnostics/engagement_reservation_closure_readonly.sql)
-   on the existing JobMate project. Confirm the application UUID for Event
-   Operations Crew on 4 December 2026, 9:30–9:45 AM MYT. If several applications
-   match, rerun with the confirmed UUID. Keep the output private.
+   against the approved environment. Replace the example shift details and confirm the application UUID. If several applications match, rerun with the confirmed UUID. Keep the output private.
 2. Compare the authorization, reservation, finalization, cancellation and
    closure function definitions with the reviewed sources. Inspect every pending
    request for the application. A shift in the same slot is evidence of a
@@ -60,5 +58,4 @@ rollback, the owner can separately approve dropping only
 `public.list_pending_work_assignment_reservations(uuid)`. The app handles the
 missing read endpoint and the existing closure and cancellation contracts remain.
 
-The reported engagement has not been inspected or changed. No record correction
-is proposed without the diagnostic evidence.
+The submission contains a sanitized diagnostic. The listing candidate has no documented deployment confirmation at the submission revision.

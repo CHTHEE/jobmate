@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -13,8 +14,13 @@ import 'work_evidence_repository.dart';
 import 'work_evidence_submission_repository.dart';
 import 'work_evidence_upload_repository.dart';
 
-const supervisedWorkEvidenceQaAssignment =
-    '49f417e6-9645-4433-a1fd-76a99d6c0815';
+const _workEvidenceFixtureAssignment = '00000000-0000-4000-8000-f0f000000004';
+const supervisedWorkEvidenceQaAssignment = kDebugMode
+    ? String.fromEnvironment(
+        'JOBMATE_QA_WORK_EVIDENCE_ASSIGNMENT_ID',
+        defaultValue: _workEvidenceFixtureAssignment,
+      )
+    : _workEvidenceFixtureAssignment;
 
 bool canUseSupervisedWorkEvidenceQa(WorkEvidenceRepository viewer) {
   final assignment = viewer.assignment;

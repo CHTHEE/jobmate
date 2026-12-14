@@ -4,18 +4,47 @@ import 'package:uuid/uuid.dart';
 import '../chat_models.dart';
 import '../chat_source.dart';
 
-// CH/KZ explicit approval, 13 November 2026. No other trial is authorized.
-const approvedChatApplication = 'fb352472-8a41-45cf-a9a6-5e70e25e66e8';
-const approvedChatSeeker = 'fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f';
-const approvedChatEmployer = '50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0';
-String? approvedChatRole(String? actor) => switch (actor) {
-  approvedChatSeeker => 'job_seeker',
-  approvedChatEmployer => 'employer',
-  _ => null,
-};
-String? approvedChatBody(String? actor) => switch (actor) {
-  approvedChatSeeker => 'Hi, this is a JobMate Chat QA test.',
-  approvedChatEmployer => 'Hello, employer reply received. Chat QA test.',
+// Synthetic defaults are used by the offline controller and transport tests.
+const approvedChatApplication = String.fromEnvironment(
+  'JOBMATE_QA_CHAT_APPLICATION_ID',
+  defaultValue: '00000000-0000-4000-8000-f0f000000001',
+);
+const approvedChatSeeker = String.fromEnvironment(
+  'JOBMATE_QA_CHAT_SEEKER_ID',
+  defaultValue: '00000000-0000-4000-8000-f0f000000002',
+);
+const approvedChatEmployer = String.fromEnvironment(
+  'JOBMATE_QA_CHAT_EMPLOYER_ID',
+  defaultValue: '00000000-0000-4000-8000-f0f000000003',
+);
+
+final _hasApprovedChatScope = _validateApprovedChatScope();
+
+bool _validateApprovedChatScope() {
+  const ids = [
+    approvedChatApplication,
+    approvedChatSeeker,
+    approvedChatEmployer,
+  ];
+  final uuid = RegExp(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+  final fixtureCount = ids
+      .where((id) => id.startsWith('00000000-0000-4000-8000-f0f00000000'))
+      .length;
+  return ids.every(uuid.hasMatch) &&
+      ids.toSet().length == ids.length &&
+      (fixtureCount == 0 || fixtureCount == ids.length);
+}
+
+String? approvedChatRole(String? actor) => !_hasApprovedChatScope
+    ? null
+    : switch (actor) {
+        approvedChatSeeker => 'job_seeker',
+        approvedChatEmployer => 'employer',
+        _ => null,
+      };
+String? approvedChatBody(String? actor) => switch (approvedChatRole(actor)) {
+  'job_seeker' => 'Hi, this is a JobMate Chat QA test.',
+  'employer' => 'Hello, employer reply received. Chat QA test.',
   _ => null,
 };
 String approvedChatRequestId(String? actor) {

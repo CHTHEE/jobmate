@@ -214,10 +214,10 @@ execution must use a separately reviewed transaction and post-deployment catalog
 checks, with default-off Flutter and Edge flags retained initially.
 
 Controlled attachment testing approval must name application
-`fb352472-8a41-45cf-a9a6-5e70e25e66e8`, existing conversation
-`e08aee68-59d5-40eb-aaf8-bc5676d19f7f`, seeker
-`fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f` and employer
-`50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0`, an exact manifest of non-sensitive test
+`<approved-qa-id>`, existing conversation
+`<approved-qa-id>`, seeker
+`<approved-qa-id>` and employer
+`<approved-qa-id>`, an exact manifest of non-sensitive test
 files (name/type/bytes/SHA-256), captions, maximum uploads/sends/retries and retention.
 Suggested narrow scope: one file of each supported format (JPG, PNG, PDF, DOC,
 DOCX, XLS, XLSX), seven total sends across those actors, identical retries only,
@@ -302,7 +302,7 @@ Approval wording, **only after isolated integration gates pass**:
 Separate controlled trial wording:
 
 > CH and KZ approve enabling the attachment backend release row only for
-> conversation e08aee68-59d5-40eb-aaf8-bc5676d19f7f and the two participant UUIDs
+> conversation <approved-qa-id> and the two participant UUIDs
 > listed above, the scanner/Edge flag and CH's local Flutter acceptance build.
 > We approve only the reviewed seven-file manifest with its exact hashes/captions,
 > at most seven logical requests/messages, at most two identical full upload passes

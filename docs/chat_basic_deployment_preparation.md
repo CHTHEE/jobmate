@@ -246,10 +246,10 @@ statement with real manifest values filled in:
 
 > CH and KZ approve scoped basic attachment QA for the five exact files and
 > request identities in manifest [path], SHA-256 [actual manifest hash]. Scope:
-> existing application fb352472-8a41-45cf-a9a6-5e70e25e66e8,
-> conversation e08aee68-59d5-40eb-aaf8-bc5676d19f7f,
-> seeker fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f and employer
-> 50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0 only. CH may manually enable the backend
+> existing application <approved-qa-id>,
+> conversation <approved-qa-id>,
+> seeker <approved-qa-id> and employer
+> <approved-qa-id> only. CH may manually enable the backend
 > trial gate for exactly this conversation/two participants, the Edge flag and
 > one local QA Flutter build, without general-user activation. At most five
 > attachment messages total, one per manifest file, with approved captions;

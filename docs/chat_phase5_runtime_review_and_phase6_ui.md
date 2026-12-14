@@ -19,16 +19,16 @@ database calls, schema changes or new fixtures were performed.
 
 Both JSON documents parse completely; actors/roles match the approved active
 seeker/employer, `trial_stopped=false`, and all recorded operations completed
-without error outcomes. Application: `fb352472-8a41-45cf-a9a6-5e70e25e66e8`.
+without error outcomes. Application: `<approved-qa-id>`.
 Both creation/reuse records bind it to conversation
-`e08aee68-59d5-40eb-aaf8-bc5676d19f7f`.
+`<approved-qa-id>`.
 
 | Check | Result | Actual evidence / limits |
 | --- | --- | --- |
 | Same approved conversation created/reused | PASS | Both records return the same UUID and approved application binding |
-| Two-way send and strict typed send/history parsing | PASS | Seeker message `0624e006-95ab-447e-aaa1-56019af4fbb3`, sequence 1; employer message `6e7d8558-bba7-4063-9aa6-4a8242ea34c0`, sequence 2; both histories contain those IDs/senders, descending `[2,1]` |
+| Two-way send and strict typed send/history parsing | PASS | Seeker message `<approved-qa-id>`, sequence 1; employer message `<approved-qa-id>`, sequence 2; both histories contain those IDs/senders, descending `[2,1]` |
 | Exact agreed text displayed | PASS (CH observation) | Export omits bodies; typed histories report 35 and 45 code points. Scoped send parsing checked the response against the fixed request body; CH confirms matching displayed text |
-| Identical UUID/body replay and no duplicate message | PASS | Seeker request `e15622be-a154-5a9f-9c0f-92f2c105a4a1`, employer request `15f36f51-621b-5138-8552-0f84bf392281`; replay receipts retain original ID/sequence and `same_receipt_as_previous=true`; subsequent histories remain two rows |
+| Identical UUID/body replay and no duplicate message | PASS | Seeker request `<approved-qa-id>`, employer request `<approved-qa-id>`; replay receipts retain original ID/sequence and `same_receipt_as_previous=true`; subsequent histories remain two rows |
 | History first-page limit and descending order | PASS | Both limit-10 pages contain `[2,1]`; seeker limit-1 page contains `[2]` with next cursor available |
 | Older-page cursor traversal | UNVERIFIED | No recorded request with `before_sequence=2`; UI implementation must be covered offline and rechecked manually |
 | Empty history boundary | PASS (seeker) | `before_sequence=1`, limit 1 returns `[]`, no next cursor; employer boundary unrecorded |
@@ -37,7 +37,7 @@ Both creation/reuse records bind it to conversation
 | Actual Realtime INSERT and UPDATE delivery | PASS | Both actors record both message INSERT IDs/sequences and conversation UPDATE events; IDs match later typed history, including each recipient's incoming message |
 | Realtime reconnect/gap recovery and foreign feed isolation | UNVERIFIED | No disconnect/reconnect or unauthorized listener observations |
 | Notification delivery to the two observed accounts | PASS (quiet-window observation) | Seeker 12→13, employer 15→16; each gains one `chat_message` notification at the corresponding incoming send time; exports are below limit 50 |
-| Notification dedup after employer reply replay | PASS (observed seeker inbox) | Seeker retains notification `642cc068-8bc8-44d0-885e-9f828308d1b7` after the employer replay |
+| Notification dedup after employer reply replay | PASS (observed seeker inbox) | Seeker retains notification `<approved-qa-id>` after the employer replay |
 | Notification dedup after seeker replay / all eligible employer recipients | UNVERIFIED | Employer's last snapshot at 04:58:12.840Z predates seeker replay at 04:58:15.911Z; other eligible employer recipients were not observed |
 | Generic notification body/title/privacy contract | UNVERIFIED by export | JSON intentionally omits title/body and has no per-message link; delivery correlation is not an independent transactional proof |
 | Multi-conversation keyset ordering/timestamp ties | UNVERIFIED | Only one real conversation used |

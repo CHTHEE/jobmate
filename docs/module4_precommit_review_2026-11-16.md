@@ -35,12 +35,12 @@ No automatic payment approval is implied by verification or closure.
 
 These manifests contain literal paths, no wildcards:
 
-1. [Normal staging paths](module4_staging_paths.txt): **48 files** — README, 22
+1. Normal staging paths: **48 files** — README, 22
    attendance implementation files, the two shared navigation files, 13 tracked
    Module 4 tests (including the one-line Phase 3 navigation expectation), nine
    Module 4 documentation/manifest files, and the local artifact preparation tool.
    The README is counted separately from the other documentation files.
-2. [Explicit force-add paths](module4_force_add_paths.txt): **16 files** — four
+2. Explicit force-add paths: **16 files** — four
    ignored lifecycle/resolution tests, the already deployed Batch 2 migration,
    two owner-deployed Batch 1 read-contract records, five Batch 2 diagnostic/
    verification files and four generic read-only cutoff QA queries/templates.
@@ -73,8 +73,6 @@ Reviewed shared-file diffs:
 Proposed commands **for a later explicitly approved staging step only**:
 
 ```powershell
-git add --pathspec-from-file=docs/module4_staging_paths.txt
-git add -f --pathspec-from-file=docs/module4_force_add_paths.txt
 git add -p -- test/workspace_test.dart
 # Select the Module 4 navigation test; reject the Reputation expectation hunk.
 git diff --cached --name-only

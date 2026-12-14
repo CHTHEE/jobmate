@@ -1,17 +1,24 @@
 // Run manually in the approved, signed-in localhost Flutter Chrome tab.
 // The next My Applications refresh supplies the existing session headers.
 (() => {
-  const project = 'https://ibbyejgpjboearzhvwlr.supabase.co';
+  const project = 'https://YOUR_PROJECT.supabase.co';
   const prefix = '/rest/v1/rpc/';
   const apps = 'list_my_job_applications';
   const feed = 'list_published_jobs';
-  const eligible = '2a7b498f-02be-4dac-9c3a-353374f0c92f';
-  const applied = 'f35f1dc7-a54c-41a6-986c-84cd2e8faf2c';
+  const eligible = 'REPLACE_WITH_ELIGIBLE_JOB_ID';
+  const applied = 'REPLACE_WITH_APPLIED_JOB_ID';
   const jobFields = ['job_id', 'application_deadline', 'employment_type', 'work_arrangement'];
   const types = ['full_time', 'part_time', 'contract', 'internship', 'temporary'];
   const arrangements = ['on_site', 'hybrid', 'remote'];
   if (!/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(location.origin)) {
     console.log('Open the signed-in localhost Flutter tab first.');
+    return;
+  }
+
+  const jobId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+  if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(project) ||
+      !jobId.test(eligible) || !jobId.test(applied) || eligible === applied) {
+    console.log('Set the approved project URL and both approved job IDs in a private copy.');
     return;
   }
 

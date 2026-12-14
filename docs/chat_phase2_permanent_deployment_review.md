@@ -36,7 +36,7 @@ button-driven evidence; see the latest Phase 3 procedure. Older approval-pending
 statements below describe the earlier state.
 
 Paired read-only evidence update: employer
-`50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0` is active and its typed Chat list is empty.
+`<approved-qa-id>` is active and its typed Chat list is empty.
 Both exports preserve disabled writes. CH's exact hired application confirmation
 in Employer Applications supports the management/verified-company context; actual
 company restriction state is unverified. Phase 3 contains the fully identified
@@ -45,7 +45,7 @@ agent live requests or business writes occurred.
 
 Read-only runtime progress, 13 November 2026: CH's complete seeker evidence was
 locally parsed. Active seeker identity, typed empty Chat list and four application
-IDs passed. Selected QA application `fb352472-8a41-45cf-a9a6-5e70e25e66e8` is present;
+IDs passed. Selected QA application `<approved-qa-id>` is present;
 its hired/ABC Company context is CH-reported, not part of the exported ID list.
 Employer context and full Chat send eligibility remain unconfirmed. The Phase 3
 document records narrow proposed approval for one conversation/two messages;

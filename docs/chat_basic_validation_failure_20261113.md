@@ -8,8 +8,8 @@ statements below are historical; no additional live verification was run by Code
 
 ## Resolution prepared after CH's read-only inspection
 
-CH reports attachment `cf32f92f-953f-4502-9b70-7324430b9d0e`, client request
-`243fd84f-ea3e-424d-9ce7-94e752f11152`, state validated, size 66898, image/png,
+CH reports attachment `<approved-qa-id>`, client request
+`<approved-qa-id>`, state validated, size 66898, image/png,
 one upload and one validation attempt, final file catalogued, not expired or
 collected, and no linked message. validated_at is 2026-11-13T15:24:21.685002+00:00.
 The trusted finalization RPC returns void, is executable by service_role and not

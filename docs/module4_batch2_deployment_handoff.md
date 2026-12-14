@@ -18,7 +18,7 @@ modify live attendance, stage, commit or push. The approved Flutter UI is unchan
 
 ## Launch for controlled Chrome QA
 
-From `C:\Users\theec\Desktop\jobmate`, run:
+From the project root, run:
 
 ```powershell
 flutter run -d chrome

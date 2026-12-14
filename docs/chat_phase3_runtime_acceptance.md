@@ -1,5 +1,7 @@
 # Chat Phase 3: data layer and authenticated acceptance
 
+The current debug build takes trial IDs from the [private QA configuration](qa_configuration.md). The identifiers in this historical record are placeholders.
+
 13 November 2026. Backend deployment and prospective catalogue integrity are
 complete on [CH's evidence](chat_phase2_backend_implementation.md). Authenticated
 runtime acceptance is **pending**. No live requests were made by the agent.
@@ -34,9 +36,9 @@ those remain historical. **Approval is not evidence of successful messaging.**
 
 | Scope | Fixed value |
 | --- | --- |
-| Application | `fb352472-8a41-45cf-a9a6-5e70e25e66e8` |
-| Seeker | `fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f` |
-| Employer | `50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0` |
+| Application | `<approved-qa-id>` |
+| Seeker | `<approved-qa-id>` |
+| Employer | `<approved-qa-id>` |
 | Seeker's sole agreed message | `Hi, this is a JobMate Chat QA test.` |
 | Employer's sole agreed message | `Hello, employer reply received. Chat QA test.` |
 
@@ -136,11 +138,11 @@ The seeker file retains SHA-256
 
 | Observed check | Result |
 | --- | --- |
-| Employer identity | PASS: `50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0`, active `employer` |
+| Employer identity | PASS: `<approved-qa-id>`, active `employer` |
 | Employer authenticated Chat list / empty handling | PASS: limit 1, null filter and cursor pair, zero rows, no next cursor |
-| Seeker identity and empty list | PASS as recorded below: `fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f`, active `job_seeker` |
+| Seeker identity and empty list | PASS as recorded below: `<approved-qa-id>`, active `job_seeker` |
 | Both tester write locks | Confirmed `writes_enabled=false`; source approval constant remains false |
-| Exact shared application / employer management context | CH-confirmed existing Employer Applications screen displays Alex Thee, QA TEST – Event Setup Assistant, ABC Company, hired, and exact ID `fb352472-8a41-45cf-a9a6-5e70e25e66e8` |
+| Exact shared application / employer management context | CH-confirmed existing Employer Applications screen displays Alex Thee, QA TEST – Event Setup Assistant, ABC Company, hired, and exact ID `<approved-qa-id>` |
 
 The UI confirmation is supporting live read-only evidence from CH, not data in
 the two JSON files. Its existing source loads job-management access before jobs
@@ -184,14 +186,14 @@ Dart-runtime observations, locally inspected by the agent; no agent live calls.
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Seeker identity | PASS | Actor `fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f`, role `job_seeker`, status `active` |
+| Seeker identity | PASS | Actor `<approved-qa-id>`, role `job_seeker`, status `active` |
 | Authenticated conversation-list call / empty-page handling | PASS | Limit 1, null filter and both null cursors, zero rows, `has_next=false` |
 | Existing application retrieval | PASS | Four typed applications; target application ID is present |
 | Nonempty Chat model parsing/history/cursors | BLOCKED | No accessible conversation returned; empty-list success does not exercise row parsing |
 | Employer identity, company-management context and Chat list | Updated above | Employer JSON now confirms identity/list; exact management relationship is CH-confirmed through existing UI |
 | Foreign/admin denial, Realtime delivery and messaging | UNCONFIRMED | No corresponding runtime evidence |
 
-Selected application: `fb352472-8a41-45cf-a9a6-5e70e25e66e8`.
+Selected application: `<approved-qa-id>`.
 CH reports title “QA TEST – Event Setup Assistant”, ABC Company and `hired` status
 (all four listed applications are reported hired). The evidence export contains
 application IDs only, so title/company/status are user-supplied observations,
@@ -235,9 +237,9 @@ Proposed narrow approval, to be explicitly supplied by CH/KZ; both participant
 UUIDs are now confirmed. This text is a request, not an approval:
 
 > CH and KZ approve enabling the debug-only Chat tester for application
-> fb352472-8a41-45cf-a9a6-5e70e25e66e8 only, using seeker
-> fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f and employer
-> 50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0 only. CH will
+> <approved-qa-id> only, using seeker
+> <approved-qa-id> and employer
+> <approved-qa-id> only. CH will
 > manually create/reuse at most one conversation, send at most two agreed messages
 > (one per participant), replay each using its identical UUID/body, and update only
 > these participants' read cursors in that conversation. We approve the normal

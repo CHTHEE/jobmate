@@ -246,10 +246,10 @@ After that passes, deployment approval:
 Separate QA approval:
 
 > CH and KZ approve enabling basic attachment writes solely for application
-> fb352472-8a41-45cf-a9a6-5e70e25e66e8, conversation
-> e08aee68-59d5-40eb-aaf8-bc5676d19f7f, seeker
-> fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f and employer
-> 50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0. We approve the concrete non-sensitive
+> <approved-qa-id>, conversation
+> <approved-qa-id>, seeker
+> <approved-qa-id> and employer
+> <approved-qa-id>. We approve the concrete non-sensitive
 > five-file manifest (JPG, PNG, PDF, DOCX, XLSX: exact names/sizes/hashes/captions),
 > at most five logical requests/messages, at most two identical upload passes and
 > two identical send retries per request, own read cursors and normal server

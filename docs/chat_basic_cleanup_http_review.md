@@ -42,7 +42,7 @@ C binary/patch set. Source review establishes an incompatibility in upstream
 1.6.x, not independent inspection of Supabase's loaded binary. Actual installed
 signatures can be inspected safely, but signatures do not attest redirect policy.
 The intended pinned destination remains exactly:
-`https://ibbyejgpjboearzhvwlr.supabase.co/functions/v1/chat-basic-attachments?op=cleanup`.
+`https://YOUR_PROJECT.supabase.co/functions/v1/chat-basic-attachments?op=cleanup`.
 
 **No runnable registration script has been created.** Registering a secret-bearing
 POST now would violate the review requirements. No fake no-follow option or

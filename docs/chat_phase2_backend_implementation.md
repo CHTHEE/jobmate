@@ -32,7 +32,7 @@ Older “demo unchanged / pending integration” statements below are historical
 No additional live test writes, accounts or fixtures were created by the agent.
 
 Current approval update: CH/KZ explicitly authorized the debug-only trial for
-application `fb352472-8a41-45cf-a9a6-5e70e25e66e8` and the two recorded actors, with
+application `<approved-qa-id>` and the two recorded actors, with
 one fixed agreed message each. The tester now enforces that scope at controller
 and RPC boundaries, verifies the application's returned conversation and fresh
 capabilities, pins deterministic request IDs across clients/restarts, and stops
@@ -42,7 +42,7 @@ agent; no backend SQL, business rules, dependencies or production demo changed.
 Earlier locked/pending-approval status below is retained as history.
 
 Paired evidence update, 13 November 2026: employer JSON confirms active employer
-`50c0d35f-c1cd-4fa1-b864-6f6e1e833fd0`, a successful typed empty Chat list and
+`<approved-qa-id>`, a successful typed empty Chat list and
 locked writes. CH confirmed the exact QA application UUID/hired state through
 the existing Employer Applications screen, supporting ABC management context and
 its existing verified-company access gate. Company restriction row/state is not
@@ -52,7 +52,7 @@ approval has been supplied, no code unlocked and no live writes executed.
 
 Latest CH runtime evidence, locally inspected 13 November 2026: seeker JSON
 confirms active `job_seeker`, a typed empty conversation page (limit 1, no cursor),
-and four existing application IDs including `fb352472-8a41-45cf-a9a6-5e70e25e66e8`.
+and four existing application IDs including `<approved-qa-id>`.
 These limited read-only checks passed through the actual Dart runtime. CH reports
 the selected ABC Company QA application is hired; the export records IDs only.
 Full Chat eligibility and the corresponding employer UUID/management context are
@@ -1053,7 +1053,7 @@ Correction verification: **177 offline structural checks passed**, including
 exact migration DDL, shared summary and shared baseline equality. Reversing only
 the two expected ACL literal changes reproduces the previous candidate's exact
 SHA-256, proving all other candidate bytes are unchanged. The regenerated
-`C:\Users\theec\Desktop\chat_phase2_rollback_validation_APPROVED.sql` differs from
+`chat_phase2_rollback_validation_APPROVED.sql` differs from
 the corrected candidate only by removal of the separate validation approval block.
 Its SHA-256 is
 `3D257F93D3EA19DEDCFF168D12120AE5FB77315D111C04EAA1C74A67FBD84339`.

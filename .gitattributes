@@ -1,0 +1,26 @@
+# Historical Chat release manifests pin the LF bytes of these reviewed files.
+supabase/candidates/chat_basic_attachment_migration.sql text eol=lf
+supabase/candidates/chat_basic_catalog_verification.sql text eol=lf
+supabase/candidates/chat_basic_empty_rollback_candidate.sql text eol=lf
+supabase/candidates/chat_basic_rollback_validation_candidate.sql text eol=lf
+supabase/candidates/chat_basic_security_tests.sql text eol=lf
+supabase/functions/_shared/chat_basic/protocol.mjs text eol=lf
+supabase/functions/_shared/chat_basic/validate.mjs text eol=lf
+supabase/functions/chat-basic-attachments/index.ts text eol=lf
+supabase/candidates/chat_phase6b_attachment_foundation.sql text eol=lf
+supabase/candidates/chat_phase6b_catalog_verification.sql text eol=lf
+supabase/candidates/chat_phase6b_empty_rollback_candidate.sql text eol=lf
+supabase/candidates/chat_phase6b_readonly_preflight.sql text eol=lf
+supabase/candidates/chat_phase6b_rollback_validation_candidate.sql text eol=lf
+supabase/candidates/chat_phase6b_security_tests.sql text eol=lf
+supabase/functions/_shared/chat_attachments/protocol.mjs text eol=lf
+supabase/functions/chat-attachments/index.ts text eol=lf
+tools/chat_scanner/clamd.conf.example text eol=lf
+tools/chat_scanner/jobmate-chat-scanner.service.example text eol=lf
+tools/chat_scanner/server.mjs text eol=lf
+tools/chat_scanner/validate.mjs text eol=lf
+supabase/candidates/chat_basic_attachment_migration_r1.sql text eol=lf
+supabase/candidates/chat_basic_catalog_verification_r1.sql text eol=lf
+supabase/candidates/chat_basic_rollback_validation_r1_candidate.sql text eol=lf
+supabase/migrations/20261112000100_chat_backend_foundation_candidate.sql text eol=lf
+supabase/diagnostics/chat_phase2_rollback_validation_candidate.sql text eol=lf

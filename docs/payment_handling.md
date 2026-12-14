@@ -2,7 +2,7 @@
 
 This document records the legacy Sandbox foundation. The current Employer and
 Job Seeker Payments routes use the persisted settlement workflow described in
-the [README](../README.md#payment-handling-and-compensation-offers), including
+the [README](development_history.md#payment-handling-and-compensation-offers), including
 default activation and feature overrides.
 
 Status: local code and offline tests, **not a deployed end-to-end payment system**.

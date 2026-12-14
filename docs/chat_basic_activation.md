@@ -186,7 +186,7 @@ that turns off JWT or substitutes a publishable key.
 
 ## 4. Short approved acceptance, then Git review
 
-Use existing QA conversation `e08aee68-59d5-40eb-aaf8-bc5676d19f7f`, with its existing
+Use existing QA conversation `<approved-qa-id>`, with its existing
 seeker/employer. Send one non-sensitive JPG/PNG and one PDF (each <=5 MiB) plus one
 text. As the recipient, confirm thumbnail -> zoom preview -> close, PDF card ->
 download (one-click Download file), and text receipt. Confirm

@@ -2,16 +2,16 @@
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL statement_timeout = '15s';
 
--- Identify the exact application before reviewing other shifts or reservations.
+-- Replace the example job title and both timestamps in each query with an approved test shift.
 SELECT a.application_id, a.job_id, a.company_id, a.assignment_id,
        a.scheduled_start AT TIME ZONE 'Asia/Kuala_Lumpur' AS start_myt,
        a.scheduled_end AT TIME ZONE 'Asia/Kuala_Lumpur' AS end_myt,
        a.status, a.verification_status, a.verified_at
 FROM public.work_assignments a
 JOIN public.job_postings j ON j.job_id = a.job_id
-WHERE j.title = 'Event Operations Crew'
-  AND a.scheduled_start = TIMESTAMPTZ '2026-12-04 09:30:00+08'
-  AND a.scheduled_end = TIMESTAMPTZ '2026-12-04 09:45:00+08'
+WHERE j.title = 'EXAMPLE: approved test shift'
+  AND a.scheduled_start = TIMESTAMPTZ '2099-01-01 09:00:00+08'
+  AND a.scheduled_end = TIMESTAMPTZ '2099-01-01 09:15:00+08'
 ORDER BY a.application_id, a.assignment_id;
 
 -- Replace NULL with the confirmed application UUID or leave it NULL to use
@@ -22,9 +22,9 @@ WITH input AS (
   SELECT DISTINCT a.application_id
   FROM public.work_assignments a
   JOIN public.job_postings j ON j.job_id = a.job_id
-  WHERE j.title = 'Event Operations Crew'
-    AND a.scheduled_start = TIMESTAMPTZ '2026-12-04 09:30:00+08'
-    AND a.scheduled_end = TIMESTAMPTZ '2026-12-04 09:45:00+08'
+  WHERE j.title = 'EXAMPLE: approved test shift'
+    AND a.scheduled_start = TIMESTAMPTZ '2099-01-01 09:00:00+08'
+    AND a.scheduled_end = TIMESTAMPTZ '2099-01-01 09:15:00+08'
 ), target AS (
   SELECT application_id FROM input WHERE application_id IS NOT NULL
   UNION ALL

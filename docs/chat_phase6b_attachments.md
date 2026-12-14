@@ -220,8 +220,8 @@ tests above, review a complete guarded migration/worker and only then seek live
 deployment approval. No existing QA authorization covers this expansion.
 
 Later approval should name the reviewed migration/worker hashes, private bucket,
-application `fb352472-8a41-45cf-a9a6-5e70e25e66e8`, conversation
-`e08aee68-59d5-40eb-aaf8-bc5676d19f7f`, seeker/employer UUIDs, exact non-sensitive
+application `<approved-qa-id>`, conversation
+`<approved-qa-id>`, seeker/employer UUIDs, exact non-sensitive
 test files (SHA-256/type/size), captions, maximum sends/uploads/retries and cleanup
 retention. Deployment and controlled attachment writes are separate explicit
 CH/KZ approvals, not authorized by this local preparation. No approval is sought

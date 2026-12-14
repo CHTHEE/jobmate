@@ -1,11 +1,12 @@
+-- Supply the approved identifiers privately before running this diagnostic.
 -- READ ONLY: CH runs as postgres in the existing project SQL Editor.
 -- Scoped to the reported QA participant/conversation. No mutation RPCs,
 -- file bytes, filenames, hashes, storage paths, credentials or lease tokens.
 WITH candidates AS (
   SELECT a.*
   FROM public.chat_basic_attachments a
-  WHERE a.sender_id = 'fb66cc74-1a4f-44e0-ae4f-6831c7a39b8f'::uuid
-    AND a.conversation_id = 'e08aee68-59d5-40eb-aaf8-bc5676d19f7f'::uuid
+  WHERE a.sender_id = NULL::uuid
+    AND a.conversation_id = NULL::uuid
     AND a.created_at >= '2026-11-13 14:24:21+00'::timestamptz
     AND a.created_at <= '2026-11-13 15:25:21+00'::timestamptz
   ORDER BY a.created_at DESC
