@@ -2,6 +2,13 @@
 
 JobMate is an AI-assisted recruitment and workforce management platform developed as a Final Year Project. It supports several employment types, with an emphasis on part-time and temporary work. The project was presented on 4 December 2026. Web and Android are the project assessment targets.
 
+## Source Code Repository
+
+- [Official JobMate repository](https://github.com/CHTHEE/jobmate)
+- [Verified FYP submission baseline (`b870c6b`)](https://github.com/CHTHEE/jobmate/commit/b870c6b553e7b4383cb4b57c7271fcc7ea2bed09)
+
+`JobMate_FYP_Source_Code.zip` and the verified GitHub baseline contain the same functional source. The supervisor ZIP is packaged for Web and Android assessment. The GitHub repository also retains other platform scaffolds and additional maintenance files. This README documents the verified baseline and the later documentation update.
+
 ## Project objectives
 
 - Help job seekers find relevant opportunities by comparing skills and filtering published jobs by employment type, work arrangement and location.
@@ -57,7 +64,13 @@ Supabase Edge Functions handle server-side integrations such as Gemini recommend
    flutter pub get --enforce-lockfile
    ```
 
-   On Windows, if the retained desktop scaffold requires local symlink privileges, set `$env:FLUTTER_WINDOWS = 'false'` in the PowerShell terminal and rerun dependency setup for Web and Android.
+   On Windows, if dependency setup for Web or Android reports that plugins require symlink support, disable Windows and Linux desktop plugin setup for the current PowerShell session and rerun dependency setup.
+
+   ```powershell
+   $env:FLUTTER_WINDOWS = 'false'
+   $env:FLUTTER_LINUX = 'false'
+   flutter pub get --enforce-lockfile
+   ```
 
 3. Copy `.env.example` to `.env` (PowerShell: `Copy-Item .env.example .env`). Replace the placeholders with the existing team's Supabase Project URL and publishable client key.
 
